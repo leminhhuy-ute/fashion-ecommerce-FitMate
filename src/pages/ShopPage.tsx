@@ -1,0 +1,999 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Search, SlidersHorizontal, RotateCcw, X, Play, LayoutGrid, Columns3, ChevronDown, Sparkles } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { ProductCard } from '../components/ProductCard';
+import { api, formatVnd } from '../lib/api';
+
+const SIZES = ['all', 'S', 'M', 'L', 'XL', '39', '40', '41', '42', 'Free'];
+
+const FILTER_SESSION_KEY = 'fitmate_shop_filters_v53';
+
+/**
+ * FitMate 5.3 Catalog Page (100% Real 122-Item Vietnamese Fashion Catalog + TikTok/Shorts Video Filter)
+ * - Supports full Mega-Menu deep links: ?gender=nam|nu|unisex, ?category=, ?sub=, ?occasion=, ?brand=, ?promo=true, ?hasVideo=true, ?sort=bestseller
+ * - Dynamic sub-category quick chips & removable active filter pills + bilingual vi/en support
+ */
+export function ShopPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { products, wishlistIds, lang, setProfileModalOpen } = useApp();
+  const vi = lang === 'vi';
+  const [smartMatchIds, setSmartMatchIds] = useState<string[] | null>(null);
+  const [smartChips, setSmartChips] = useState<string[]>([]);
+
+  const GENDERS = [
+    { key: 'all', label: vi ? 'Tất cả' : 'All' },
+    { key: 'nam', label: vi ? 'Đồ Nam' : 'Men' },
+    { key: 'nu', label: vi ? 'Đồ Nữ' : 'Women' },
+    { key: 'unisex', label: 'Unisex' },
+  ];
+
+  const CATEGORIES = [
+    { key: 'all', label: vi ? 'Tất cả' : 'All Categories' },
+    { key: 'top', label: vi ? 'Áo thun · Polo · Sơ mi · Áo kiểu' : 'Tops · Polo · Shirts' },
+    { key: 'outerwear', label: vi ? 'Áo khoác · Cardigan · Hoodie' : 'Outerwear · Hoodies' },
+    { key: 'bottom', label: vi ? 'Quần jeans · Âu · Kaki · Short' : 'Jeans · Trousers · Shorts' },
+    { key: 'footwear', label: vi ? 'Giày Sneaker' : 'Sneakers' },
+    { key: 'accessory', label: vi ? 'Balo · Túi · Mũ lưỡi trai' : 'Bags · Backpacks · Caps' },
+  ];
+
+  const OCCASIONS = [
+    { key: 'all', label: vi ? 'Mọi nhu cầu' : 'All Occasions' },
+    { key: 'di-hoc', label: vi ? 'Đi học hằng ngày' : 'Daily Campus' },
+    { key: 'di-lam', label: vi ? 'Đi làm công sở' : 'Office / Smart' },
+    { key: 'di-choi', label: vi ? 'Dạo phố cuối tuần' : 'Weekend Casual' },
+    { key: 'hen-ho', label: vi ? 'Hẹn hò' : 'Date Night' },
+    { key: 'su-kien', label: vi ? 'Sự kiện' : 'Events' },
+  ];
+
+  const STYLES = [
+    { key: 'all', label: vi ? 'Mọi phong cách' : 'All Styles' },
+    { key: 'minimalist', label: vi ? 'Tối giản' : 'Minimalist' },
+    { key: 'smart-casual', label: vi ? 'Thanh lịch' : 'Smart Casual' },
+    { key: 'korean', label: vi ? 'Trẻ trung Hàn Quốc' : 'Korean Casual' },
+    { key: 'streetwear', label: vi ? 'Năng động đường phố' : 'Streetwear' },
+    { key: 'vintage', label: vi ? 'Cổ điển' : 'Vintage' },
+  ];
+
+  const COLORS = [
+    { key: 'all', label: vi ? 'Tất cả màu' : 'All Colors', hex: '' },
+    { key: 'black', label: vi ? 'Đen' : 'Black', hex: '#222637' },
+    { key: 'white', label: vi ? 'Trắng' : 'White', hex: '#F3EFE6' },
+    { key: 'cream', label: vi ? 'Kem' : 'Cream', hex: '#EBE2D0' },
+    { key: 'beige', label: vi ? 'Be / Kaki' : 'Beige', hex: '#D8C7B2' },
+    { key: 'grey', label: vi ? 'Xám' : 'Grey', hex: '#7E8087' },
+    { key: 'indigo', label: vi ? 'Xanh Navy / Denim' : 'Navy / Denim', hex: '#3B5478' },
+    { key: 'skyblue', label: vi ? 'Xanh nhạt' : 'Sky Blue', hex: '#8FB2D9' },
+    { key: 'olive', label: vi ? 'Xanh rêu' : 'Olive', hex: '#555E47' },
+    { key: 'red', label: vi ? 'Đỏ đô' : 'Burgundy / Red', hex: '#A82424' },
+    { key: 'pink', label: vi ? 'Hồng' : 'Pink', hex: '#E5B8C0' },
+    { key: 'orange', label: vi ? 'Cam' : 'Orange', hex: '#F0643B' },
+    { key: 'espresso', label: vi ? 'Nâu' : 'Brown', hex: '#5C4E43' },
+  ];
+
+  const saved = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem(FILTER_SESSION_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const hasUrlFilter =
+    searchParams.has('gender') ||
+    searchParams.has('category') ||
+    searchParams.has('sub') ||
+    searchParams.has('occasion') ||
+    searchParams.has('brand') ||
+    searchParams.has('promo') ||
+    searchParams.has('hasVideo') ||
+    searchParams.has('wishlist') ||
+    searchParams.has('q');
+
+  const [query, setQuery] = useState<string>(searchParams.get('q') ?? (hasUrlFilter ? '' : saved.query ?? ''));
+  const [gender, setGender] = useState<string>(searchParams.get('gender') ?? (hasUrlFilter ? 'all' : saved.gender ?? 'all'));
+  const [category, setCategory] = useState<string>(searchParams.get('category') ?? (hasUrlFilter ? 'all' : saved.category ?? 'all'));
+  const [subCategory, setSubCategory] = useState<string>(searchParams.get('sub') ?? 'all');
+  const [occasion, setOccasion] = useState<string>(searchParams.get('occasion') ?? 'all');
+  const [brand, setBrand] = useState<string>(searchParams.get('brand') ?? (hasUrlFilter ? 'all' : saved.brand ?? 'all'));
+  const [size, setSize] = useState<string>(hasUrlFilter ? 'all' : saved.size ?? 'all');
+  const [color, setColor] = useState<string>(hasUrlFilter ? 'all' : saved.color ?? 'all');
+  const [style, setStyle] = useState<string>(hasUrlFilter ? 'all' : saved.style ?? 'all');
+  const [maxPrice, setMaxPrice] = useState<number>(hasUrlFilter ? 1800000 : saved.maxPrice ?? 1800000);
+  const [onlyInStock, setOnlyInStock] = useState<boolean>(hasUrlFilter ? false : saved.onlyInStock ?? false);
+  const [onlyWishlist, setOnlyWishlist] = useState<boolean>(searchParams.get('wishlist') === 'true');
+  const [onlyPromo, setOnlyPromo] = useState<boolean>(searchParams.get('promo') === 'true');
+  const [onlyVideo, setOnlyVideo] = useState<boolean>(searchParams.get('hasVideo') === 'true');
+  const [sortBy, setSortBy] = useState<'balanced' | 'personalFit' | 'bestseller' | 'outfitValue' | 'priceAsc' | 'priceDesc'>(
+    (searchParams.get('sort') as any) ?? saved.sortBy ?? 'balanced'
+  );
+  const [visibleCount, setVisibleCount] = useState<number>(24);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [gridCols, setGridCols] = useState<3 | 4>(3);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    category: true,
+    size: true,
+    color: true,
+    brand: true,
+    price: true,
+  });
+
+  const toggleSection = (key: string) =>
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  // Scroll restoration when returning to /shop from a product detail page
+  useEffect(() => {
+    const savedScroll = Number(sessionStorage.getItem('fitmate_shop_scroll') || 0);
+    if (savedScroll > 120) {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: savedScroll, behavior: 'instant' as ScrollBehavior });
+      });
+    }
+    const onScroll = () => {
+      sessionStorage.setItem('fitmate_shop_scroll', String(window.scrollY));
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Sync cleanly whenever user clicks a Mega-Menu or top-bar category/video link
+  useEffect(() => {
+    const rawG = searchParams.get('gender');
+    const g = rawG === 'male' ? 'nam' : rawG === 'female' ? 'nu' : rawG;
+    const rawC = searchParams.get('category');
+    const c = rawC === 'shoes' ? 'footwear' : rawC;
+    const sub = searchParams.get('sub');
+    const occ = searchParams.get('occasion');
+    const br = searchParams.get('brand');
+    const q = searchParams.get('q');
+    const s = searchParams.get('sort');
+    const wl = searchParams.get('wishlist') === 'true';
+    const pr = searchParams.get('promo') === 'true';
+    const hv = searchParams.get('hasVideo') === 'true';
+
+    if (searchParams.toString().length > 0) {
+      setGender(g || 'all');
+      setCategory(c || 'all');
+      setSubCategory(sub || 'all');
+      setOccasion(occ || 'all');
+      setBrand(br || 'all');
+      setQuery(q || '');
+      setOnlyWishlist(wl);
+      setOnlyPromo(pr);
+      setOnlyVideo(hv);
+      if (s && ['balanced', 'bestseller', 'outfitValue', 'priceAsc', 'priceDesc'].includes(s)) {
+        setSortBy(s as any);
+      }
+      setSize('all');
+      setColor('all');
+      setStyle('all');
+      setMaxPrice(1800000);
+    }
+  }, [searchParams]);
+
+  const brands = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => {
+      if (p.brand) set.add(p.brand);
+    });
+    return Array.from(set).sort();
+  }, [products]);
+
+  const videoCount = useMemo(() => products.filter((p) => Boolean(p.reviewVideo)).length, [products]);
+
+  const availableSubCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    products.forEach((p) => {
+      if (category !== 'all' && p.category !== category) return;
+      if (gender === 'nam' && p.gender === 'nu') return;
+      if (gender === 'nu' && p.gender === 'nam') return;
+      if (gender === 'unisex' && p.gender !== 'unisex') return;
+      counts.set(p.subCategory, (counts.get(p.subCategory) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [products, category, gender]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: 0 };
+    products.forEach((p) => {
+      if (gender === 'nam' && p.gender === 'nu') return;
+      if (gender === 'nu' && p.gender === 'nam') return;
+      if (gender === 'unisex' && p.gender !== 'unisex') return;
+      counts.all += 1;
+      counts[p.category] = (counts[p.category] || 0) + 1;
+    });
+    return counts;
+  }, [products, gender]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        FILTER_SESSION_KEY,
+        JSON.stringify({ query, gender, category, brand, size, color, style, maxPrice, onlyInStock, sortBy })
+      );
+    } catch {}
+    setVisibleCount(24);
+  }, [query, gender, category, subCategory, occasion, brand, size, color, style, maxPrice, onlyInStock, onlyWishlist, onlyPromo, onlyVideo, sortBy]);
+
+  // Natural-Language Smart Search (e.g. "áo nam đi biển dưới 350k", "đồ nữ công sở ống rộng")
+  useEffect(() => {
+    const clean = query.trim();
+    if (clean.length < 3) {
+      setSmartMatchIds(null);
+      setSmartChips([]);
+      return;
+    }
+    const isNaturalIntent =
+      clean.includes(' ') || /\d{2,4}k|dưới|trên|đi |nam|nữ|công sở|biển|hẹn hò|ống rộng/i.test(clean);
+    if (!isNaturalIntent) {
+      setSmartMatchIds(null);
+      setSmartChips([]);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      api
+        .smartSearchProducts(clean)
+        .then((res) => {
+          if (cancelled) return;
+          if (res.chips.length > 0 || res.products.length > 0) {
+            setSmartMatchIds(res.products.map((p: any) => p.id));
+            setSmartChips(res.chips || []);
+          } else {
+            setSmartMatchIds(null);
+            setSmartChips([]);
+          }
+        })
+        .catch(() => {});
+    }, 240);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [query]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const smartRankMap = smartMatchIds ? new Map(smartMatchIds.map((id, idx) => [id, idx])) : null;
+    let list = products.filter((p) => {
+      if (onlyWishlist && !wishlistIds.includes(p.id)) return false;
+      if (onlyPromo && !(p.originalPrice > p.price && p.inStock)) return false;
+      if (onlyVideo && !p.reviewVideo) return false;
+      if (gender === 'nam' && p.gender === 'nu') return false;
+      if (gender === 'nu' && p.gender === 'nam') return false;
+      if (gender === 'unisex' && p.gender !== 'unisex') return false;
+      if (category !== 'all' && p.category !== category) return false;
+      if (subCategory !== 'all' && p.subCategory.toLowerCase() !== subCategory.toLowerCase()) return false;
+      if (occasion !== 'all' && !p.occasions.includes(occasion)) return false;
+      if (brand !== 'all' && p.brand !== brand) return false;
+      if (color !== 'all') {
+        const matchColor =
+          p.color === color ||
+          (color === 'beige' && p.color === 'khaki') ||
+          (color === 'grey' && p.color === 'charcoal') ||
+          (color === 'espresso' && p.color === 'camel') ||
+          p.colorOptions?.some(
+            (o) =>
+              o.colorKey === color ||
+              (color === 'beige' && o.colorKey === 'khaki') ||
+              (color === 'grey' && o.colorKey === 'charcoal') ||
+              (color === 'espresso' && o.colorKey === 'camel')
+          );
+        if (!matchColor) return false;
+      }
+      if (style !== 'all' && !p.styles.includes(style)) return false;
+      if (size !== 'all') {
+        const allVars = p.colorOptions?.length
+          ? p.colorOptions.flatMap((o) => o.variants || [])
+          : p.variants;
+        const hasSize = allVars.some((v) => v.size === size && (!onlyInStock || v.stock > 0));
+        if (!hasSize) return false;
+      }
+      if (p.price > maxPrice) return false;
+      if (onlyInStock && !p.inStock) return false;
+      if (q) {
+        if (smartRankMap) {
+          if (!smartRankMap.has(p.id)) return false;
+        } else {
+          const colorNames = (p.colorOptions || []).map((o) => o.label).join(' ');
+          const hay = `${p.name} ${p.brand || ''} ${p.sku} ${p.subCategory} ${p.colorLabel} ${colorNames} ${p.material}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+      }
+      return true;
+    });
+
+    if (smartRankMap && sortBy === 'balanced') {
+      list = [...list].sort((a, b) => (smartRankMap.get(a.id) ?? 999) - (smartRankMap.get(b.id) ?? 999));
+    } else if (sortBy === 'personalFit') {
+      list = [...list].sort(
+        (a, b) =>
+          (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) ||
+          (b.personalFit?.score || 0) - (a.personalFit?.score || 0) ||
+          b.soldCount - a.soldCount
+      );
+    } else if (sortBy === 'balanced') {
+      list = [...list].sort(
+        (a, b) =>
+          (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) ||
+          (b.outfitValue?.ranking?.S || 0) - (a.outfitValue?.ranking?.S || 0)
+      );
+    } else if (sortBy === 'bestseller') {
+      list = [...list].sort((a, b) => (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) || b.soldCount - a.soldCount);
+    } else if (sortBy === 'outfitValue') {
+      list = [...list].sort(
+        (a, b) =>
+          (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) ||
+          (b.outfitValue?.newOutfitsCount || 0) - (a.outfitValue?.newOutfitsCount || 0)
+      );
+    } else if (sortBy === 'priceAsc') {
+      list = [...list].sort((a, b) => a.price - b.price);
+    } else {
+      list = [...list].sort((a, b) => b.price - a.price);
+    }
+
+    return list;
+  }, [
+    products,
+    query,
+    smartMatchIds,
+    gender,
+    category,
+    subCategory,
+    occasion,
+    brand,
+    size,
+    color,
+    style,
+    maxPrice,
+    onlyInStock,
+    onlyWishlist,
+    onlyPromo,
+    onlyVideo,
+    wishlistIds,
+    sortBy,
+  ]);
+
+  const resetFilters = () => {
+    setQuery('');
+    setGender('all');
+    setCategory('all');
+    setSubCategory('all');
+    setOccasion('all');
+    setBrand('all');
+    setSize('all');
+    setColor('all');
+    setStyle('all');
+    setMaxPrice(1800000);
+    setOnlyInStock(false);
+    setOnlyWishlist(false);
+    setOnlyPromo(false);
+    setOnlyVideo(false);
+    setSortBy('balanced');
+    setSearchParams({});
+  };
+
+  const pageHeading = useMemo(() => {
+    if (onlyWishlist) return vi ? 'Sản phẩm đã lưu yêu thích' : 'Saved Wishlist';
+    if (onlyVideo && gender === 'all' && category === 'all') {
+      return vi ? 'Góc Mặc Đẹp — Sản Phẩm Có Video Lên Dáng' : 'Style In Motion — Video Lookbooks';
+    }
+    if (onlyPromo && gender === 'all') return vi ? 'Ưu đãi đặc biệt hôm nay' : "Today's Special Offers";
+    const gLabel =
+      gender === 'nam'
+        ? vi ? 'Thời trang Nam' : 'Menswear'
+        : gender === 'nu'
+        ? vi ? 'Thời trang Nữ' : 'Womenswear'
+        : gender === 'unisex'
+        ? vi ? 'Thời trang Unisex' : 'Unisex Collection'
+        : vi ? 'Tất cả sản phẩm' : 'All Products';
+    if (subCategory !== 'all') return `${gLabel} · ${subCategory}`;
+    if (brand !== 'all') return `${vi ? 'Bộ sưu tập' : 'Collection'} ${brand}`;
+    if (category !== 'all') {
+      const catLabel = CATEGORIES.find((c) => c.key === category)?.label || '';
+      return gender === 'all' ? catLabel : `${gLabel} · ${catLabel}`;
+    }
+    return gLabel;
+  }, [onlyWishlist, onlyVideo, onlyPromo, gender, subCategory, brand, category, vi]);
+
+  const activeChips: Array<{ label: string; onClear: () => void }> = [];
+  if (gender !== 'all') activeChips.push({ label: GENDERS.find((g) => g.key === gender)?.label || gender, onClear: () => setGender('all') });
+  if (category !== 'all') activeChips.push({ label: CATEGORIES.find((c) => c.key === category)?.label || category, onClear: () => { setCategory('all'); setSubCategory('all'); } });
+  if (subCategory !== 'all') activeChips.push({ label: subCategory, onClear: () => setSubCategory('all') });
+  if (occasion !== 'all') activeChips.push({ label: OCCASIONS.find((o) => o.key === occasion)?.label || occasion, onClear: () => setOccasion('all') });
+  if (brand !== 'all') activeChips.push({ label: `${vi ? 'Dòng' : 'Line'}: ${brand}`, onClear: () => setBrand('all') });
+  if (onlyVideo) activeChips.push({ label: vi ? 'Có Video Review' : 'Has Video Review', onClear: () => setOnlyVideo(false) });
+  if (onlyPromo) activeChips.push({ label: vi ? 'Đang ưu đãi' : 'On Sale', onClear: () => setOnlyPromo(false) });
+
+  const categoryBanner = useMemo(() => {
+    if (gender === 'nu') {
+      return {
+        src: '/images/banners/banner-womenswear.jpg',
+        eyebrow: 'FITMATE ATELIER · WOMENSWEAR',
+        sub: 'Thiết kế tôn dáng, chất liệu mềm thoáng độc quyền từ FITMATE ATELIER',
+      };
+    }
+    if (category === 'outerwear') {
+      return {
+        src: '/images/banners/banner-outerwear.jpg',
+        eyebrow: 'OUTERWEAR COLLECTION',
+        sub: 'Áo khoác gió 2 lớp, da lộn, cardigan & hoodie giữ nhiệt vượt trội',
+      };
+    }
+    if (onlyPromo) {
+      return {
+        src: '/images/banners/banner-fw26.jpg',
+        eyebrow: 'SPECIAL OFFERS',
+        sub: 'Săn thiết kế chính hãng ưu đãi đến 38% · Đổi size tận nơi 15 ngày',
+      };
+    }
+    if (gender === 'nam') {
+      return {
+        src: '/images/banners/banner-autumn.jpg',
+        eyebrow: 'FITMATE MENSWEAR',
+        sub: 'Sơ mi, polo, áo thun & quần Smart Pants chuẩn phom phái mạnh',
+      };
+    }
+    return {
+      src: '/images/banners/banner-newin.jpg',
+      eyebrow: 'ALL COLLECTIONS',
+      sub: 'Tuyển chọn trang phục mặc đẹp mỗi ngày · Giao nhanh toàn quốc',
+    };
+  }, [gender, category, onlyPromo]);
+
+  const filterControls = (
+    <div className="divide-y divide-[#E5E7EB] text-[13.5px]">
+      {/* Category Accordion */}
+      <div className="pb-4">
+        <button
+          type="button"
+          onClick={() => toggleSection('category')}
+          className="flex w-full items-center justify-between py-1 font-heading text-[14px] font-extrabold text-[#141722] cursor-pointer"
+        >
+          <span>{vi ? 'Danh mục sản phẩm' : 'Categories'}</span>
+          <ChevronDown className={`h-4 w-4 transition-transform ${openSections.category ? 'rotate-180' : ''}`} />
+        </button>
+        {openSections.category && (
+          <div className="mt-2.5 flex flex-col gap-1">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => {
+                  setCategory(c.key);
+                  setSubCategory('all');
+                }}
+                className={`flex min-h-[38px] items-center justify-between rounded-xl px-3 text-[13px] transition cursor-pointer ${
+                  category === c.key
+                    ? 'bg-[#141722] font-bold text-white'
+                    : 'text-[#596070] hover:bg-[#F8F9FB] hover:text-[#141722]'
+                }`}
+              >
+                <span className="text-left">{c.label}</span>
+                <span className={`price-num text-[11.5px] ${category === c.key ? 'text-white/80' : 'text-[#8A92A6]'}`}>
+                  {categoryCounts[c.key] || 0}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Size Chips Accordion */}
+      <div className="py-4">
+        <button
+          type="button"
+          onClick={() => toggleSection('size')}
+          className="flex w-full items-center justify-between py-1 font-heading text-[14px] font-extrabold text-[#141722] cursor-pointer"
+        >
+          <span>{vi ? 'Kích cỡ' : 'Size'}</span>
+          <ChevronDown className={`h-4 w-4 transition-transform ${openSections.size ? 'rotate-180' : ''}`} />
+        </button>
+        {openSections.size && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {SIZES.map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => setSize(sz)}
+                className={`min-h-[36px] min-w-[44px] rounded-lg border px-2.5 text-[12.5px] font-bold transition cursor-pointer ${
+                  size === sz
+                    ? 'border-[#141722] bg-[#141722] text-white'
+                    : 'border-[#E5E7EB] bg-white text-[#596070] hover:border-[#141722]'
+                }`}
+              >
+                {sz === 'all' ? (vi ? 'Tất cả' : 'All') : sz}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Colors Accordion */}
+      <div className="py-4">
+        <button
+          type="button"
+          onClick={() => toggleSection('color')}
+          className="flex w-full items-center justify-between py-1 font-heading text-[14px] font-extrabold text-[#141722] cursor-pointer"
+        >
+          <span>{vi ? 'Màu sắc' : 'Color'}</span>
+          <ChevronDown className={`h-4 w-4 transition-transform ${openSections.color ? 'rotate-180' : ''}`} />
+        </button>
+        {openSections.color && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {COLORS.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setColor(c.key)}
+                className={`flex min-h-[34px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition cursor-pointer ${
+                  color === c.key
+                    ? 'border-2 border-[#141722] bg-[#F8F9FB] font-bold text-[#141722]'
+                    : 'border-[#E5E7EB] bg-white text-[#596070] hover:border-[#9CA3AF]'
+                }`}
+              >
+                {c.hex && (
+                  <span className="h-3.5 w-3.5 rounded-full border border-black/15" style={{ backgroundColor: c.hex }} />
+                )}
+                <span>{c.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* FitMate Line, Occasion & Style Accordion */}
+      <div className="py-4">
+        <button
+          type="button"
+          onClick={() => toggleSection('brand')}
+          className="flex w-full items-center justify-between py-1 font-heading text-[14px] font-extrabold text-[#141722] cursor-pointer"
+        >
+          <span>{vi ? 'Dòng sản phẩm FITMATE & Nhu cầu' : 'FITMATE Line & Occasion'}</span>
+          <ChevronDown className={`h-4 w-4 transition-transform ${openSections.brand ? 'rotate-180' : ''}`} />
+        </button>
+        {openSections.brand && (
+          <div className="mt-2.5 space-y-3">
+            {brands.length > 1 && (
+              <div>
+                <label className="text-[12px] font-bold text-[#596070]">{vi ? 'Dòng sản phẩm FITMATE' : 'FITMATE Line'}</label>
+                <select
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#141722]"
+                >
+                  <option value="all">{vi ? `Tất cả ${brands.length} dòng FITMATE` : `All ${brands.length} FITMATE Lines`}</option>
+                  {brands.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className="text-[12px] font-bold text-[#596070]">{vi ? 'Nhu cầu mặc' : 'Occasion'}</label>
+              <select
+                value={occasion}
+                onChange={(e) => setOccasion(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#141722]"
+              >
+                {OCCASIONS.map((o) => (
+                  <option key={o.key} value={o.key}>{o.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[12px] font-bold text-[#596070]">{vi ? 'Phong cách' : 'Style'}</label>
+              <select
+                value={style}
+                onChange={(e) => setStyle(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#141722]"
+              >
+                {STYLES.map((s) => (
+                  <option key={s.key} value={s.key}>{s.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Price & Toggles */}
+      <div className="py-4 space-y-4">
+        <div>
+          <div className="flex items-center justify-between text-[13.5px]">
+            <span className="font-heading font-extrabold text-[#141722]">{vi ? 'Khoảng giá tối đa' : 'Max Price'}</span>
+            <span className="price-num font-bold text-[#2F45C5]">{formatVnd(maxPrice)}</span>
+          </div>
+          <input
+            type="range"
+            min={150000}
+            max={1800000}
+            step={50000}
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(Number(e.target.value))}
+            className="fm-range mt-2.5 w-full"
+          />
+        </div>
+
+        <div className="space-y-2 pt-1 text-[13px]">
+          <label className="flex min-h-[32px] items-center gap-2.5 text-[#141722] font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={onlyVideo}
+              onChange={(e) => setOnlyVideo(e.target.checked)}
+              className="h-4 w-4 accent-[#141722]"
+            />
+            <span>{vi ? `Có Video Lên Dáng (${videoCount})` : `With Video (${videoCount})`}</span>
+          </label>
+          <label className="flex min-h-[32px] items-center gap-2.5 text-[#141722] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={onlyInStock}
+              onChange={(e) => setOnlyInStock(e.target.checked)}
+              className="h-4 w-4 accent-[#141722]"
+            />
+            <span>{vi ? 'Chỉ hiện sản phẩm còn hàng' : 'In stock only'}</span>
+          </label>
+          <label className="flex min-h-[32px] items-center gap-2.5 text-[#141722] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={onlyPromo}
+              onChange={(e) => setOnlyPromo(e.target.checked)}
+              className="h-4 w-4 accent-[#141722]"
+            />
+            <span>{vi ? 'Đang có ưu đãi giảm giá' : 'On Sale'}</span>
+          </label>
+          <label className="flex min-h-[32px] items-center gap-2.5 text-[#141722] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={onlyWishlist}
+              onChange={(e) => setOnlyWishlist(e.target.checked)}
+              className="h-4 w-4 accent-[#141722]"
+            />
+            <span>{vi ? `Đã lưu yêu thích (${wishlistIds.length})` : `Wishlist (${wishlistIds.length})`}</span>
+          </label>
+        </div>
+
+        <button
+          type="button"
+          onClick={resetFilters}
+          className="btn-neutral flex w-full items-center justify-center gap-2 text-[13px] cursor-pointer"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          {vi ? 'Đặt lại toàn bộ lọc' : 'Reset all filters'}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
+      {/* Contextual Collection Hero Banner Strip */}
+      <div className="relative mb-5 h-32 sm:h-40 w-full overflow-hidden rounded-2xl bg-[#11131A]">
+        <img
+          src={categoryBanner.src}
+          alt={pageHeading}
+          className="h-full w-full object-cover object-center opacity-70"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#11131A]/90 via-[#11131A]/55 to-transparent" />
+        <div className="absolute inset-y-0 left-0 flex flex-col justify-center px-5 sm:px-8 text-white max-w-xl">
+          <span className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-amber-300">
+            {categoryBanner.eyebrow}
+          </span>
+          <h1 className="mt-1 font-heading text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold leading-tight">
+            {pageHeading}
+          </h1>
+          <p className="mt-1 text-[12.5px] sm:text-[13.5px] text-white/80 line-clamp-1">
+            {categoryBanner.sub}
+          </p>
+        </div>
+      </div>
+
+      {/* Top Gender, Video Filter, Search, Sort & Grid Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {GENDERS.map((g) => (
+              <button
+                key={g.key}
+                type="button"
+                onClick={() => {
+                  setGender(g.key);
+                  setSubCategory('all');
+                }}
+                className={`min-h-[36px] rounded-full px-4 text-[13px] font-bold transition cursor-pointer ${
+                  gender === g.key
+                    ? 'bg-[#141722] text-white'
+                    : 'border border-[#E5E7EB] bg-white text-[#596070] hover:border-[#141722] hover:text-[#141722]'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setOnlyVideo((v) => !v)}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition cursor-pointer ${
+                onlyVideo
+                  ? 'bg-[#141722] text-white'
+                  : 'border border-[#E5E7EB] bg-[#F8F9FB] text-[#141722] hover:border-[#141722]'
+              }`}
+            >
+              <Play className="h-3 w-3 fill-current" />
+              <span>{vi ? `Có Video Lên Dáng (${videoCount})` : `Video Lookbooks (${videoCount})`}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#DCE4FF] bg-[#F5F8FF] px-3.5 text-[12.5px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{vi ? 'Trắc nghiệm Dáng & Tông da' : '30s Body & Color Quiz'}</span>
+            </button>
+          </div>
+          {smartChips.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[12px]">
+              <span className="inline-flex items-center gap-1 font-bold text-[#2F45C5]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Tìm kiếm thông minh:
+              </span>
+              {smartChips.map((chip) => (
+                <span
+                  key={chip}
+                  className="rounded-full bg-[#EEF3FF] px-2.5 py-0.5 font-bold text-[#2F45C5]"
+                >
+                  {chip}
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="text-[11.5px] font-semibold text-[#6B7280] hover:text-[#141722] underline ml-1 cursor-pointer"
+              >
+                Xóa
+              </button>
+            </div>
+          )}
+          <p className="mt-2 text-[13px] text-[#596070]">
+            {vi ? (
+              <>
+                Hiển thị <strong className="text-[#141722]">{filtered.length}</strong> thiết kế · Miễn phí vận chuyển đơn từ 399K &amp; đổi size tận nơi 15 ngày
+              </>
+            ) : (
+              <>
+                Showing <strong className="text-[#141722]">{filtered.length}</strong> styles · Free shipping from 399K &amp; 15-day doorstep exchange
+              </>
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="btn-secondary inline-flex items-center gap-2 px-4 text-[13.5px] lg:hidden cursor-pointer"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span>{vi ? 'Bộ lọc' : 'Filters'}</span>
+          </button>
+
+          <div className="relative flex-1 sm:flex-initial">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#596070]" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={vi ? 'VD: áo nam đi biển dưới 350k...' : 'e.g. summer shirt under 350k...'}
+              className="h-10 w-full sm:w-60 rounded-full border border-[#D1D5DB] bg-white pl-9 pr-3.5 text-[13px] text-[#141722] focus:border-[#141722] focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            aria-label={vi ? 'Sắp xếp sản phẩm' : 'Sort products'}
+            className="h-10 rounded-full border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#141722] focus:border-[#141722] focus:outline-none"
+          >
+            <option value="balanced">{vi ? 'Đề xuất nổi bật' : 'Featured'}</option>
+            <option value="personalFit">{vi ? 'Hợp dáng & tông da tôi nhất' : 'Best Match for My Body'}</option>
+            <option value="bestseller">{vi ? 'Bán chạy nhất' : 'Best Selling'}</option>
+            <option value="outfitValue">{vi ? 'Dễ phối đồ nhất' : 'Most Versatile'}</option>
+            <option value="priceAsc">{vi ? 'Giá: Thấp đến Cao' : 'Price: Low to High'}</option>
+            <option value="priceDesc">{vi ? 'Giá: Cao đến Thấp' : 'Price: High to Low'}</option>
+          </select>
+
+          {/* Zara / Routine Grid Density Switcher (Desktop) */}
+          <div
+            className="hidden xl:inline-flex items-center rounded-full border border-[#D1D5DB] bg-[#F8F9FB] p-0.5"
+            role="group"
+            aria-label="Chế độ xem lưới"
+          >
+            <button
+              type="button"
+              onClick={() => setGridCols(3)}
+              title="Lưới 3 cột lớn"
+              aria-label="Lưới 3 cột"
+              className={`flex h-8.5 w-9 items-center justify-center rounded-full transition cursor-pointer ${
+                gridCols === 3 ? 'bg-[#141722] text-white' : 'text-[#596070] hover:text-[#141722]'
+              }`}
+            >
+              <Columns3 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setGridCols(4)}
+              title="Lưới 4 cột tiêu chuẩn"
+              aria-label="Lưới 4 cột"
+              className={`flex h-8.5 w-9 items-center justify-center rounded-full transition cursor-pointer ${
+                gridCols === 4 ? 'bg-[#141722] text-white' : 'text-[#596070] hover:text-[#141722]'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Dynamic Sub-Category Quick Pills */}
+      {availableSubCategories.length > 1 && (
+        <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setSubCategory('all')}
+            className={`min-h-[36px] shrink-0 rounded-xl border px-3.5 text-[13px] font-semibold transition cursor-pointer ${
+              subCategory === 'all'
+                ? 'border-[#4658CF] bg-[#EEF3FF] text-[#4658CF]'
+                : 'border-[#E4E7F1] bg-white text-[#5A6075] hover:border-[#C5D5FF]'
+            }`}
+          >
+            {vi ? 'Tất cả loại' : 'All types'}
+          </button>
+          {availableSubCategories.map((sc) => (
+            <button
+              key={sc.name}
+              type="button"
+              onClick={() => setSubCategory(sc.name)}
+              className={`min-h-[36px] shrink-0 rounded-xl border px-3.5 text-[13px] font-semibold transition cursor-pointer ${
+                subCategory.toLowerCase() === sc.name.toLowerCase()
+                  ? 'border-[#4658CF] bg-[#EEF3FF] text-[#4658CF]'
+                  : 'border-[#E4E7F1] bg-white text-[#5A6075] hover:border-[#C5D5FF]'
+              }`}
+            >
+              {sc.name} <span className="text-[11.5px] opacity-70">({sc.count})</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Active Filter Chips */}
+      {activeChips.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {activeChips.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              onClick={chip.onClear}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FF] border border-[#C5D5FF] px-3 py-1 text-[12px] font-bold text-[#4658CF] hover:bg-[#C5D5FF]/50 cursor-pointer"
+            >
+              <span>{chip.label}</span>
+              <X className="h-3 w-3" />
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="text-[12px] font-semibold text-[#5A6075] hover:text-[#4658CF] underline ml-1 cursor-pointer"
+          >
+            {vi ? 'Xóa tất cả' : 'Clear all'}
+          </button>
+        </div>
+      )}
+
+      {/* Main Layout */}
+      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <aside className="hidden lg:block lg:col-span-3">
+          <div className="sticky top-36 rounded-2xl border border-[#E4E7F1] bg-white p-5">
+            {filterControls}
+          </div>
+        </aside>
+
+        <div className="lg:col-span-9">
+          {filtered.length === 0 ? (
+            <div className="rounded-2xl border border-[#E4E7F1] bg-white p-12 text-center">
+              <p className="font-heading text-[19px] font-bold text-[#222637]">
+                {vi ? 'Chưa có sản phẩm khớp với bộ lọc hiện tại' : 'No products match current filters'}
+              </p>
+              <p className="mt-1.5 text-[14.5px] text-[#5A6075]">
+                {vi
+                  ? 'Bạn hãy thử chọn kích cỡ khác hoặc mở rộng khoảng giá để xem thêm mẫu.'
+                  : 'Try broadening your size, brand, or price filters.'}
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="btn-primary mt-5 px-6 text-[14px] cursor-pointer"
+              >
+                {vi ? 'Xem toàn bộ sản phẩm' : 'View all products'}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div
+                className={`grid grid-cols-2 gap-x-3.5 gap-y-7 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-9 ${
+                  gridCols === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+                }`}
+              >
+                {filtered.slice(0, visibleCount).map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+              {filtered.length > visibleCount && (
+                <div className="mt-8 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((c) => c + 24)}
+                    className="btn-secondary px-8 text-[14.5px] cursor-pointer"
+                  >
+                    {vi
+                      ? `Xem thêm sản phẩm (${filtered.length - visibleCount} mẫu còn lại)`
+                      : `Load more (${filtered.length - visibleCount} remaining)`}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile / Tablet Slide-Up Filter Bottom Sheet */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center lg:hidden">
+          <div className="absolute inset-0 bg-[#141722]/50 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
+          <div className="relative z-10 flex max-h-[86vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl">
+            <div className="flex justify-center pt-2.5 pb-1">
+              <span className="h-1.5 w-12 rounded-full bg-[#D1D5DB]" />
+            </div>
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-3">
+              <div>
+                <h2 className="font-heading text-[17px] font-extrabold text-[#141722]">
+                  {vi ? 'Bộ lọc sản phẩm' : 'Product Filters'}
+                </h2>
+                <p className="text-[11.5px] text-[#596070]">
+                  {vi ? `Đang khớp ${filtered.length} thiết kế` : `Matching ${filtered.length} styles`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F5F7] text-[#141722]"
+                aria-label="Đóng bộ lọc"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 py-3">{filterControls}</div>
+            <div className="flex items-center gap-2.5 border-t border-[#E5E7EB] bg-white px-5 py-3.5">
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="btn-neutral h-11 px-4 text-[13.5px] cursor-pointer"
+              >
+                {vi ? 'Đặt lại' : 'Reset'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="btn-primary h-11 flex-1 text-[14px] cursor-pointer"
+              >
+                {vi ? `Áp dụng · Xem ${filtered.length} mẫu` : `Apply · View ${filtered.length} items`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

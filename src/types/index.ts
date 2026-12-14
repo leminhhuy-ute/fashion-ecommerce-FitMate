@@ -1,0 +1,405 @@
+export interface ProductVariant {
+  size: string;
+  color: string;
+  colorHex: string;
+  stock: number;
+}
+
+export interface ColorOption {
+  slug: string;
+  colorKey: string;
+  label: string;
+  hex: string;
+  image: string;
+  images: string[];
+  linkedProductId?: string;
+  variants: ProductVariant[];
+}
+
+export interface SizeChartRow {
+  size: string;
+  minHeight?: number;
+  maxHeight?: number;
+  minWeight?: number;
+  maxWeight?: number;
+  chest?: number;
+  waist?: number;
+  hip?: number;
+  length?: number;
+  shoulder?: number;
+  footCm?: number;
+  note?: string;
+}
+
+export interface OutfitComboItem {
+  id: string;
+  sku?: string | null;
+  name: string;
+  category: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory';
+  color?: string;
+  colorLabel: string;
+  colorHex: string;
+  image: string;
+  isCloset: boolean;
+  price: number;
+}
+
+export interface GeneratedOutfit {
+  id: string;
+  items: OutfitComboItem[];
+  harmony: number;
+  score: number;
+  occasions?: string[];
+  primaryOccasionLabel: string;
+  primaryStyleLabel?: string;
+  explanation?: string;
+}
+
+export interface OutfitValueData {
+  productId: string;
+  sku: string;
+  productName: string;
+  price: number;
+  inStock: boolean;
+  newOutfitsCount: number;
+  costPerNewOutfit: number | null;
+  costPerNewOutfitLabel: string;
+  fitSummary?: string;
+  styleMatchScore: number;
+  ranking?: { P: number; V: number; M: number; I: number; S: number };
+  outfits: GeneratedOutfit[];
+  disclaimer: string;
+}
+
+export interface Product {
+  id: string;
+  sku: string;
+  brand?: string;
+  gender?: 'nam' | 'nu' | 'unisex';
+  name: string;
+  subtitle: string;
+  category: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory';
+  subCategory: string;
+  color: string;
+  colorLabel: string;
+  colorHex: string;
+  pattern: string;
+  material: string;
+  fit: string;
+  fitLabel: string;
+  styles: string[];
+  occasions: string[];
+  price: number;
+  costPrice: number;
+  originalPrice: number;
+  image: string;
+  images?: string[];
+  reviewVideo?: {
+    platform: 'tiktok' | 'youtube_shorts' | 'youtube';
+    videoId: string;
+    url: string;
+    embedUrl: string;
+    author: string;
+    title: string;
+    thumbnail?: string;
+    localVideo?: string;
+    poster?: string;
+  };
+  tryOn2D: {
+    enabled: boolean;
+    silhouette: string;
+    colorHex: string;
+    accentHex?: string;
+    collar?: string;
+    striped?: boolean;
+  };
+  variants: ProductVariant[];
+  colorOptions?: ColorOption[];
+  highlights?: string[];
+  sizeChart: SizeChartRow[];
+  featured: boolean;
+  badge: string | null;
+  rating: number;
+  reviewCount: number;
+  soldCount: number;
+  tryOnCount: number;
+  description: string;
+  totalStock?: number;
+  inStock?: boolean;
+  personalFit?: {
+    score: number;
+    badge: string;
+    reason: string;
+  };
+  outfitValue?: OutfitValueData;
+}
+
+export interface SavedOutfit {
+  id: string;
+  userId?: string;
+  title: string;
+  occasion: string;
+  itemIds: string[];
+  notes?: string;
+  createdAt: string;
+  totalPrice?: number;
+  items?: Array<{
+    id: string;
+    name: string;
+    category: string;
+    price: number;
+    image: string;
+    colorLabel: string;
+    sizes: string[];
+  }>;
+}
+
+export interface RmaRequest {
+  id: string;
+  orderId: string;
+  customerName: string;
+  customerPhone: string;
+  userId?: string | null;
+  productId: string;
+  productName: string;
+  oldSize: string;
+  targetSize: string;
+  quantity: number;
+  color?: string;
+  colorSlug?: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  staffNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  createdAt: string;
+}
+
+export interface ClosetItem {
+  id: string;
+  sku?: string;
+  name: string;
+  category: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory';
+  subCategory: string;
+  color: string;
+  colorLabel: string;
+  colorHex: string;
+  pattern: string;
+  styles: string[];
+  occasions: string[];
+  image: string;
+  source: 'uploaded' | 'purchased';
+  confirmedByUser: boolean;
+  addedAt: string;
+}
+
+export interface FitMateCredits {
+  balance: number;
+  monthlyQuota: number;
+  quotaResetDate: string;
+  reservePerCreditVnd: number;
+  loyaltyPoints: number;
+  ledger: Array<{
+    id: string;
+    task: string;
+    tier: number;
+    creditsDelta: number;
+    costVnd: number;
+    cached: boolean;
+    createdAt: string;
+  }>;
+}
+
+export interface SavedAddress {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  province: string;
+  district: string;
+  ward: string;
+  streetLine: string;
+  fullAddress: string;
+  isDefault: boolean;
+}
+
+export interface Voucher {
+  id: string;
+  code: string;
+  badge?: string;
+  title: string;
+  description: string;
+  type: 'fixed' | 'percent' | 'freeship';
+  value: number;
+  minSubtotal: number;
+  minItems: number;
+  memberOnly: boolean;
+  active: boolean;
+  createdAt?: string;
+}
+
+export interface UserProfile {
+  name: string;
+  styles: string[];
+  favoriteColors: string[];
+  occasions: string[];
+  defaultBudget: number;
+  bodyType?: string;
+  skinTone?: string;
+  wishlistIds?: string[];
+  savedAddresses?: SavedAddress[];
+  personalColor: {
+    season: string;
+    label: string;
+    recommendedColors: string[];
+    confirmed: boolean;
+  } | null;
+  measurements: {
+    heightCm: number;
+    weightKg: number;
+    chestCm?: number;
+    waistCm?: number;
+    fitPreference: 'slim' | 'regular' | 'relaxed';
+  } | null;
+  marketingOptIn: boolean;
+  savedOutfits: Array<{
+    id: string;
+    title: string;
+    savedAt: string;
+    items: OutfitComboItem[];
+    totalShopCost: number;
+  }>;
+}
+
+export interface CartItem {
+  productId: string;
+  sku: string;
+  name: string;
+  size: string;
+  color: string;
+  colorHex: string;
+  colorSlug?: string;
+  price: number;
+  quantity: number;
+  image: string;
+  source?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  type: 'order' | 'points' | 'promo' | 'review' | 'restock';
+  title: string;
+  body: string;
+  link?: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface FlashSaleConfig {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  endsAt: string;
+  productIds: string[];
+}
+
+export interface ProductReview {
+  id: string;
+  author: string;
+  rating: number;
+  fit: 'tight' | 'perfect' | 'loose';
+  purchasedSize: string;
+  heightCm?: number;
+  weightKg?: number;
+  comment: string;
+  photos?: string[];
+  adminReply?: {
+    text: string;
+    repliedBy: string;
+    repliedAt: string;
+  } | null;
+  hidden?: boolean;
+  verifiedPurchase: boolean;
+  createdAt: string;
+}
+
+export interface Order {
+  id: string;
+  createdAt: string;
+  customer: {
+    name: string;
+    phone: string;
+    email: string;
+    address: string;
+  };
+  deliveryMethod?: 'shipping' | 'pickup';
+  shippingSpeed?: 'standard' | 'express_2h';
+  pickupStore?: string | null;
+  items: Array<{
+    productId: string;
+    sku: string;
+    name: string;
+    size: string;
+    color: string;
+    price: number;
+    costPrice?: number;
+    quantity: number;
+    image: string;
+  }>;
+  subtotal: number;
+  discount: number;
+  promoCode?: string;
+  pointsUsed?: number;
+  pointsDiscount?: number;
+  giftWrap?: boolean;
+  giftFee?: number;
+  giftMessage?: string;
+  vatInvoice?: {
+    companyName: string;
+    taxId: string;
+    email: string;
+  } | null;
+  shippingFee: number;
+  total: number;
+  paymentMethod: string;
+  paymentStatus: 'paid' | 'pending';
+  transactionRef?: string | null;
+  status: 'confirmed' | 'packing' | 'shipping' | 'delivered' | 'returned' | 'cancelled';
+  customerNote?: string;
+  exchangeRequest?: {
+    reason: string;
+    targetSize?: string;
+    createdAt: string;
+  } | null;
+  source: string;
+  addedToCloset: boolean;
+  fitFeedback: {
+    rating: number;
+    fit: 'tight' | 'perfect' | 'loose';
+    comment: string;
+  } | null;
+}
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  address?: string;
+  role: 'member' | 'staff' | 'admin';
+  tier: string;
+  referralCode?: string;
+  vouchers: string[];
+  createdAt: string;
+}
+
+export type User = AuthUser;
+
+export interface FittingSelection {
+  top: Product | ClosetItem | null;
+  outerwear: Product | ClosetItem | null;
+  bottom: Product | ClosetItem | null;
+  footwear: Product | ClosetItem | null;
+  accessory: Product | ClosetItem | null;
+}

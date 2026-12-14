@@ -1,0 +1,24 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets & Local Environment (NEVER commit API keys!)
+.env
+.env.local
+.env.*.local
+
+# SQLite runtime DB, WAL/SHM & test artifacts
+server/data/*.db
+server/data/*.db-wal
+server/data/*.db-shm
+server/data/*.test.db*
+server/data/db.json
+server/data/gemini-runtime.json
+
+# Python & OS caches
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.log

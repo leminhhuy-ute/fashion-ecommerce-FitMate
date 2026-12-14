@@ -1,0 +1,451 @@
+// FitMate 5.0 — Frontend API Client & On-Device Image Analyzer
+
+export function formatVnd(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || Number.isNaN(amount)) return '0đ';
+  return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
+}
+
+export function formatDateVi(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('vi-VN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+const AUTH_TOKEN_KEY = 'fitmate_auth_token_v52';
+
+export function getStoredAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuthToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {}
+}
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const token = getStoredAuthToken();
+  const res = await fetch(url, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options?.headers || {}),
+    },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err: any = new Error(data.error || `Lỗi máy chủ (${res.status})`);
+    if (data.code) err.code = data.code;
+    throw err;
+  }
+  return data as T;
+}
+
+export const api = {
+  getMe: () => request<{ user: any; credits?: any }>('/api/auth/me'),
+  login: (identifier: string, password: string) =>
+    request<any>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) }),
+  register: (payload: { name: string; phone: string; email: string; password: string; acceptPrivacy: boolean }) =>
+    request<any>('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  oauthDemoLogin: (provider: 'google' | 'facebook' | 'zalo') =>
+    request<any>('/api/auth/oauth-demo', { method: 'POST', body: JSON.stringify({ provider }) }),
+  forgotPassword: (identifier: string) =>
+    request<any>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
+  logout: () => request<any>('/api/auth/logout', { method: 'POST' }),
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean; message: string }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getNotifications: () => request<{ notifications: any[]; unreadCount: number; pointsHistory: any[] }>('/api/notifications'),
+  markAllNotificationsRead: () => request<{ ok: boolean }>('/api/notifications/read-all', { method: 'POST' }),
+  redeemReward: (rewardId: string) =>
+    request<{ ok: boolean; voucher: any; credits: any; message: string }>('/api/rewards/redeem', {
+      method: 'POST',
+      body: JSON.stringify({ rewardId }),
+    }),
+  subscribeNewsletter: (contact: string, source = 'welcome_popup') =>
+    request<{ ok: boolean; voucherCode: string; message: string }>('/api/newsletter', {
+      method: 'POST',
+      body: JSON.stringify({ contact, source }),
+    }),
+  getFlashSale: () => request<{ flashSale: any }>('/api/flash-sale'),
+  smartSearchProducts: (q: string) =>
+    request<{ query: string; chips: string[]; total: number; products: any[] }>(
+      `/api/products/smart-search?q=${encodeURIComponent(q)}`
+    ),
+  getSavedOutfits: () => request<{ outfits: any[] }>('/api/saved-outfits'),
+  saveOutfit: (payload: { title: string; occasion?: string; itemIds: string[]; notes?: string }) =>
+    request<{ outfit: any; total: number }>('/api/saved-outfits', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteSavedOutfit: (id: string) => request<{ ok: boolean }>(`/api/saved-outfits/${id}`, { method: 'DELETE' }),
+  updateAdminFlashSale: (payload: any) =>
+    request<{ flashSale: any }>('/api/admin/flash-sale', { method: 'PUT', body: JSON.stringify(payload) }),
+  getAdminCustomers: () => request<{ customers: any[]; newsletterLeads: any[] }>('/api/admin/customers'),
+  grantCustomerPoints: (userId: string, points: number, reason: string) =>
+    request<{ ok: boolean; credits: any }>(`/api/admin/customers/${userId}/grant-points`, {
+      method: 'POST',
+      body: JSON.stringify({ points, reason }),
+    }),
+  fulfillRestockAlert: (alertId: string) =>
+    request<{ ok: boolean; message: string }>(`/api/admin/restock-alerts/${alertId}/fulfill`, { method: 'POST' }),
+  getAdminReviews: () => request<{ reviews: any[] }>('/api/admin/reviews'),
+  replyAdminReview: (productId: string, reviewId: string, text: string) =>
+    request<{ ok: boolean }>(`/api/admin/reviews/${productId}/${reviewId}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
+  toggleHideReview: (productId: string, reviewId: string) =>
+    request<{ ok: boolean; hidden: boolean }>(`/api/admin/reviews/${productId}/${reviewId}/hide`, {
+      method: 'PATCH',
+    }),
+
+  getMeta: () => request<any>('/api/meta'),
+  getProducts: (outfitValue = true) => request<{ products: any[] }>(`/api/products?outfitValue=${outfitValue}`),
+  getProduct: (id: string) => request<any>(`/api/products/${id}`),
+  addProductReview: (
+    id: string,
+    payload: {
+      author: string;
+      rating: number;
+      fit: 'tight' | 'perfect' | 'loose';
+      purchasedSize: string;
+      heightCm?: number;
+      weightKg?: number;
+      comment: string;
+      photos?: string[];
+    }
+  ) => request<any>(`/api/products/${id}/reviews`, { method: 'POST', body: JSON.stringify(payload) }),
+  registerRestockAlert: (id: string, payload: { size: string; color?: string; contact: string }) =>
+    request<{ ok: boolean; message: string }>(`/api/products/${id}/restock-alert`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createProduct: (payload: any) => request<any>('/api/products', { method: 'POST', body: JSON.stringify(payload) }),
+  updateProduct: (id: string, payload: any) =>
+    request<any>(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  getCloset: () => request<{ closet: any[] }>('/api/closet'),
+  addClosetItem: (payload: any) => request<any>('/api/closet', { method: 'POST', body: JSON.stringify(payload) }),
+  updateClosetItem: (id: string, payload: any) =>
+    request<any>(`/api/closet/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteClosetItem: (id: string) => request<any>(`/api/closet/${id}`, { method: 'DELETE' }),
+  clearCloset: () => request<any>('/api/closet', { method: 'DELETE' }),
+  restoreSampleCloset: () => request<any>('/api/closet/restore-sample', { method: 'POST' }),
+
+  getProfile: () => request<{ profile: any; credits: any }>('/api/profile'),
+  updateProfile: (payload: any) => request<any>('/api/profile', { method: 'PUT', body: JSON.stringify(payload) }),
+  addSavedAddress: (payload: {
+    label: string;
+    recipientName: string;
+    phone: string;
+    province: string;
+    district: string;
+    ward: string;
+    streetLine: string;
+    isDefault?: boolean;
+  }) => request<{ profile: any }>('/api/profile/addresses', { method: 'POST', body: JSON.stringify(payload) }),
+  setDefaultAddress: (id: string) =>
+    request<{ profile: any }>(`/api/profile/addresses/${id}/default`, { method: 'PATCH' }),
+  deleteSavedAddress: (id: string) =>
+    request<{ profile: any }>(`/api/profile/addresses/${id}`, { method: 'DELETE' }),
+  deleteMeasurements: () => request<any>('/api/profile/measurements', { method: 'DELETE' }),
+  getVouchers: () => request<{ vouchers: any[] }>('/api/vouchers'),
+  createAdminVoucher: (payload: any) =>
+    request<{ voucher: any; vouchers: any[] }>('/api/admin/vouchers', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAdminVoucher: (id: string, payload: any) =>
+    request<{ voucher: any; vouchers: any[] }>(`/api/admin/vouchers/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteAdminVoucher: (id: string) =>
+    request<{ vouchers: any[] }>(`/api/admin/vouchers/${id}`, { method: 'DELETE' }),
+  getCredits: () => request<any>('/api/credits'),
+
+  runStylist: (payload: any) => request<any>('/api/ai/stylist', { method: 'POST', body: JSON.stringify(payload) }),
+  sendHybridChat: (message: string, imageDataUrl?: string | null) =>
+    request<any>('/api/ai/hybrid-chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, ...(imageDataUrl ? { imageDataUrl } : {}) }),
+    }),
+  compareOutfitValue: (productAId: string, productBId: string) =>
+    request<any>('/api/ai/outfit-value/compare', {
+      method: 'POST',
+      body: JSON.stringify({ productAId, productBId }),
+    }),
+  buildCapsule: (payload: any) => request<any>('/api/ai/capsule', { method: 'POST', body: JSON.stringify(payload) }),
+  runLookFinder: (payload: any) =>
+    request<any>('/api/ai/look-finder', { method: 'POST', body: JSON.stringify(payload) }),
+  adviseSize: (productId: string, measurements?: any) =>
+    request<any>('/api/ai/size-advisor', { method: 'POST', body: JSON.stringify({ productId, measurements }) }),
+  getGeminiConfig: () =>
+    request<{
+      hasKey: boolean;
+      maskedKey: string | null;
+      source: string;
+      model: string;
+      models: Array<{ id: string; label: string; badge: string }>;
+    }>('/api/ai/gemini-config'),
+  saveGeminiConfig: (payload: { apiKey?: string; model?: string }) =>
+    request<{
+      ok: boolean;
+      hasKey: boolean;
+      maskedKey: string | null;
+      source: string;
+      model: string;
+      models: Array<{ id: string; label: string; badge: string }>;
+      probe: { ok: boolean; status: string; code?: string; message: string; displayName?: string };
+    }>('/api/ai/gemini-config', { method: 'POST', body: JSON.stringify(payload) }),
+  runPhotoTryOn: (payload: {
+    personImage: string;
+    productIds: string[];
+    garmentImageOverrides?: Record<string, string>;
+    garmentNameOverrides?: Record<string, string>;
+    customItems?: Array<{ id?: string; name?: string; category?: string; image: string }>;
+    quality?: 'instant' | 'gemini' | 'balanced' | 'high';
+    geminiModel?: string;
+  }) =>
+    request<any>('/api/ai/photo-tryon', { method: 'POST', body: JSON.stringify(payload) }),
+  trackTelemetry: (event: string, productId?: string) =>
+    request<any>('/api/telemetry', { method: 'POST', body: JSON.stringify({ event, productId }) }).catch(() => {}),
+
+  getOrders: () => request<{ orders: any[] }>('/api/orders'),
+  lookupOrders: (q: string) => request<{ orders: any[] }>(`/api/orders/lookup?q=${encodeURIComponent(q)}`),
+  createOrder: (payload: any) => request<any>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }),
+  initSandboxPayment: (payload: { provider: 'VNPAY' | 'MOMO'; amount: number; orderMemo: string }) =>
+    request<{
+      sessionId: string;
+      provider: 'VNPAY' | 'MOMO';
+      amount: number;
+      orderMemo: string;
+      expiresAt: number;
+      testCredentials: { bank: string; cardNo: string; holder: string; otp: string };
+    }>('/api/payments/sandbox/init', { method: 'POST', body: JSON.stringify(payload) }),
+  verifySandboxPayment: (payload: { sessionId: string; otp: string; cardNo?: string }) =>
+    request<{ ok: boolean; sessionId: string; provider: string; transactionRef: string; paidAt: string }>(
+      '/api/payments/sandbox/verify',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  getOrderConfirmationEmail: (orderId: string, phone?: string) =>
+    request<{
+      email: {
+        id: string;
+        orderId: string;
+        recipientEmail: string;
+        subject: string;
+        htmlBody: string;
+        transport: string;
+        status: string;
+        createdAt: string;
+      };
+    }>(`/api/orders/${orderId}/confirmation-email${phone ? `?phone=${encodeURIComponent(phone)}` : ''}`),
+  updateOrder: (id: string, payload: any) =>
+    request<any>(`/api/orders/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  customerOrderAction: (
+    id: string,
+    payload: {
+      action: 'cancel' | 'exchange' | 'update_address';
+      reason?: string;
+      targetSize?: string;
+      newAddress?: string;
+      phone?: string;
+    }
+  ) => request<{ order: any }>(`/api/orders/${id}/customer-action`, { method: 'POST', body: JSON.stringify(payload) }),
+  addOrderToCloset: (id: string) => request<any>(`/api/orders/${id}/add-to-closet`, { method: 'POST' }),
+
+  getAdminAnalytics: () => request<any>('/api/admin/analytics'),
+  getAdminRma: () => request<{ rmaRequests: any[] }>('/api/admin/rma'),
+  resolveAdminRma: (id: string, payload: { decision: 'approve' | 'reject'; note?: string }) =>
+    request<{ ok: boolean; rma: any; rmaRequests: any[]; inventoryLedger: any[] }>(`/api/admin/rma/${id}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getAdminInventoryLedger: (limit = 50) =>
+    request<{ ledger: any[]; storageInfo: any }>(`/api/admin/inventory/ledger?limit=${limit}`),
+  bulkUpdateInventory: (payload: { updates: Array<{ productId: string; size: string; stock: number }>; reason?: string }) =>
+    request<{ ok: boolean; applied: any[]; ledger: any[] }>('/api/admin/inventory/bulk', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  downloadAdminCsv: async (kind: 'orders' | 'inventory') => {
+    const token = getStoredAuthToken();
+    const res = await fetch(`/api/admin/export/${kind}.csv`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Không thể xuất file CSV.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `fitmate-${kind}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+  simulateQuota: (payload: { creditBalance?: number; spentVnd?: number }) =>
+    request<any>('/api/admin/simulate-quota', { method: 'POST', body: JSON.stringify(payload) }),
+  generateMarketingCopy: (productId: string, channel: string) =>
+    request<any>('/api/admin/marketing/generate', { method: 'POST', body: JSON.stringify({ productId, channel }) }),
+  updateMarketingDraft: (id: string, status: string) =>
+    request<any>(`/api/admin/marketing/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  resetDemoData: () => request<any>('/api/admin/reset', { method: 'POST' }),
+};
+
+const PALETTE_REFS = [
+  { key: 'black', label: 'Đen', rgb: [28, 28, 32], hex: '#1C1C1F' },
+  { key: 'white', label: 'Trắng ngà', rgb: [240, 236, 228], hex: '#F3EFE6' },
+  { key: 'cream', label: 'Kem', rgb: [232, 222, 204], hex: '#EBE2D0' },
+  { key: 'beige', label: 'Be', rgb: [214, 196, 174], hex: '#D8C7B2' },
+  { key: 'khaki', label: 'Kaki cát', rgb: [192, 175, 149], hex: '#C2B198' },
+  { key: 'charcoal', label: 'Xám than', rgb: [56, 58, 64], hex: '#383A40' },
+  { key: 'grey', label: 'Xám tro', rgb: [128, 130, 138], hex: '#7E8087' },
+  { key: 'indigo', label: 'Xanh denim', rgb: [59, 84, 120], hex: '#3B5478' },
+  { key: 'skyblue', label: 'Xanh pastel', rgb: [143, 178, 217], hex: '#8FB2D9' },
+  { key: 'olive', label: 'Xanh olive', rgb: [85, 94, 71], hex: '#555E47' },
+  { key: 'camel', label: 'Nâu camel', rgb: [164, 120, 79], hex: '#A4784F' },
+  { key: 'espresso', label: 'Nâu đất', rgb: [75, 55, 43], hex: '#4B372B' },
+];
+
+function nearestPaletteColor(r: number, g: number, b: number) {
+  let best = PALETTE_REFS[0];
+  let minD = Infinity;
+  for (const ref of PALETTE_REFS) {
+    const d = Math.sqrt((r - ref.rgb[0]) ** 2 + (g - ref.rgb[1]) ** 2 + (b - ref.rgb[2]) ** 2);
+    if (d < minD) {
+      minD = d;
+      best = ref;
+    }
+  }
+  return best;
+}
+
+function rgbToHex(r: number, g: number, b: number) {
+  return (
+    '#' +
+    [r, g, b]
+      .map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
+
+export async function analyzeClothingImage(file: File): Promise<{
+  dataUrl: string;
+  primaryColor: { key: string; label: string; hex: string };
+  detectedColors: string[];
+  detectedHexes: string[];
+  pattern: string;
+  suggestedCategory: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory';
+  suggestedSubCategory: string;
+  confidence: number;
+}> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = dataUrl;
+  });
+
+  const canvas = document.createElement('canvas');
+  const size = 96;
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0, size, size);
+
+  const start = Math.floor(size * 0.2);
+  const end = Math.floor(size * 0.8);
+  const data = ctx.getImageData(0, 0, size, size).data;
+
+  const colorCounts = new Map<string, { count: number; rSum: number; gSum: number; bSum: number; ref: (typeof PALETTE_REFS)[0] }>();
+  let totalEdgeDelta = 0;
+  let sampleCount = 0;
+
+  for (let y = start; y < end; y += 2) {
+    for (let x = start; x < end; x += 2) {
+      const idx = (y * size + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+      if (a < 120) continue;
+
+      const ref = nearestPaletteColor(r, g, b);
+      const cur = colorCounts.get(ref.key) || { count: 0, rSum: 0, gSum: 0, bSum: 0, ref };
+      cur.count += 1;
+      cur.rSum += r;
+      cur.gSum += g;
+      cur.bSum += b;
+      colorCounts.set(ref.key, cur);
+
+      const nextIdx = (y * size + Math.min(size - 1, x + 2)) * 4;
+      totalEdgeDelta += Math.abs(r - data[nextIdx]) + Math.abs(g - data[nextIdx + 1]) + Math.abs(b - data[nextIdx + 2]);
+      sampleCount += 1;
+    }
+  }
+
+  const ranked = Array.from(colorCounts.values()).sort((a, b) => b.count - a.count);
+  const topColors = ranked.slice(0, 3);
+  const primary = topColors[0]?.ref || PALETTE_REFS[0];
+  const avgDelta = sampleCount > 0 ? totalEdgeDelta / sampleCount : 10;
+  const pattern = avgDelta > 42 ? 'Họa tiết / Sọc' : avgDelta > 24 ? 'Dệt gân / Wash nhẹ' : 'Trơn';
+
+  const fname = file.name.toLowerCase();
+  let suggestedCategory: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory' = 'top';
+  let suggestedSubCategory = 'Áo sơ mi / Áo thun';
+
+  if (/(jean|pant|trouser|chino|quan|short|skirt|vay)/.test(fname)) {
+    suggestedCategory = 'bottom';
+    suggestedSubCategory = fname.includes('jean') ? 'Quần jeans' : 'Quần dài';
+  } else if (/(shoe|sneaker|loafer|boot|giay)/.test(fname)) {
+    suggestedCategory = 'footwear';
+    suggestedSubCategory = fname.includes('loafer') ? 'Giày Loafer' : 'Sneaker';
+  } else if (/(blazer|jacket|coat|bomber|cardigan|khoac)/.test(fname)) {
+    suggestedCategory = 'outerwear';
+    suggestedSubCategory = fname.includes('blazer') ? 'Áo blazer' : 'Áo khoác';
+  } else if (/(bag|tote|belt|cap|hat|tui|mu|that-lung)/.test(fname)) {
+    suggestedCategory = 'accessory';
+    suggestedSubCategory = 'Túi / Phụ kiện';
+  } else if (/(tee|tshirt|thun)/.test(fname)) {
+    suggestedCategory = 'top';
+    suggestedSubCategory = 'Áo thun';
+  } else if (/(shirt|somi|so-mi|oxford)/.test(fname)) {
+    suggestedCategory = 'top';
+    suggestedSubCategory = 'Áo sơ mi';
+  } else if (img.height / Math.max(1, img.width) > 1.45) {
+    suggestedCategory = 'bottom';
+    suggestedSubCategory = 'Quần dài';
+  }
+
+  return {
+    dataUrl,
+    primaryColor: { key: primary.key, label: primary.label, hex: primary.hex },
+    detectedColors: topColors.map((c) => c.ref.key),
+    detectedHexes: topColors.map((c) => rgbToHex(c.rSum / c.count, c.gSum / c.count, c.bSum / c.count)),
+    pattern,
+    suggestedCategory,
+    suggestedSubCategory,
+    confidence: Math.min(94, Math.max(76, Math.round(78 + ((topColors[0]?.count || 10) / Math.max(1, sampleCount)) * 18))),
+  };
+}

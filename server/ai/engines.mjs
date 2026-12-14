@@ -1,0 +1,2044 @@
+// FitMate 5.0 — Hybrid AI Engines, Balanced Ranking (S = 0.4P + 0.3V + 0.2M + 0.1I),
+// Outfit Value, Capsule Wardrobe, Look Finder, Size Advisor & Unit Economics v5.0
+
+import { COLOR_PALETTE } from '../data/seedData.mjs';
+import { getActiveGeminiConfig } from './geminiTryOn.mjs';
+
+export const STYLE_LABELS = {
+  minimalist: 'Tối giản',
+  'smart-casual': 'Thanh lịch',
+  streetwear: 'Đường phố',
+  korean: 'Trẻ trung Hàn Quốc',
+  vintage: 'Cổ điển',
+};
+
+export const OCCASION_LABELS = {
+  'di-hoc': 'Đi học',
+  'di-lam': 'Đi làm',
+  'di-choi': 'Đi chơi',
+  'hen-ho': 'Hẹn hò',
+  'su-kien': 'Sự kiện',
+};
+
+export const CATEGORY_LABELS = {
+  top: 'Áo',
+  outerwear: 'Áo khoác',
+  bottom: 'Quần',
+  footwear: 'Giày',
+  accessory: 'Phụ kiện',
+};
+
+// FitMate 5.0 Internal Credit Table (Phần 11)
+export const CREDIT_COSTS = {
+  faq_sql_rule: { credits: 0, reserveVnd: 0, label: 'FAQ, tìm kiếm, phối quy tắc & Thử Camera' },
+  stylist_advanced: { credits: 1, reserveVnd: 200, label: 'Tư vấn Stylist nâng cao / Chatbot' },
+  photo_tryon_gen: { credits: 1, reserveVnd: 800, label: 'Ghép đồ AI chân thật lên ảnh (OOTDiffusion)' },
+  deep_closet_audit: { credits: 3, reserveVnd: 600, label: 'Phân tích chuyên sâu tủ đồ' },
+};
+
+const HARMONY_PAIRS = {
+  beige: { black: 96, white: 98, cream: 92, indigo: 97, charcoal: 93, grey: 88, camel: 94, olive: 91, espresso: 95, khaki: 85, skyblue: 90, beige: 78 },
+  black: { beige: 96, white: 99, cream: 95, indigo: 92, charcoal: 90, grey: 94, camel: 95, olive: 92, espresso: 82, khaki: 94, skyblue: 91, black: 89 },
+  white: { beige: 98, black: 99, cream: 92, indigo: 98, charcoal: 96, grey: 95, camel: 96, olive: 95, espresso: 94, khaki: 96, skyblue: 96, white: 86 },
+  cream: { beige: 92, black: 95, white: 92, indigo: 96, charcoal: 94, grey: 90, camel: 97, olive: 94, espresso: 96, khaki: 90, skyblue: 90, cream: 82 },
+  charcoal: { beige: 93, black: 90, white: 96, cream: 94, indigo: 88, grey: 92, camel: 90, olive: 86, espresso: 80, khaki: 90, skyblue: 92, charcoal: 85 },
+  grey: { beige: 88, black: 94, white: 95, cream: 90, indigo: 92, charcoal: 92, camel: 86, olive: 85, espresso: 80, khaki: 86, skyblue: 90, grey: 82 },
+  indigo: { beige: 97, black: 92, white: 98, cream: 96, charcoal: 88, grey: 92, camel: 95, olive: 91, espresso: 90, khaki: 84, skyblue: 88, indigo: 74 },
+  skyblue: { beige: 90, black: 91, white: 96, cream: 90, charcoal: 92, grey: 90, indigo: 88, olive: 76, espresso: 82, khaki: 91, skyblue: 70 },
+  olive: { beige: 91, black: 92, white: 95, cream: 94, charcoal: 86, grey: 85, indigo: 91, camel: 88, espresso: 88, khaki: 89, skyblue: 76, olive: 72 },
+  camel: { beige: 94, black: 95, white: 96, cream: 97, charcoal: 90, grey: 86, indigo: 95, olive: 88, espresso: 93, khaki: 86, skyblue: 86, camel: 76 },
+  espresso: { beige: 95, black: 82, white: 94, cream: 96, charcoal: 80, grey: 80, indigo: 90, olive: 88, camel: 93, khaki: 91, skyblue: 82, espresso: 76 },
+  khaki: { beige: 85, black: 94, white: 96, cream: 90, charcoal: 90, grey: 86, indigo: 84, olive: 89, camel: 86, espresso: 91, skyblue: 91, khaki: 74 },
+};
+
+export function getTotalStock(product) {
+  if (!product?.variants?.length) return 0;
+  return product.variants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
+}
+
+export function isInStock(product, requestedSize = null) {
+  if (!product?.variants?.length) return false;
+  if (requestedSize) {
+    const match = product.variants.find((v) => v.size === requestedSize);
+    return match ? match.stock > 0 : false;
+  }
+  return getTotalStock(product) > 0;
+}
+
+export function colorHarmony(c1, c2) {
+  if (!c1 || !c2) return 82;
+  const map = HARMONY_PAIRS[c1];
+  if (map && typeof map[c2] === 'number') return map[c2];
+  return 80;
+}
+
+export function outfitHarmonyScore(items) {
+  if (items.length < 2) return 88;
+  let total = 0;
+  let pairs = 0;
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      total += colorHarmony(items[i].color, items[j].color);
+      pairs++;
+    }
+  }
+  return Math.round(total / Math.max(1, pairs));
+}
+
+export function sharedValues(arrays) {
+  if (!arrays.length) return [];
+  return arrays.reduce((acc, arr) => acc.filter((x) => (arr || []).includes(x)), arrays[0] || []);
+}
+
+export function validateOutfit(items, profile = null) {
+  if (!items || items.length < 2) return { valid: false, reason: 'Thiếu thành phần trang phục' };
+
+  const cats = new Set(items.map((i) => i.category));
+  if (!((cats.has('top') || cats.has('outerwear')) && cats.has('bottom'))) {
+    return { valid: false, reason: 'Cần ít nhất áo và quần để tạo bộ đồ hoàn chỉnh' };
+  }
+
+  const commonOccasions = sharedValues(items.map((i) => i.occasions || ['di-choi']));
+  if (commonOccasions.length === 0) {
+    return { valid: false, reason: 'Không chung dịp sử dụng phù hợp' };
+  }
+
+  const commonStyles = sharedValues(items.map((i) => i.styles || ['minimalist']));
+  if (commonStyles.length === 0) {
+    return { valid: false, reason: 'Phong cách các món không tương thích' };
+  }
+
+  const harmony = outfitHarmonyScore(items);
+  if (harmony < 82) {
+    return { valid: false, reason: 'Độ hài hòa màu sắc chưa đạt chuẩn' };
+  }
+
+  const hasBlazer = items.some((i) => (i.subCategory || '').toLowerCase().includes('blazer'));
+  const hasShorts = items.some((i) => (i.subCategory || '').toLowerCase().includes('short'));
+  if (hasBlazer && hasShorts) {
+    return { valid: false, reason: 'Blazer không đồng điệu với quần short cơ bản' };
+  }
+
+  let profileBonus = 0;
+  if (profile) {
+    const userStyles = profile.styles || [];
+    const userOccasions = profile.occasions || [];
+    const userColors = profile.favoriteColors || [];
+    const personalSeason = profile.personalColor?.season;
+
+    if (commonStyles.some((s) => userStyles.includes(s))) profileBonus += 6;
+    if (commonOccasions.some((o) => userOccasions.includes(o))) profileBonus += 4;
+    if (items.some((i) => userColors.includes(i.color))) profileBonus += 3;
+    if (personalSeason && items.some((i) => COLOR_PALETTE[i.color]?.personalSeasons?.includes(personalSeason))) {
+      profileBonus += 2;
+    }
+  }
+
+  const score = Math.min(99, Math.round(harmony * 0.85 + 8 + profileBonus));
+
+  return {
+    valid: true,
+    harmony,
+    score,
+    commonOccasions,
+    commonStyles,
+  };
+}
+
+function normalizeClosetItem(item) {
+  return { ...item, isCloset: true, price: 0 };
+}
+
+function normalizeShopItem(item) {
+  return { ...item, isCloset: false };
+}
+
+function canonicalOutfitKey(items) {
+  return items
+    .map((i) => `${i.category}:${i.id}`)
+    .sort()
+    .join('|');
+}
+
+// =========================================================================
+// FitMate 5.0 Balanced Ranking Score: S = 0.4P + 0.3V + 0.2M + 0.1I (Phần 08)
+// =========================================================================
+export function computeBalancedRank(product, outfitValue, profile = null, context = {}) {
+  const targetStyle = context.style || profile?.styles?.[0] || 'minimalist';
+  const targetOccasion = context.occasion || profile?.occasions?.[0] || 'di-hoc';
+  const favColors = profile?.favoriteColors || [];
+
+  // P: Fit score (0-100)
+  let P = 50;
+  if (product.styles?.includes(targetStyle)) P += 25;
+  if (product.occasions?.includes(targetOccasion)) P += 15;
+  if (favColors.includes(product.color)) P += 10;
+  P = Math.min(100, P);
+
+  // V: Outfit Value score (0-100)
+  const ovCount = outfitValue?.newOutfitsCount ?? 0;
+  const V = Math.min(100, ovCount * 9);
+
+  // M: Contribution Margin score (0-100), guarded so low-fit items are not artificially boosted
+  const marginRatio = product.price > 0 ? (product.price - (product.costPrice || product.price * 0.52)) / product.price : 0.4;
+  const rawM = Math.min(100, Math.max(0, Math.round(marginRatio * 185)));
+  const M = P < 60 ? Math.min(rawM, 50) : rawM;
+
+  // I: Ready-stock Inventory Priority (0-100)
+  const stock = getTotalStock(product);
+  const I = stock <= 0 ? 0 : Math.min(100, stock * 2);
+
+  const S = Math.round((0.4 * P + 0.3 * V + 0.2 * M + 0.1 * I) * 10) / 10;
+  return { P, V, M, I, S };
+}
+
+// =========================================================================
+// 1. OUTFIT VALUE ENGINE (Phần 08 & 22)
+// =========================================================================
+export function computeOutfitValue(product, closet = [], profile = null) {
+  const shopItem = normalizeShopItem(product);
+  const owned = closet.map(normalizeClosetItem);
+
+  const byCat = {
+    top: owned.filter((i) => i.category === 'top'),
+    outerwear: owned.filter((i) => i.category === 'outerwear'),
+    bottom: owned.filter((i) => i.category === 'bottom'),
+    footwear: owned.filter((i) => i.category === 'footwear'),
+    accessory: owned.filter((i) => i.category === 'accessory'),
+  };
+
+  const outfitsMap = new Map();
+
+  function tryRegister(combo, layerNote = '') {
+    const check = validateOutfit(combo, profile);
+    if (!check.valid) return;
+    const key = canonicalOutfitKey(combo);
+    if (outfitsMap.has(key)) return;
+
+    const primaryOccasion = check.commonOccasions[0];
+    const primaryStyle = check.commonStyles[0];
+    const ownedNames = combo
+      .filter((i) => i.isCloset)
+      .map((i) => i.name.replace(' (Đồ của tôi)', ''));
+
+    outfitsMap.set(key, {
+      id: key,
+      items: combo.map((i) => ({
+        id: i.id,
+        sku: i.sku || null,
+        name: i.name,
+        category: i.category,
+        color: i.color,
+        colorLabel: i.colorLabel,
+        colorHex: i.colorHex,
+        image: i.image,
+        isCloset: Boolean(i.isCloset),
+        price: i.isCloset ? 0 : i.price,
+      })),
+      harmony: check.harmony,
+      score: check.score,
+      occasions: check.commonOccasions,
+      primaryOccasionLabel: OCCASION_LABELS[primaryOccasion] || primaryOccasion,
+      primaryStyleLabel: STYLE_LABELS[primaryStyle] || primaryStyle,
+      explanation: `Phối màu ${shopItem.colorLabel.toLowerCase()} cùng ${ownedNames.join(' + ')}${layerNote ? ` (${layerNote})` : ''} — hợp dịp ${OCCASION_LABELS[primaryOccasion] || primaryOccasion}, phong cách ${STYLE_LABELS[primaryStyle] || primaryStyle}.`,
+    });
+  }
+
+  const footwearPool = byCat.footwear.length ? byCat.footwear : [null];
+
+  if (shopItem.category === 'top') {
+    for (const bot of byCat.bottom) {
+      for (const shoe of footwearPool) {
+        const base = [shopItem, bot, ...(shoe ? [shoe] : [])];
+        tryRegister(base);
+        for (const out of byCat.outerwear) {
+          tryRegister([...base, out], 'khoác ngoài');
+        }
+        if ((shopItem.subCategory || '').toLowerCase().includes('sơ mi')) {
+          for (const innerTop of byCat.top) {
+            if ((innerTop.subCategory || '').toLowerCase().includes('thun') && innerTop.color !== shopItem.color) {
+              tryRegister(
+                [shopItem, { ...innerTop, category: 'outerwear', name: `${innerTop.name} (mặc lót)` }, bot, ...(shoe ? [shoe] : [])],
+                'khoác sơ mi mở cúc'
+              );
+            }
+          }
+        }
+        for (const acc of byCat.accessory) {
+          tryRegister([...base, acc], 'kèm phụ kiện');
+        }
+      }
+    }
+  } else if (shopItem.category === 'outerwear') {
+    for (const top of byCat.top) {
+      for (const bot of byCat.bottom) {
+        for (const shoe of footwearPool) {
+          tryRegister([shopItem, top, bot, ...(shoe ? [shoe] : [])], 'layer áo khoác');
+        }
+      }
+    }
+  } else if (shopItem.category === 'bottom') {
+    for (const top of byCat.top) {
+      for (const shoe of footwearPool) {
+        const base = [top, shopItem, ...(shoe ? [shoe] : [])];
+        tryRegister(base);
+        for (const out of byCat.outerwear) {
+          tryRegister([...base, out], 'layer áo khoác');
+        }
+      }
+    }
+  } else if (shopItem.category === 'footwear') {
+    for (const top of byCat.top) {
+      for (const bot of byCat.bottom) {
+        tryRegister([top, bot, shopItem]);
+      }
+    }
+  } else if (shopItem.category === 'accessory') {
+    for (const top of byCat.top) {
+      for (const bot of byCat.bottom) {
+        for (const shoe of footwearPool) {
+          tryRegister([top, bot, ...(shoe ? [shoe] : []), shopItem], 'điểm nhấn phụ kiện');
+        }
+      }
+    }
+  }
+
+  const outfits = Array.from(outfitsMap.values()).sort((a, b) => b.score - a.score);
+  const newOutfitsCount = outfits.length;
+
+  const userStyles = profile?.styles || ['minimalist'];
+  const fitReason = shopItem.styles.some((s) => userStyles.includes(s))
+    ? `Đồng điệu phong cách ${userStyles.map((s) => STYLE_LABELS[s] || s).join(', ')}`
+    : 'Màu trung tính dễ kết hợp tủ đồ cơ bản';
+
+  const costPerNewOutfit = newOutfitsCount > 0 ? Math.round(shopItem.price / newOutfitsCount) : null;
+  const ovResult = {
+    productId: shopItem.id,
+    sku: shopItem.sku,
+    productName: shopItem.name,
+    price: shopItem.price,
+    inStock: isInStock(shopItem),
+    newOutfitsCount,
+    costPerNewOutfit,
+    costPerNewOutfitLabel:
+      newOutfitsCount > 0 ? `${costPerNewOutfit.toLocaleString('vi-VN')}đ / outfit mới` : 'Chưa có bộ phù hợp',
+    fitSummary: fitReason,
+    styleMatchScore: shopItem.styles.some((s) => userStyles.includes(s)) ? 92 : 78,
+    outfits: outfits.slice(0, 24),
+    disclaimer:
+      'Chỉ đếm các tổ hợp khác nhau đáp ứng quy tắc màu sắc, dịp sử dụng và kiểu dáng. Giá mua chia số outfit là chỉ số khả năng phối đồ, không phải chi phí mỗi lần mặc.',
+  };
+
+  ovResult.ranking = computeBalancedRank(shopItem, ovResult, profile);
+  return ovResult;
+}
+
+export function compareOutfitValue(prodA, prodB, closet, profile) {
+  const valA = computeOutfitValue(prodA, closet, profile);
+  const valB = computeOutfitValue(prodB, closet, profile);
+
+  let recommendation = '';
+  let winnerId = null;
+
+  if (valA.newOutfitsCount === 0 && valB.newOutfitsCount === 0) {
+    recommendation =
+      'Cả hai sản phẩm hiện chưa tạo được bộ phù hợp với tủ đồ của bạn. Hãy thêm quần hoặc áo cơ bản vào Tủ đồ để hệ thống đối chiếu.';
+  } else if (valA.newOutfitsCount === 0) {
+    winnerId = valB.productId;
+    recommendation = `Gợi ý ${valB.productName} vì ghép được ${valB.newOutfitsCount} bộ hợp lệ với đồ sẵn có.`;
+  } else if (valB.newOutfitsCount === 0) {
+    winnerId = valA.productId;
+    recommendation = `Gợi ý ${valA.productName} vì ghép được ${valA.newOutfitsCount} bộ hợp lệ với đồ sẵn có.`;
+  } else {
+    const betterRatio = valA.costPerNewOutfit <= valB.costPerNewOutfit ? valA : valB;
+    const other = betterRatio === valA ? valB : valA;
+    winnerId = betterRatio.productId;
+
+    const cheaperNote =
+      other.price < betterRatio.price
+        ? ` Nếu muốn chi ít hơn ngay lúc này, ${other.productName} (${other.price.toLocaleString('vi-VN')}đ) là lựa chọn tiết kiệm hơn.`
+        : '';
+
+    recommendation = `Ưu tiên ${betterRatio.productName} nếu hợp gu và vừa ngân sách: ghép được ${betterRatio.newOutfitsCount} outfit mới (≈ ${betterRatio.costPerNewOutfit.toLocaleString('vi-VN')}đ/outfit) so với ${other.newOutfitsCount} outfit (≈ ${other.costPerNewOutfit.toLocaleString('vi-VN')}đ/outfit) của ${other.productName}.${cheaperNote}`;
+  }
+
+  return {
+    productA: { ...valA, product: prodA },
+    productB: { ...valB, product: prodB },
+    winnerId,
+    recommendation,
+  };
+}
+
+// =========================================================================
+// 2. STYLIST ENGINE (Rule-First 0 Credit + Optional Tier-3 Deep Explanation)
+// =========================================================================
+export function parseVietnamesePrompt(promptText = '', profile = null, closet = []) {
+  const raw = (promptText || '').trim();
+  const text = raw.toLowerCase();
+
+  let budget = null;
+  const milMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)(?:\s*(\d{1,3}))?/);
+  if (milMatch) {
+    const base = parseFloat(milMatch[1].replace(',', '.')) * 1000000;
+    const extra = milMatch[2] ? parseInt(milMatch[2], 10) * (milMatch[2].length === 1 ? 100000 : 1000) : 0;
+    budget = Math.round(base + extra);
+  }
+  if (!budget) {
+    const kMatch = text.match(/(\d{2,4})\s*k\b/);
+    if (kMatch) budget = parseInt(kMatch[1], 10) * 1000;
+  }
+  if (!budget) {
+    const vndMatch = text.match(/(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|vnd|d)?/);
+    if (vndMatch) budget = parseInt(vndMatch[1].replace(/[.,]/g, ''), 10);
+  }
+
+  let occasion = null;
+  if (/(đi học|sinh viên|giảng đường|trường|campus)/.test(text)) occasion = 'di-hoc';
+  else if (/(đi làm|công sở|văn phòng|họp|office|thực tập)/.test(text)) occasion = 'di-lam';
+  else if (/(hẹn hò|date|cà phê tối|lãng mạn)/.test(text)) occasion = 'hen-ho';
+  else if (/(sự kiện|tiệc|event|cưới|thuyết trình)/.test(text)) occasion = 'su-kien';
+  else if (/(đi chơi|dạo phố|cuối tuần|cafe|du lịch)/.test(text)) occasion = 'di-choi';
+
+  let style = null;
+  if (/(tối giản|minimal|đơn giản|basic|tinh gọn)/.test(text)) style = 'minimalist';
+  else if (/(đường phố|street|năng động|bụi|boxy|oversize)/.test(text)) style = 'streetwear';
+  else if (/(thanh lịch|lịch sự|smart|chỉn chu|sang)/.test(text)) style = 'smart-casual';
+  else if (/(hàn quốc|korean|seoul|nhẹ nhàng|thư sinh)/.test(text)) style = 'korean';
+  else if (/(cổ điển|vintage|retro)/.test(text)) style = 'vintage';
+
+  const colorKeywords = [
+    ['beige', /(màu be|\bbe\b|beige|cát)/],
+    ['black', /(màu đen|\bđen\b|black)/],
+    ['white', /(màu trắng|\btrắng\b|white)/],
+    ['cream', /(màu kem|\bkem\b|cream)/],
+    ['indigo', /(jeans xanh|xanh denim|denim)/],
+    ['skyblue', /(sọc xanh|xanh trời|xanh pastel)/],
+    ['charcoal', /(xám than|charcoal)/],
+    ['grey', /(màu xám|\bxám\b|ghi)/],
+    ['olive', /(olive|rêu)/],
+    ['camel', /(camel|nâu sáng)/],
+    ['espresso', /(nâu đất|nâu đậm)/],
+    ['khaki', /(kaki|khaki)/],
+  ];
+  const colors = colorKeywords.filter(([, rx]) => rx.test(text)).map(([key]) => key);
+
+  const mentionedClosetIds = [];
+  for (const item of closet) {
+    const nameLower = `${item.name} ${item.subCategory} ${item.colorLabel}`.toLowerCase();
+    if (
+      (text.includes('jeans') && nameLower.includes('jeans')) ||
+      ((text.includes('sneaker') || text.includes('giày trắng')) && nameLower.includes('sneaker')) ||
+      ((text.includes('quần âu') || text.includes('quần tây')) && nameLower.includes('quần âu')) ||
+      ((text.includes('quần kaki') || text.includes('chinos')) && (nameLower.includes('kaki') || nameLower.includes('chinos'))) ||
+      ((text.includes('loafer') || text.includes('giày đen')) && nameLower.includes('loafer')) ||
+      ((text.includes('áo thun trắng') || text.includes('thun trắng')) && nameLower.includes('áo thun trắng'))
+    ) {
+      mentionedClosetIds.push(item.id);
+    }
+  }
+
+  return {
+    rawPrompt: raw,
+    budget: budget || profile?.defaultBudget || 500000,
+    occasion: occasion || profile?.occasions?.[0] || 'di-hoc',
+    style: style || profile?.styles?.[0] || 'minimalist',
+    colors,
+    mentionedClosetIds,
+  };
+}
+
+export function runAiStylist(request, catalog, closet, profile) {
+  const parsed = parseVietnamesePrompt(request.prompt, profile, closet);
+
+  const budget = Number(request.budget) > 0 ? Number(request.budget) : parsed.budget;
+  const occasion = request.occasion || parsed.occasion;
+  const style = request.style || parsed.style;
+  const preferredColors = request.colors?.length ? request.colors : parsed.colors;
+
+  let anchoredCloset = [];
+  if (Array.isArray(request.closetItemIds) && request.closetItemIds.length > 0) {
+    anchoredCloset = closet.filter((c) => request.closetItemIds.includes(c.id));
+  } else if (parsed.mentionedClosetIds.length > 0) {
+    anchoredCloset = closet.filter((c) => parsed.mentionedClosetIds.includes(c.id));
+  } else {
+    const bestBot = closet.find((c) => c.category === 'bottom' && c.occasions?.includes(occasion)) || closet.find((c) => c.category === 'bottom');
+    const bestShoe = closet.find((c) => c.category === 'footwear' && c.occasions?.includes(occasion)) || closet.find((c) => c.category === 'footwear');
+    if (bestBot) anchoredCloset.push(bestBot);
+    if (bestShoe) anchoredCloset.push(bestShoe);
+  }
+
+  const ownedCats = new Set(anchoredCloset.map((c) => c.category));
+  const inStockCatalog = catalog.filter((p) => isInStock(p));
+  const excludedOutOfStockCount = catalog.length - inStockCatalog.length;
+
+  function scoreShopItem(p) {
+    const ov = computeOutfitValue(p, closet, profile);
+    const rank = computeBalancedRank(p, ov, profile, { style, occasion });
+    let bonus = preferredColors.includes(p.color) ? 8 : 0;
+    if (anchoredCloset.length > 0) {
+      const avgH = anchoredCloset.reduce((acc, c) => acc + colorHarmony(p.color, c.color), 0) / anchoredCloset.length;
+      bonus += (avgH - 82) * 0.4;
+    }
+    return rank.S + bonus;
+  }
+
+  const tops = inStockCatalog.filter((p) => p.category === 'top').sort((a, b) => scoreShopItem(b) - scoreShopItem(a));
+  const bottoms = inStockCatalog.filter((p) => p.category === 'bottom').sort((a, b) => scoreShopItem(b) - scoreShopItem(a));
+  const outerwears = inStockCatalog.filter((p) => p.category === 'outerwear').sort((a, b) => scoreShopItem(b) - scoreShopItem(a));
+  const accessories = inStockCatalog.filter((p) => p.category === 'accessory').sort((a, b) => scoreShopItem(b) - scoreShopItem(a));
+
+  const candidates = [];
+  const seenKeys = new Set();
+
+  function addCandidate(shopPieces, tag) {
+    const addedCost = shopPieces.reduce((sum, p) => sum + p.price, 0);
+    if (addedCost > budget || shopPieces.length === 0) return;
+
+    const allItems = [...anchoredCloset.map(normalizeClosetItem), ...shopPieces.map(normalizeShopItem)];
+    const check = validateOutfit(allItems, { ...profile, styles: [style], occasions: [occasion] });
+    if (!check.valid) return;
+
+    const key = canonicalOutfitKey(allItems);
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+
+    const newOutfitsUnlocked = shopPieces.reduce(
+      (sum, p) => sum + computeOutfitValue(p, closet, profile).newOutfitsCount,
+      0
+    );
+
+    const avgS = shopPieces.reduce((sum, p) => sum + scoreShopItem(p), 0) / shopPieces.length;
+
+    const shopItemsWithSwaps = shopPieces.map((p) => {
+      const otherCost = addedCost - p.price;
+      const swapAlternatives = inStockCatalog
+        .filter((alt) => alt.category === p.category && alt.id !== p.id && otherCost + alt.price <= budget)
+        .sort((a, b) => scoreShopItem(b) - scoreShopItem(a))
+        .slice(0, 4)
+        .map((alt) => ({
+          id: alt.id,
+          sku: alt.sku,
+          name: alt.name,
+          price: alt.price,
+          colorLabel: alt.colorLabel,
+          colorHex: alt.colorHex,
+          image: alt.image,
+          priceDiff: alt.price - p.price,
+        }));
+      const ov = computeOutfitValue(p, closet, profile);
+      return {
+        ...normalizeShopItem(p),
+        outfitValue: ov,
+        ranking: computeBalancedRank(p, ov, profile, { style, occasion }),
+        swapAlternatives,
+      };
+    });
+
+    const ownedDesc = anchoredCloset.map((c) => c.name.replace(' (Đồ của tôi)', '')).join(' + ');
+    const buyDesc = shopPieces.map((p) => `${p.name} (${p.price.toLocaleString('vi-VN')}đ)`).join(' và ');
+
+    candidates.push({
+      id: `sty-${candidates.length + 1}`,
+      tag,
+      rankScore: Math.round(avgS * 10) / 10,
+      harmony: check.harmony,
+      addedCost,
+      remainingBudget: budget - addedCost,
+      budget,
+      newOutfitsUnlocked,
+      occasionLabel: OCCASION_LABELS[occasion] || occasion,
+      styleLabel: STYLE_LABELS[style] || style,
+      closetItems: anchoredCloset.map(normalizeClosetItem),
+      shopItems: shopItemsWithSwaps,
+      explanation: ownedDesc
+        ? `Kết hợp ${ownedDesc} bạn đã có với ${buyDesc}. Tổng mua thêm ${addedCost.toLocaleString('vi-VN')}đ, còn dư ${(budget - addedCost).toLocaleString('vi-VN')}đ trước phí giao hàng. Bạn có thể mua lẻ từng món hoặc cả bộ.`
+        : `Gợi ý ${buyDesc} cho dịp ${OCCASION_LABELS[occasion]} theo phong cách ${STYLE_LABELS[style]}, còn dư ${(budget - addedCost).toLocaleString('vi-VN')}đ.`,
+    });
+  }
+
+  if (ownedCats.has('bottom') && !ownedCats.has('top')) {
+    for (const top of tops.slice(0, 8)) {
+      for (const acc of accessories.slice(0, 4)) addCandidate([top, acc], 'Đủ set + Phụ kiện');
+      for (const out of outerwears.slice(0, 3)) addCandidate([top, out], 'Phối layer');
+      addCandidate([top], 'Chỉ mua áo (Tiết kiệm)');
+    }
+  } else if (ownedCats.has('top') && !ownedCats.has('bottom')) {
+    for (const bot of bottoms.slice(0, 5)) {
+      for (const acc of accessories.slice(0, 3)) addCandidate([bot, acc], 'Đủ set + Phụ kiện');
+      for (const out of outerwears.slice(0, 3)) addCandidate([bot, out], 'Phối layer');
+      addCandidate([bot], 'Chỉ mua quần');
+    }
+  } else if (ownedCats.has('top') && ownedCats.has('bottom')) {
+    for (const out of outerwears.slice(0, 4)) {
+      addCandidate([out], 'Khoác ngoài');
+      for (const acc of accessories.slice(0, 3)) addCandidate([out, acc], 'Khoác + Phụ kiện');
+    }
+    for (const top of tops.slice(0, 4)) {
+      for (const acc of accessories.slice(0, 2)) addCandidate([top, acc], 'Đổi mới áo + Phụ kiện');
+      addCandidate([top], 'Thêm áo dễ phối');
+    }
+    for (const acc of accessories.slice(0, 3)) addCandidate([acc], 'Chỉ thêm phụ kiện');
+  } else {
+    for (const top of tops.slice(0, 6)) {
+      for (const bot of bottoms.slice(0, 4)) {
+        for (const acc of accessories.slice(0, 2)) addCandidate([top, bot, acc], 'Trọn bộ + Phụ kiện');
+        addCandidate([top, bot], 'Áo + Quần cơ bản');
+      }
+    }
+    if (candidates.length === 0) {
+      for (const top of tops.slice(0, 5)) {
+        for (const acc of accessories.slice(0, 2)) addCandidate([top, acc], 'Trong ngân sách');
+        addCandidate([top], 'Mua lẻ 1 món');
+      }
+    }
+  }
+
+  const sortedByBest = [...candidates].sort(
+    (a, b) =>
+      b.rankScore * 1.3 + b.newOutfitsUnlocked * 0.7 + b.shopItems.length * 4 -
+      (a.rankScore * 1.3 + a.newOutfitsUnlocked * 0.7 + a.shopItems.length * 4)
+  );
+
+  const selected = [];
+  const usedIds = new Set();
+
+  if (sortedByBest[0]) {
+    selected.push({ ...sortedByBest[0], badge: 'Đề xuất cân bằng nhất' });
+    usedIds.add(sortedByBest[0].id);
+  }
+  const cheapest = [...candidates].filter((c) => !usedIds.has(c.id)).sort((a, b) => a.addedCost - b.addedCost)[0];
+  if (cheapest) {
+    selected.push({ ...cheapest, badge: 'Phương án tiết kiệm hơn' });
+    usedIds.add(cheapest.id);
+  }
+  const maxOV = [...candidates]
+    .filter((c) => !usedIds.has(c.id))
+    .sort((a, b) => b.newOutfitsUnlocked - a.newOutfitsUnlocked)[0];
+  if (maxOV) {
+    selected.push({ ...maxOV, badge: 'Tối đa giá trị phối đồ' });
+    usedIds.add(maxOV.id);
+  }
+  const alt = sortedByBest.find((c) => !usedIds.has(c.id));
+  if (alt) selected.push({ ...alt, badge: 'Lựa chọn thay thế' });
+
+  return {
+    engineTier: 'Tầng 2 · Bộ quy tắc phối & Xếp hạng cân bằng (0 Credit)',
+    structuredIntent: {
+      budget,
+      occasion,
+      occasionLabel: OCCASION_LABELS[occasion] || occasion,
+      style,
+      styleLabel: STYLE_LABELS[style] || style,
+      colors: preferredColors,
+      anchoredClosetCount: anchoredCloset.length,
+      anchoredClosetNames: anchoredCloset.map((c) => c.name.replace(' (Đồ của tôi)', '')),
+      excludedOutOfStockCount,
+    },
+    recommendations: selected,
+    emptyReason:
+      selected.length === 0
+        ? `Bộ lọc hiện tại khá hẹp so với ngân sách ${budget.toLocaleString('vi-VN')}đ. Bạn hãy thử nâng ngân sách lên khoảng 400.000đ hoặc chọn thêm đồ có sẵn trong Tủ đồ.`
+        : null,
+  };
+}
+
+// =========================================================================
+// 3. HYBRID 4-TIER CHATBOT ROUTER WITH CACHE, CREDIT & BUDGET CAP (Phần 10 & 11)
+// =========================================================================
+const RESPONSE_CACHE = new Map();
+
+async function callGeminiStylistChat(query, db, imageDataUrl = null) {
+  const apiKey = getActiveGeminiConfig()?.apiKey || process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  // Ground strictly on a smart query-matched + cross-category balanced subset of in-stock products (never blind to bottoms/shoes/bags!)
+  const inStock = db.products.filter((p) => isInStock(p));
+  const qLower = String(query || '').toLowerCase();
+  const qTokens = qLower.split(/\s+/).filter((w) => w.length >= 2);
+  const scoredForQuery = inStock
+    .map((p) => {
+      const hay = `${p.name} ${p.brand || ''} ${p.subCategory} ${p.colorLabel} ${p.gender || ''} ${p.occasions.join(' ')}`.toLowerCase();
+      let score = 0;
+      for (const tk of qTokens) {
+        if (hay.includes(tk)) score += 3;
+      }
+      if (p.reviewVideo) score += 1;
+      return { p, score };
+    })
+    .sort((a, b) => b.score - a.score || b.p.soldCount - a.p.soldCount);
+
+  const picked = new Map();
+  // Top 18 query-matched items first
+  for (const { p, score } of scoredForQuery) {
+    if (picked.size >= 18 || score === 0) break;
+    picked.set(p.id, p);
+  }
+  // Fill balanced spread across every category so Gemini always sees tops, outerwear, bottoms, shoes, and bags
+  const quotas = [
+    ['top', 10],
+    ['outerwear', 7],
+    ['bottom', 10],
+    ['footwear', 5],
+    ['accessory', 6],
+  ];
+  for (const [cat, limit] of quotas) {
+    let added = 0;
+    for (const p of inStock) {
+      if (p.category !== cat || picked.has(p.id)) continue;
+      picked.set(p.id, p);
+      added++;
+      if (added >= limit) break;
+    }
+  }
+
+  const compactCatalog = Array.from(picked.values())
+    .slice(0, 48)
+    .map(
+      (p) =>
+        `[${p.id}] ${p.name} | Hãng: ${p.brand || 'FitMate'} | Loại: ${p.subCategory} (${p.gender || 'unisex'}) | Màu: ${p.colorLabel} | Giá: ${p.price}đ | Dịp: ${p.occasions.join(',')}`
+    )
+    .join('\n');
+
+  const closetSummary = (db.closet || [])
+    .map((c) => `- ${c.name.replace(' (Đồ của tôi)', '')} (${c.subCategory}, màu ${c.colorLabel})`)
+    .join('\n');
+
+  const m = db.profile?.measurements;
+  const profileSummary = m
+    ? `Chiều cao ${m.heightCm}cm, cân nặng ${m.weightKg}kg, form thích ${m.fitPreference}`
+    : 'Chưa khai báo số đo';
+
+  const systemText = `Bạn là Chuyên viên Tư vấn Thời trang trực tuyến của cửa hàng FitMate (Việt Nam).
+Quy tắc bắt buộc:
+- Trả lời ngắn gọn, thân thiện, tự nhiên bằng tiếng Việt (tối đa 4–5 câu, không lan man).
+- FitMate hiện có DUY NHẤT 1 cửa hàng tại Sài Gòn: 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh (mở cửa 09:00 – 22:00 mỗi ngày), không mở chi nhánh khác, và hỗ trợ giao hàng tận nơi toàn quốc.
+- CHỈ gợi ý sản phẩm có trong DANH MỤC CÒN HÀNG dưới đây. Khi nhắc sản phẩm nào, ghi rõ mã [prod-XX] trong ngoặc vuông để hệ thống hiển thị thẻ mua hàng thật.
+- Ưu tiên kết hợp với đồ sẵn có trong Tủ đồ của khách để tiết kiệm chi phí.
+
+THÔNG TIN KHÁCH: ${profileSummary}
+TỦ ĐỒ SẴN CÓ:
+${closetSummary || '(Chưa có)'}
+
+DANH MỤC CÒN HÀNG (một phần tiêu biểu):
+${compactCatalog}`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  const userParts = [{ text: query || 'Phân tích món đồ trong ảnh này và gợi ý cách phối đồ FITMATE đẹp nhất cho tôi.' }];
+  if (imageDataUrl && typeof imageDataUrl === 'string') {
+    const mImg = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (mImg && mImg[2].length < 8 * 1024 * 1024) {
+      userParts.push({
+        inlineData: {
+          mimeType: mImg[1].toLowerCase(),
+          data: mImg[2],
+        },
+      });
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 16000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents: [{ role: 'user', parts: userParts }],
+        generationConfig: {
+          temperature: 0.55,
+          maxOutputTokens: 560,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n')?.trim();
+    if (!text) return null;
+
+    // Extract referenced [prod-XX] / [prod-XXX] IDs (supports 2-digit and 3-digit catalog IDs up to prod-122+)
+    const ids = [...text.matchAll(/\[(prod-\d{2,4})\]/gi)].map((m) => m[1].toLowerCase());
+    const uniqueIds = [...new Set(ids)];
+    const mentionedProds = uniqueIds
+      .map((id) => inStock.find((p) => p.id === id))
+      .filter(Boolean)
+      .slice(0, 3);
+
+    const cleanReply = text.replace(/\s*\[(prod-\d{2,4})\]/gi, '').trim();
+    return { reply: cleanReply, suggestedProducts: mentionedProds };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function runHybridAssistant(messageText = '', db, options = {}) {
+  const startMs = Date.now();
+  const imageDataUrl = typeof options?.imageDataUrl === 'string' && options.imageDataUrl.startsWith('data:image/')
+    ? options.imageDataUrl
+    : null;
+  const clean = String(messageText || '').trim().slice(0, 450);
+
+  // FREE GEMINI 2.5 FLASH VISION ROUTE (when user uploads a garment photo in chat!)
+  if (imageDataUrl) {
+    db.aiBudget.totalQueries += 1;
+    const visionPrompt =
+      clean ||
+      'Hãy nhận diện món đồ trong ảnh này (loại trang phục, màu sắc, phong cách) rồi gợi ý 2-3 món FITMATE phối hợp đẹp nhất từ danh mục còn hàng kèm mã [prod-XX].';
+    const visionOut = await callGeminiStylistChat(visionPrompt, db, imageDataUrl);
+    if (visionOut?.reply) {
+      db.aiBudget.tier3Count = (db.aiBudget.tier3Count || 0) + 1;
+      db.aiBudget.logs = [
+        {
+          id: `ailog-${Date.now().toString(36)}`,
+          query: `[Ảnh Vision] ${clean || 'Hỏi phối đồ từ ảnh tải lên'}`.slice(0, 64),
+          tier: 3,
+          tierLabel: 'Gemini 2.5 Flash Vision (Miễn phí)',
+          cached: false,
+          creditUsed: 0,
+          costVnd: 0,
+          latencyMs: Date.now() - startMs,
+          createdAt: new Date().toISOString(),
+        },
+        ...(db.aiBudget.logs || []).slice(0, 29),
+      ];
+      return {
+        reply: visionOut.reply,
+        tier: 3,
+        tierLabel: 'Gemini 2.5 Flash Vision · Phân tích ảnh thật (Miễn phí)',
+        cached: false,
+        creditUsed: 0,
+        costVnd: 0,
+        suggestedProducts: visionOut.suggestedProducts?.length
+          ? visionOut.suggestedProducts
+          : db.products.filter((p) => isInStock(p)).sort((a, b) => b.soldCount - a.soldCount).slice(0, 3),
+      };
+    }
+
+    // Graceful offline fallback if Gemini Vision is unreachable
+    const sty = runAiStylist({ prompt: clean || 'phối đồ thanh lịch dễ mặc' }, db.products, db.closet, db.profile);
+    const top = sty.recommendations[0];
+    return {
+      reply:
+        'FitMate đã tiếp nhận ảnh món đồ của bạn! Dưới đây là những thiết kế FITMATE trung tính dễ phối nhất với ảnh bạn gửi — bạn có thể bấm "Mặc thử" hoặc "Thêm giỏ" để ướm ngay nhé.',
+      tier: 2,
+      tierLabel: 'Tư vấn Phối Ảnh (Dự phòng)',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: top ? top.shopItems.slice(0, 3) : [],
+    };
+  }
+
+  if (!clean) {
+    return {
+      reply: 'Bạn có thể hỏi tư vấn size (VD: 1m72 65kg), tìm sản phẩm theo giá/hãng, tra mã đơn, mã FitClub hoặc nhờ AI phối đồ.',
+      tier: 1,
+      tierLabel: 'Tầng 1 · Hướng dẫn',
+      cached: true,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+    };
+  }
+
+  const lower = clean.toLowerCase();
+  const cacheKey = `v52:${lower}`;
+  db.aiBudget.totalQueries += 1;
+
+  // Check static FAQ cache (never cache private orders or LLM calls across accounts)
+  const isOrderLookup = /fm-\d{6}-\d{3}/i.test(clean);
+  if (!isOrderLookup && RESPONSE_CACHE.has(cacheKey)) {
+    db.aiBudget.cacheHits += 1;
+    const hit = RESPONSE_CACHE.get(cacheKey);
+    const logItem = {
+      id: `ailog-${Date.now().toString(36)}`,
+      query: clean,
+      tier: hit.tier,
+      tierLabel: `${hit.tierLabel} (Cache)`,
+      cached: true,
+      creditUsed: 0,
+      costVnd: 0,
+      latencyMs: Math.max(2, Date.now() - startMs),
+      createdAt: new Date().toISOString(),
+    };
+    db.aiBudget.logs = [logItem, ...(db.aiBudget.logs || []).slice(0, 29)];
+    return { ...hit, cached: true, creditUsed: 0, costVnd: 0 };
+  }
+
+  // TIER 1A: Smart Size Advice right inside Chat (0 Credit — extracts height & weight!)
+  const hMatch = lower.match(/(?:1\s*[m.,]\s*(\d{2}))|(1[4-9]\d)\s*cm/);
+  const wMatch = lower.match(/(\d{2,3})\s*(?:kg|ký|cân)/);
+  if ((hMatch || wMatch) && /(size|cỡ|mặc|vừa|cao|nặng)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    const heightCm = hMatch ? (hMatch[2] ? Number(hMatch[2]) : 100 + Number(hMatch[1])) : 170;
+    const weightKg = wMatch ? Number(wMatch[1]) : 62;
+    const isBottom = /(quần|jean|kaki|âu|short)/.test(lower);
+    const refProd =
+      db.products.find((p) => (isBottom ? p.category === 'bottom' : p.category === 'top') && isInStock(p)) ||
+      db.products[0];
+    const advice = adviseSize(refProd, { heightCm, weightKg, fitPreference: db.profile?.measurements?.fitPreference || 'regular' });
+    const sampleMatches = db.products
+      .filter((p) => (isBottom ? p.category === 'bottom' : p.category === 'top') && isInStock(p, advice.recommendedSize))
+      .slice(0, 2);
+
+    const out = {
+      reply: `Với chiều cao ${heightCm}cm và cân nặng ${weightKg}kg, bạn mặc chuẩn nhất là Size ${advice.recommendedSize} (${isBottom ? 'Quần' : 'Áo'}). ${advice.reason} Nếu thích mặc rộng thoải mái (oversize), bạn có thể cân nhắc tăng 1 size. FitMate hỗ trợ đổi size tận nơi miễn phí trong 15 ngày nhé!`,
+      tier: 1,
+      tierLabel: 'Tầng 1 · Tư Vấn Size Theo Bảng SKU (0 Credit)',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: sampleMatches,
+    };
+    db.aiBudget.logs = [
+      { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 1, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 5, createdAt: new Date().toISOString() },
+      ...(db.aiBudget.logs || []).slice(0, 29),
+    ];
+    return out;
+  }
+
+  // TIER 1B: FitClub Membership & Voucher FAQ (0 Credit)
+  if (/(voucher|mã giảm|khuyến mãi|fitclub|thành viên|đăng ký|ưu đãi)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    const out = {
+      reply:
+        'Đăng ký hội viên FitClub (hoàn toàn miễn phí) bạn nhận ngay các đặc quyền:\n• Mã FITCLUB50K: Giảm trực tiếp 50.000đ cho đơn từ 399.000đ\n• Mã FITMATE10: Giảm 10% giá trị đơn hàng\n• Mã OUTFITCOMBO: Giảm 12% khi mua từ 2 sản phẩm\n• Tặng 10 lượt Phòng thử đồ HD mỗi tháng và tích điểm thưởng trên mọi đơn hàng hoàn tất!',
+      tier: 1,
+      tierLabel: 'Chăm sóc Hội viên & Ưu đãi',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+    };
+    RESPONSE_CACHE.set(cacheKey, out);
+    db.aiBudget.logs = [
+      { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 1, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 4, createdAt: new Date().toISOString() },
+      ...(db.aiBudget.logs || []).slice(0, 29),
+    ];
+    return out;
+  }
+
+  // TIER 1C: Order Tracking Lookup
+  const orderMatch = clean.match(/(fm-\d{6}-\d{3})/i);
+  if (orderMatch || /(đơn hàng|tra đơn|giao tới đâu|mã đơn)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    const ord = orderMatch
+      ? db.orders.find((o) => o.id.toLowerCase() === orderMatch[1].toLowerCase())
+      : db.orders[0];
+    const statusVi = {
+      confirmed: 'Đã xác nhận',
+      packing: 'Đang đóng gói',
+      shipping: 'Đang giao hàng',
+      delivered: 'Đã giao hoàn tất',
+      returned: 'Đang xử lý đổi/trả',
+    };
+    const pmLabel =
+      ord?.paymentMethod === 'SANDBOX_VNPAY'
+        ? 'Chuyển khoản VietQR / VNPay'
+        : ord?.paymentMethod === 'SANDBOX_MOMO'
+        ? 'Ví MoMo'
+        : 'Thanh toán khi nhận hàng (COD)';
+    const reply = ord
+      ? `Đơn hàng ${ord.id} (${ord.total.toLocaleString('vi-VN')}đ · ${pmLabel}) hiện ở trạng thái "${statusVi[ord.status] || ord.status}". Nếu cần hỗ trợ giao gấp hoặc đổi địa chỉ, bạn có thể nhắn trực tiếp tại đây nhé!`
+      : 'Chưa tìm thấy mã đơn hàng này. Bạn vui lòng kiểm tra lại mã đơn (dạng FM-...) hoặc tra cứu bằng số điện thoại tại trang Đơn hàng nhé.';
+    const out = {
+      reply,
+      tier: 1,
+      tierLabel: 'Tra cứu Đơn hàng',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+    };
+    db.aiBudget.logs = [
+      { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 1, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 5, createdAt: new Date().toISOString() },
+      ...(db.aiBudget.logs || []).slice(0, 29),
+    ];
+    return out;
+  }
+
+  // TIER 1D: Shipping, Return, Payment Policy FAQ (0 Credit, Cached)
+  if (/(phí ship|giao hàng|vận chuyển|bao lâu nhận|freeship)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    const out = {
+      reply:
+        'FitMate miễn phí giao hàng toàn quốc cho đơn từ 399.000đ (đơn dưới 399.000đ phí 25.000đ). Thời gian giao dự kiến 1–3 ngày nội thành và 3–5 ngày tỉnh thành, hỗ trợ kiểm hàng COD.',
+      tier: 1,
+      tierLabel: 'Tầng 1 · FAQ Chính Sách (0 Credit)',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+    };
+    RESPONSE_CACHE.set(cacheKey, out);
+    db.aiBudget.logs = [
+      { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 1, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 4, createdAt: new Date().toISOString() },
+      ...(db.aiBudget.logs || []).slice(0, 29),
+    ];
+    return out;
+  }
+
+  if (/(địa chỉ|chi nhánh|cửa hàng ở đâu|showroom|mấy cơ sở|sài gòn|hà nội)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    const out = {
+      reply:
+        'FitMate hiện vận hành duy nhất 1 cửa hàng tại Sài Gòn: 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh (mở cửa 09:00 – 22:00 mỗi ngày, không mở rộng chi nhánh khác). Bạn có thể ghé thử đồ trực tiếp, nhận đơn Online 0đ sau 2 giờ hoặc đặt giao tận nơi toàn quốc nhé!',
+      tier: 1,
+      tierLabel: 'Tư vấn Địa chỉ Cửa hàng',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+    };
+    RESPONSE_CACHE.set(cacheKey, out);
+    db.aiBudget.logs = [
+      { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 1, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 4, createdAt: new Date().toISOString() },
+      ...(db.aiBudget.logs || []).slice(0, 29),
+    ];
+    return out;
+  }
+
+  if (/(đổi trả|đổi size|hoàn tiền|bảo hành|mặc chật|mặc rộng)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    const out = {
+      reply:
+        'FitMate hỗ trợ đổi size hoặc đổi mẫu tận nơi trong 15 ngày kể từ ngày nhận hàng (sản phẩm còn nguyên tem mác, chưa qua giặt ủi). Nếu lỗi từ nhà sản xuất, shop chịu 100% phí hai chiều.',
+      tier: 1,
+      tierLabel: 'Tầng 1 · FAQ Đổi Trả (0 Credit)',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+    };
+    RESPONSE_CACHE.set(cacheKey, out);
+    db.aiBudget.logs = [
+      { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 1, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 4, createdAt: new Date().toISOString() },
+      ...(db.aiBudget.logs || []).slice(0, 29),
+    ];
+    return out;
+  }
+
+  // TIER 1E: Direct SQL SKU Stock & Price Check (0 Credit — dynamic across all 122 real SKUs)
+  if (/(còn hàng|còn size|giá bao nhiêu|tồn kho|bảng size|fm-)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    const matchedProd =
+      db.products.find((p) => lower.includes(p.sku.toLowerCase()) || lower.includes(p.id.toLowerCase())) ||
+      db.products.find((p) =>
+        p.name
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((w) => w.length >= 3)
+          .slice(0, 4)
+          .every((w) => lower.includes(w))
+      ) ||
+      db.products.find(
+        (p) =>
+          p.brand &&
+          lower.includes(p.brand.toLowerCase()) &&
+          lower.includes(p.subCategory.toLowerCase().replace(/^áo |^quần /, ''))
+      ) ||
+      db.products.find((p) => lower.includes(p.subCategory.toLowerCase()) && isInStock(p));
+
+    if (matchedProd) {
+      const sizesText = matchedProd.variants.map((v) => `${v.size}: ${v.stock > 0 ? `còn ${v.stock}` : 'hết'}`).join(', ');
+      const out = {
+        reply: `${matchedProd.name} (${matchedProd.sku}) có giá niêm yết ${matchedProd.price.toLocaleString('vi-VN')}đ. Tồn kho trực tiếp: ${sizesText}.`,
+        tier: 1,
+        tierLabel: 'Tầng 1 · SQL Tồn Kho & Giá (0 Credit)',
+        cached: false,
+        creditUsed: 0,
+        costVnd: 0,
+        suggestedProducts: [matchedProd],
+      };
+      db.aiBudget.logs = [
+        { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 1, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 6, createdAt: new Date().toISOString() },
+        ...(db.aiBudget.logs || []).slice(0, 29),
+      ];
+      return out;
+    }
+  }
+
+  // Out-of-scope guard (Phần 10: redirect politely at 0đ)
+  if (/(code|lập trình|chứng khoán|bóng đá|thời sự|toán học|bitcoin)/.test(lower)) {
+    db.aiBudget.tier1Count += 1;
+    return {
+      reply:
+        'Mình là trợ lý mua sắm của cửa hàng thời trang FitMate nên chỉ hỗ trợ tư vấn phối đồ, chọn size, kiểm tra tồn kho và đơn hàng. Bạn muốn tìm trang phục cho dịp nào nhé?',
+      tier: 1,
+      tierLabel: 'Tầng 1 · Điều hướng phạm vi (0 Credit)',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+    };
+  }
+
+  // TIER 2A: Smart Direct Catalog Search (0 Credit — dynamic across all 122 real SKUs & 12 VN brands)
+  const isProductSearch =
+    /(tìm|có bán|cho xem|gợi ý mẫu|có mẫu|mua )/.test(lower) &&
+    !/(phối đồ|phân tích|phỏng vấn|gemini|chuyên sâu|tư vấn chọn)/.test(lower);
+  if (isProductSearch) {
+    const budgetMatch = lower.match(/(\d{3,4})\s*k|(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/);
+    const maxPrice = budgetMatch
+      ? budgetMatch[1]
+        ? Number(budgetMatch[1]) * 1000
+        : Math.round(Number(budgetMatch[2].replace(',', '.')) * 1000000)
+      : 2000000;
+
+    const kwMap = [
+      { rx: /polo/, fn: (p) => p.subCategory.toLowerCase().includes('polo') },
+      { rx: /sơ mi/, fn: (p) => p.subCategory.toLowerCase().includes('sơ mi') },
+      { rx: /áo kiểu|blouse/, fn: (p) => p.subCategory.toLowerCase().includes('kiểu') },
+      { rx: /áo thun|thun/, fn: (p) => p.subCategory.toLowerCase().includes('thun') },
+      { rx: /khoác|hoodie|bomber|blazer|cardigan|sweater/, fn: (p) => p.category === 'outerwear' },
+      { rx: /jean/, fn: (p) => p.subCategory.toLowerCase().includes('jean') },
+      { rx: /short/, fn: (p) => p.subCategory.toLowerCase().includes('short') },
+      { rx: /kaki|khaki/, fn: (p) => p.subCategory.toLowerCase().includes('kaki') || p.name.toLowerCase().includes('kaki') },
+      { rx: /quần âu|quần tây/, fn: (p) => p.subCategory.toLowerCase().includes('âu') },
+      { rx: /quần/, fn: (p) => p.category === 'bottom' },
+      { rx: /giày|sneaker/, fn: (p) => p.category === 'footwear' },
+      { rx: /balo/, fn: (p) => p.subCategory.toLowerCase().includes('balo') },
+      { rx: /túi|mũ|nón|phụ kiện/, fn: (p) => p.category === 'accessory' },
+      { rx: /essentials|cơ bản|basic/, fn: (p) => (p.brand || '').toLowerCase().includes('essentials') },
+      { rx: /smart|công sở|thanh lịch/, fn: (p) => (p.brand || '').toLowerCase().includes('smart') },
+      { rx: /urban|streetwear|đường phố/, fn: (p) => (p.brand || '').toLowerCase().includes('urban') },
+      { rx: /atelier|nữ tính|tiểu thư/, fn: (p) => (p.brand || '').toLowerCase().includes('atelier') },
+      { rx: /move|thể thao|phụ kiện/, fn: (p) => (p.brand || '').toLowerCase().includes('move') },
+      { rx: /đồ nữ|cho nữ|\bnữ\b/, fn: (p) => p.gender === 'nu' || p.gender === 'unisex' },
+      { rx: /đồ nam|cho nam|\bnam\b/, fn: (p) => p.gender === 'nam' || p.gender === 'unisex' },
+    ];
+
+    const matchedFilters = kwMap.filter((k) => k.rx.test(lower));
+    if (matchedFilters.length > 0) {
+      db.aiBudget.tier2Count += 1;
+      const found = db.products
+        .filter((p) => isInStock(p) && p.price <= maxPrice && matchedFilters.every((f) => f.fn(p)))
+        .sort((a, b) => b.soldCount - a.soldCount)
+        .slice(0, 3);
+
+      const reply = found.length
+        ? `FitMate gợi ý ${found.length} thiết kế đang sẵn hàng phù hợp với yêu cầu của bạn${maxPrice < 2000000 ? ` (mức giá dưới ${maxPrice.toLocaleString('vi-VN')}đ)` : ''}. Bạn có thể bấm "Thêm giỏ" hoặc "Mặc thử" ngay bên dưới nhé!`
+        : `Hiện chưa có mẫu sẵn hàng đúng mức giá dưới ${maxPrice.toLocaleString('vi-VN')}đ cho từ khóa này. Bạn có thể mở rộng khoảng giá hoặc ghé trang Sản phẩm để xem thêm nhé!`;
+
+      const out = {
+        reply,
+        tier: 2,
+        tierLabel: 'Tư vấn Sản phẩm',
+        cached: false,
+        creditUsed: 0,
+        costVnd: 0,
+        suggestedProducts: found,
+      };
+      db.aiBudget.logs = [
+        { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 2, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 8, createdAt: new Date().toISOString() },
+        ...(db.aiBudget.logs || []).slice(0, 29),
+      ];
+      return out;
+    }
+  }
+
+  // TIER 3: Live Gemini 2.5 Flash LLM Fashion Consultant (for open-ended styling/deep advice!)
+  const needsTier3 =
+    /(phân tích sâu|tư vấn chi tiết|lịch mặc cả tuần|nâng cao|tối ưu toàn bộ|phỏng vấn|gemini|gợi ý giúp mình|chọn đồ đi|nên mặc sao)/.test(
+      lower
+    );
+  const budgetRatio = db.aiBudget.spentVnd / db.aiBudget.monthlyCapVnd;
+
+  if (needsTier3) {
+    if (budgetRatio >= 1) {
+      db.aiBudget.tier2Count += 1;
+      const fallback = runAiStylist({ prompt: clean }, db.products, db.closet, db.profile);
+      const top = fallback.recommendations[0];
+      return {
+        reply: `[Ngân sách API tháng đã chạm trần 100% — Hệ thống tự động chuyển về Tầng 2 Quy tắc miễn phí] ${top ? top.explanation : 'Bạn vẫn mua hàng, lọc sản phẩm và thử qua Camera bình thường.'}`,
+        tier: 2,
+        tierLabel: 'Tầng 2 · Fallback Miễn Phí (Trần ngân sách 100%)',
+        cached: false,
+        creditUsed: 0,
+        costVnd: 0,
+        suggestedProducts: top ? top.shopItems : [],
+      };
+    }
+
+    if (db.credits.balance < 1) {
+      db.aiBudget.tier2Count += 1;
+      const fallback = runAiStylist({ prompt: clean }, db.products, db.closet, db.profile);
+      const top = fallback.recommendations[0];
+      return {
+        reply: `[Tài khoản đã hết Credit nâng cao — Tự động hỗ trợ bằng Tầng 2 Phối đồ cơ bản 0 Credit] ${top ? top.explanation : 'Bạn vẫn xem giá, thử qua Camera và đặt đơn không giới hạn.'}`,
+        tier: 2,
+        tierLabel: 'Tầng 2 · Phối Cơ Bản (0 Credit — Hết quota nâng cao)',
+        cached: false,
+        creditUsed: 0,
+        costVnd: 0,
+        suggestedProducts: top ? top.shopItems : [],
+      };
+    }
+
+    const unitCost = budgetRatio >= 0.8 ? 120 : 200;
+    const geminiOut = await callGeminiStylistChat(clean, db);
+
+    db.credits.balance -= 1;
+    db.aiBudget.spentVnd += unitCost;
+    db.aiBudget.tier3Count += 1;
+
+    const sty = runAiStylist({ prompt: clean }, db.products, db.closet, db.profile);
+    const top = sty.recommendations[0];
+    const finalReply = geminiOut?.reply
+      ? geminiOut.reply
+      : top
+      ? `[Phân tích nâng cao · Đã dùng 1 Credit] Với ${db.closet.length} món trong tủ đồ của bạn, phương án tối ưu nhất là: ${top.explanation}`
+      : `[Đã dùng 1 Credit] Bạn nên ưu tiên bổ sung 1 chiếc sơ mi trung tính dễ phối nhiều dịp.`;
+
+    const finalProducts =
+      geminiOut?.suggestedProducts?.length ? geminiOut.suggestedProducts : top ? top.shopItems : [];
+    const tierLabel = geminiOut
+      ? 'Tầng 3 · Gemini 2.5 Flash Stylist (1 Credit)'
+      : budgetRatio >= 0.8
+      ? 'Tầng 3 · Small Model (>80% Cap)'
+      : 'Tầng 3 · Stylist Nâng Cao (1 Credit)';
+
+    db.credits.ledger.unshift({
+      id: `led-${Date.now().toString(36)}`,
+      task: 'Tư vấn Stylist AI qua Chatbot',
+      tier: 3,
+      creditsDelta: -1,
+      costVnd: unitCost,
+      cached: false,
+      createdAt: new Date().toISOString(),
+    });
+    db.aiBudget.logs = [
+      {
+        id: `ailog-${Date.now().toString(36)}`,
+        query: clean,
+        tier: 3,
+        tierLabel,
+        cached: false,
+        creditUsed: 1,
+        costVnd: unitCost,
+        latencyMs: Date.now() - startMs,
+        createdAt: new Date().toISOString(),
+      },
+      ...(db.aiBudget.logs || []).slice(0, 29),
+    ];
+
+    return {
+      reply: finalReply,
+      tier: 3,
+      tierLabel,
+      cached: false,
+      creditUsed: 1,
+      costVnd: unitCost,
+      suggestedProducts: finalProducts,
+    };
+  }
+
+  // Default Fashion Styling Question -> Tier 2 Algorithmic Rule Engine (0 Credit, 0đ!)
+  db.aiBudget.tier2Count += 1;
+  const sty = runAiStylist({ prompt: clean }, db.products, db.closet, db.profile);
+  const top = sty.recommendations[0];
+  const out = {
+    reply: top
+      ? `${top.explanation} (Xử lý bằng thuật toán phối màu & tồn kho Tầng 2 — 0 Credit).`
+      : 'Bạn có thể cho mình biết ngân sách và dịp mặc (đi học, đi làm, đi chơi) để mình lọc đúng SKU còn hàng nhé.',
+    tier: 2,
+    tierLabel: 'Tầng 2 · Thuật Toán Phối Đồ (0 Credit)',
+    cached: false,
+    creditUsed: 0,
+    costVnd: 0,
+    suggestedProducts: top ? top.shopItems : [],
+  };
+  // Do NOT cache dynamic inventory-dependent styling results so stock updates reflect immediately
+  db.aiBudget.logs = [
+    { id: `ailog-${Date.now().toString(36)}`, query: clean, tier: 2, tierLabel: out.tierLabel, cached: false, creditUsed: 0, costVnd: 0, latencyMs: 14, createdAt: new Date().toISOString() },
+    ...(db.aiBudget.logs || []).slice(0, 29),
+  ];
+  return out;
+}
+
+// =========================================================================
+// 4. CAPSULE WARDROBE, LOOK FINDER & SIZE ADVISOR
+// =========================================================================
+export function buildCapsuleWardrobe(request, catalog, closet, profile) {
+  const budget = Math.max(300000, Number(request.budget) || 2000000);
+  const occasions = request.occasions?.length ? request.occasions : ['di-hoc', 'di-lam', 'di-choi'];
+  const style = request.style || profile?.styles?.[0] || 'minimalist';
+  const useCloset = request.useCloset !== false;
+  const lockedIds = Array.isArray(request.lockedIds) ? request.lockedIds : [];
+  const excludedIds = Array.isArray(request.excludedIds) ? request.excludedIds : [];
+
+  const inStock = catalog.filter((p) => isInStock(p) && !excludedIds.includes(p.id));
+  const poolCloset = useCloset ? closet.map(normalizeClosetItem) : [];
+
+  function versatilityScore(p) {
+    const occMatch = p.occasions.filter((o) => occasions.includes(o)).length;
+    const styleMatch = p.styles.includes(style) ? 20 : 6;
+    const neutralBonus = ['beige', 'white', 'black', 'cream', 'indigo', 'charcoal', 'khaki'].includes(p.color) ? 16 : 8;
+    const priceEfficiency = Math.max(0, 20 - p.price / 60000);
+    return occMatch * 18 + styleMatch + neutralBonus + priceEfficiency;
+  }
+
+  const selected = [];
+  let spent = 0;
+
+  for (const id of lockedIds) {
+    const item = inStock.find((p) => p.id === id);
+    if (item && spent + item.price <= budget) {
+      selected.push(item);
+      spent += item.price;
+    }
+  }
+
+  const targetSlots = [
+    { category: 'top', count: 2 },
+    { category: 'bottom', count: 1 },
+    { category: 'outerwear', count: 1 },
+    { category: 'accessory', count: 1 },
+    { category: 'top', count: 3 },
+    { category: 'bottom', count: 2 },
+  ];
+
+  function generateOutfitsFromPool(shopItems, ownedItems) {
+    const combined = [...shopItems.map(normalizeShopItem), ...ownedItems];
+    const tops = combined.filter((i) => i.category === 'top');
+    const bottoms = combined.filter((i) => i.category === 'bottom');
+    const outerwears = [null, ...combined.filter((i) => i.category === 'outerwear')];
+    const footwears = combined.filter((i) => i.category === 'footwear');
+    const shoeSlot = footwears.length ? footwears.slice(0, 2) : [null];
+    const accs = [null, ...combined.filter((i) => i.category === 'accessory').slice(0, 2)];
+
+    const map = new Map();
+    for (const t of tops) {
+      for (const b of bottoms) {
+        for (const o of outerwears) {
+          for (const s of shoeSlot) {
+            const combo = [t, b, ...(o ? [o] : []), ...(s ? [s] : [])];
+            if (!combo.some((x) => !x.isCloset)) continue;
+            const check = validateOutfit(combo, profile);
+            if (!check.valid) continue;
+            if (!check.commonOccasions.some((occ) => occasions.includes(occ))) continue;
+            const key = canonicalOutfitKey(combo);
+            if (!map.has(key)) {
+              map.set(key, {
+                id: key,
+                items: combo,
+                score: check.score,
+                harmony: check.harmony,
+                occasions: check.commonOccasions,
+                primaryOccasionLabel: OCCASION_LABELS[check.commonOccasions[0]] || check.commonOccasions[0],
+              });
+            }
+          }
+        }
+      }
+    }
+
+    for (const acc of accs.filter(Boolean)) {
+      if (acc.isCloset) continue;
+      for (const t of tops.slice(0, 3)) {
+        for (const b of bottoms.slice(0, 2)) {
+          const s = shoeSlot[0];
+          const combo = [t, b, ...(s ? [s] : []), acc];
+          const check = validateOutfit(combo, profile);
+          if (!check.valid) continue;
+          const key = canonicalOutfitKey(combo);
+          if (!map.has(key)) {
+            map.set(key, {
+              id: key,
+              items: combo,
+              score: check.score,
+              harmony: check.harmony,
+              occasions: check.commonOccasions,
+              primaryOccasionLabel: OCCASION_LABELS[check.commonOccasions[0]] || check.commonOccasions[0],
+            });
+          }
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.score - a.score);
+  }
+
+  for (const slot of targetSlots) {
+    const currentCatCount = selected.filter((p) => p.category === slot.category).length;
+    if (currentCatCount >= slot.count) continue;
+    if (selected.length >= 6) break;
+
+    const candidates = inStock
+      .filter((p) => p.category === slot.category && !selected.some((s) => s.id === p.id) && spent + p.price <= budget)
+      .sort((a, b) => versatilityScore(b) - versatilityScore(a))
+      .slice(0, 6);
+
+    if (!candidates.length) continue;
+
+    const currentOutfits = generateOutfitsFromPool(selected, poolCloset).length;
+    let bestCand = candidates[0];
+    let bestGain = -1;
+
+    for (const c of candidates) {
+      const nextCount = generateOutfitsFromPool([...selected, c], poolCloset).length;
+      const gain = (nextCount - currentOutfits) * 12 + versatilityScore(c) * 0.4;
+      if (gain > bestGain) {
+        bestGain = gain;
+        bestCand = c;
+      }
+    }
+
+    selected.push(bestCand);
+    spent += bestCand.price;
+  }
+
+  const allOutfits = generateOutfitsFromPool(selected, poolCloset);
+  const totalOutfits = allOutfits.length;
+
+  return {
+    budget,
+    spent,
+    remainingBudget: budget - spent,
+    occasions,
+    style,
+    useCloset,
+    totalOutfits,
+    costPerOutfit: totalOutfits > 0 ? Math.round(spent / totalOutfits) : null,
+    items: selected.map((p) => ({
+      ...p,
+      locked: lockedIds.includes(p.id),
+      outfitContribution: allOutfits.filter((o) => o.items.some((i) => i.id === p.id)).length,
+    })),
+    outfits: allOutfits.slice(0, 24).map((o) => ({
+      id: o.id,
+      score: o.score,
+      harmony: o.harmony,
+      primaryOccasionLabel: o.primaryOccasionLabel,
+      items: o.items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        category: i.category,
+        colorLabel: i.colorLabel,
+        colorHex: i.colorHex,
+        image: i.image,
+        isCloset: Boolean(i.isCloset),
+        price: i.isCloset ? 0 : i.price,
+      })),
+    })),
+  };
+}
+
+function hexToRgb(hex) {
+  const clean = (hex || '#888888').replace('#', '');
+  const num = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+  return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+}
+
+function rgbDistance(a, b) {
+  return Math.sqrt((a.r - b.r) ** 2 + (a.g - b.g) ** 2 + (a.b - b.b) ** 2);
+}
+
+export function runLookFinder(request, catalog, profile) {
+  const detectedColors = Array.isArray(request.detectedColors) && request.detectedColors.length
+    ? request.detectedColors
+    : ['beige', 'indigo', 'black'];
+  const detectedHexes = Array.isArray(request.detectedHexes) ? request.detectedHexes : [];
+  const targetStyle = request.style || 'minimalist';
+  const targetCategories = Array.isArray(request.categories) && request.categories.length
+    ? request.categories
+    : ['outerwear', 'top', 'bottom', 'accessory'];
+  const budget = Number(request.budget) > 0 ? Number(request.budget) : null;
+
+  const inStock = catalog.filter((p) => isInStock(p));
+
+  const slotMatches = targetCategories.map((cat) => {
+    const pool = inStock.filter((p) => p.category === cat);
+    if (!pool.length) {
+      return {
+        category: cat,
+        categoryLabel: CATEGORY_LABELS[cat] || cat,
+        exactMatch: false,
+        match: null,
+        alternatives: [],
+        note: 'Shop hiện tạm hết danh mục này.',
+      };
+    }
+
+    const scored = pool
+      .map((p) => {
+        let sim = 48;
+        if (detectedColors.includes(p.color)) sim += 34;
+        else if (detectedHexes.length) {
+          const pRgb = hexToRgb(p.colorHex);
+          const minDist = Math.min(...detectedHexes.map((h) => rgbDistance(pRgb, hexToRgb(h))));
+          sim += Math.max(0, Math.round(32 * (1 - minDist / 380)));
+        } else {
+          const maxH = Math.max(...detectedColors.map((c) => colorHarmony(p.color, c)));
+          sim += Math.round((maxH - 70) * 0.7);
+        }
+        if (p.styles.includes(targetStyle)) sim += 14;
+        if (profile?.styles?.some((s) => p.styles.includes(s))) sim += 4;
+        return { product: p, similarity: Math.min(98, Math.max(42, sim)) };
+      })
+      .sort((a, b) => b.similarity - a.similarity);
+
+    const top = scored[0];
+    const exactMatch = top.similarity >= 76;
+
+    return {
+      category: cat,
+      categoryLabel: CATEGORY_LABELS[cat] || cat,
+      exactMatch,
+      similarity: top.similarity,
+      match: top.product,
+      alternatives: scored.slice(1, 3).map((x) => ({ ...x.product, similarity: x.similarity })),
+      note: exactMatch
+        ? `Tương đồng cao về sắc độ và phom dáng với ảnh mẫu.`
+        : `Shop chưa có mẫu giống hệt — đây là thiết kế gần nhất đang sẵn hàng.`,
+    };
+  });
+
+  let assembledItems = slotMatches.filter((s) => s.match).map((s) => s.match);
+  if (budget) {
+    const priorityOrder = ['top', 'bottom', 'accessory', 'outerwear', 'footwear'];
+    assembledItems.sort((a, b) => priorityOrder.indexOf(a.category) - priorityOrder.indexOf(b.category));
+    const filtered = [];
+    let sum = 0;
+    for (const item of assembledItems) {
+      if (sum + item.price <= budget) {
+        filtered.push(item);
+        sum += item.price;
+      }
+    }
+    assembledItems = filtered;
+  }
+
+  const assembledTotal = assembledItems.reduce((sum, i) => sum + i.price, 0);
+
+  return {
+    detectedAttributes: {
+      colors: detectedColors.map((c) => ({
+        key: c,
+        label: COLOR_PALETTE[c]?.label || c,
+        hex: COLOR_PALETTE[c]?.hex || '#888888',
+      })),
+      style: targetStyle,
+      styleLabel: STYLE_LABELS[targetStyle] || targetStyle,
+    },
+    slotMatches,
+    assembledOutfit: {
+      items: assembledItems,
+      totalPrice: assembledTotal,
+      budget,
+      withinBudget: budget ? assembledTotal <= budget : true,
+    },
+  };
+}
+
+export function adviseSize(product, measurements = {}) {
+  const chart = product.sizeChart || [];
+  if (!chart.length || (chart.length === 1 && chart[0].size === 'Free')) {
+    return {
+      recommendedSize: 'Free',
+      inStock: isInStock(product, 'Free'),
+      reason: chart[0]?.note || 'Thiết kế Free Size dễ điều chỉnh dây đeo/khóa.',
+      disclaimer: 'Gợi ý kích cỡ chỉ mang tính tham khảo dựa trên bảng thông số riêng của SKU.',
+    };
+  }
+
+  const height = Number(measurements.heightCm) || 170;
+  const weight = Number(measurements.weightKg) || 62;
+  const fitPref = measurements.fitPreference || 'regular';
+
+  const scored = chart.map((row, idx) => {
+    const midH = (row.minHeight + row.maxHeight) / 2;
+    const midW = (row.minWeight + row.maxWeight) / 2;
+    return { row, idx, dist: Math.abs(height - midH) + Math.abs(weight - midW) * 1.4 };
+  });
+
+  scored.sort((a, b) => a.dist - b.dist);
+  let chosenIdx = scored[0].idx;
+  // Never shift footwear EU sizes based on clothing relaxed/slim fit preference!
+  if (product.category !== 'footwear') {
+    if (fitPref === 'relaxed' && product.fit !== 'boxy' && chosenIdx < chart.length - 1 && scored[0].dist > 3) {
+      chosenIdx += 1;
+    } else if (fitPref === 'slim' && chosenIdx > 0 && scored[0].dist > 4) {
+      chosenIdx -= 1;
+    }
+  }
+
+  const chosen = chart[chosenIdx];
+  const variant = product.variants?.find((v) => v.size === chosen.size);
+  const stockCount = variant ? variant.stock : 0;
+  const fitText = fitPref === 'relaxed' ? 'thích mặc rộng thoải mái' : fitPref === 'slim' ? 'thích mặc ôm gọn' : 'thích mặc vừa vặn';
+
+  return {
+    recommendedSize: chosen.size,
+    inStock: stockCount > 0,
+    stockCount,
+    measurementsUsed: { heightCm: height, weightKg: weight, fitPreference: fitPref },
+    sizeSpecs: chosen,
+    reason: `Dựa trên chiều cao ${height}cm, cân nặng ${weight}kg và sở thích ${fitText}, size ${chosen.size} phù hợp với bảng thông số của ${product.sku} (${product.fitLabel}).`,
+    disclaimer: 'Gợi ý kích cỡ mang tính tham khảo, không cam kết vừa tuyệt đối.',
+  };
+}
+
+// =========================================================================
+// 5. FITMATE 5.0 ECONOMIC DASHBOARD, UNIT ECONOMICS, CASHFLOW & A/B (Phần 14-16)
+// =========================================================================
+export function computeAdminAnalytics(db) {
+  const { products, orders, telemetry, aiBudget, credits } = db;
+
+  const completedOrders = orders.filter((o) => o.status !== 'returned');
+  const returnedOrders = orders.filter((o) => o.status === 'returned');
+
+  const totalRevenue = completedOrders.reduce((s, o) => s + (o.total || 0), 0);
+  const totalCogs = completedOrders.reduce(
+    (s, o) =>
+      s + (o.items || []).reduce((is, it) => is + (it.costPrice || Math.round(it.price * 0.5)) * (it.quantity || 1), 0),
+    0
+  );
+
+  const count = Math.max(1, completedOrders.length);
+  const marketingAlloc = completedOrders.length * 40000;
+  const packagingCost = completedOrders.length * 10000;
+  const paymentAndShipSupport = completedOrders.length * 35000;
+  const returnReserve = completedOrders.length * 35000;
+  const contributionBeforeAiAndFixed =
+    totalRevenue - totalCogs - marketingAlloc - packagingCost - paymentAndShipSupport - returnReserve;
+
+  const aiOrders = completedOrders.filter((o) =>
+    ['ai-stylist', 'capsule-wardrobe', 'look-finder', 'virtual-fitting'].includes(o.source)
+  );
+  const aiRevenueShare =
+    totalRevenue > 0 ? Math.round((aiOrders.reduce((s, o) => s + o.total, 0) / totalRevenue) * 100) : 0;
+
+  // Exact FitMate 5.0 Unit Economics Baseline Model (Phần 14)
+  const v5UnitEconomicsModel = {
+    aov: 400000,
+    cogs: 200000,
+    marketing: 40000,
+    packaging: 10000,
+    paymentAndShipping: 35000,
+    returnReserve: 35000,
+    contributionMarginPerOrder: 80000,
+    contributionMarginPct: 20,
+    fixedCostMonthly: 2000000,
+    aiBudgetConservative: 800000,
+    breakEvenOrdersWithAi: 35, // (2.000.000 + 800.000) / 80.000 = 35 đơn
+    scenarios1000Visitors: [
+      { label: 'Kênh Mua Sắm Cơ Bản (3%)', cr: '3,0%', orders: 30, revenue: 12000000, contribution: 2400000, aiCost: 0, fixedCost: 2000000, preTaxProfit: 400000 },
+      { label: 'Kế Hoạch Tiêu Chuẩn (4%)', cr: '4,0%', orders: 40, revenue: 16000000, contribution: 3200000, aiCost: 800000, fixedCost: 2000000, preTaxProfit: 400000 },
+      { label: 'Mục Tiêu Tăng Trưởng (5%)', cr: '5,0%', orders: 50, revenue: 20000000, contribution: 4000000, aiCost: 800000, fixedCost: 2000000, preTaxProfit: 1200000 },
+    ],
+  };
+
+  // Monthly Cashflow Summary
+  const cashflowModel = {
+    initialCapitalM: 22.0,
+    initialInventoryAndSetupM: -10.0,
+    openingCashM: 12.0,
+    cashIn50OrdersM: 20.0,
+    restockCogsM: -10.0,
+    variableNonCogsM: -6.0,
+    aiAndFixedM: -2.8,
+    closingCashFullCollectionM: 13.2,
+    closingCashSlowCod20PctM: 9.2,
+  };
+
+  // Channel Performance Comparison
+  const abExperiment = {
+    sampleNote: 'Đối chiếu tỷ lệ chốt đơn và tỷ lệ đổi trả giữa khách mua lẻ thông thường và khách sử dụng Phòng thử đồ / Tư vấn size.',
+    groupA: { label: 'Khách tự chọn sản phẩm', visitors: 500, cr: '3,0%', aov: 385000, contributionPerOrder: 74000, aiCostPerOrder: 0, returnRate: '8,5%' },
+    groupB: { label: 'Khách dùng Phòng thử đồ & Stylist', visitors: 500, cr: '4,8%', aov: 418000, contributionPerOrder: 86000, aiCostPerOrder: 4200, returnRate: '5,2%' },
+  };
+
+  const inventoryAlerts = products
+    .map((p) => {
+      const stock = getTotalStock(p);
+      if (stock === 0) {
+        return {
+          productId: p.id,
+          sku: p.sku,
+          name: p.name,
+          stock,
+          severity: 'critical',
+          type: 'Hết hàng (Đã chặn gợi ý mua)',
+          suggestion: 'Nhập bổ sung lô nhỏ 15–20 áo ưu tiên size M/L hoặc mở Pre-order ghi rõ ngày giao.',
+        };
+      }
+      if (stock <= 12) {
+        return {
+          productId: p.id,
+          sku: p.sku,
+          name: p.name,
+          stock,
+          severity: 'warning',
+          type: 'Chạm điểm đặt hàng lại',
+          suggestion: `Tồn khả dụng còn ${stock} chiếc (${p.tryOnCount} lượt thử). Cần đối soát nhà cung cấp.`,
+        };
+      }
+      if (p.soldCount < 100 && stock > 25) {
+        return {
+          productId: p.id,
+          sku: p.sku,
+          name: p.name,
+          stock,
+          severity: 'info',
+          type: 'Luân chuyển chậm',
+          suggestion: 'Đưa vào gợi ý phối chéo hoặc combo giảm 5% (kiểm tra lãi đóng góp sau giảm dương).',
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
+
+  const topProducts = [...products]
+    .sort((a, b) => b.soldCount - a.soldCount)
+    .slice(0, 6)
+    .map((p) => ({
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      soldCount: p.soldCount,
+      tryOnCount: p.tryOnCount,
+      stock: getTotalStock(p),
+      revenue: p.soldCount * p.price,
+      conversionRate: p.tryOnCount > 0 ? Math.min(95, Math.round((p.soldCount / p.tryOnCount) * 100)) : 0,
+    }));
+
+  const cacheHitRate =
+    aiBudget.totalQueries > 0 ? Math.round((aiBudget.cacheHits / aiBudget.totalQueries) * 100) : 0;
+  const budgetPct = Math.min(100, Math.round((aiBudget.spentVnd / aiBudget.monthlyCapVnd) * 100));
+
+  // Visual Chart 1: 7-Day Revenue Trend (realistic baseline + live orders folded in)
+  const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const basePattern = [1450000, 1890000, 1620000, 2340000, 2780000, 3150000, 0];
+  const nowMs = Date.now();
+  const dailyRevenue7d = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(nowMs - (6 - i) * 86400000);
+    const key = d.toISOString().slice(0, 10);
+    const dayOrders = orders.filter(
+      (o) => o.status !== 'cancelled' && o.status !== 'returned' && String(o.createdAt || '').slice(0, 10) === key
+    );
+    const liveSum = dayOrders.reduce((s, o) => s + (o.total || 0), 0);
+    const rev = liveSum > 0 ? liveSum + (i < 6 ? Math.round(basePattern[i] * 0.4) : 0) : (i === 6 ? Math.max(980000, totalRevenue) : basePattern[i]);
+    return {
+      date: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`,
+      dayLabel: dayNames[d.getDay()],
+      revenue: rev,
+      orders: Math.max(dayOrders.length, i === 6 ? completedOrders.length : Math.round(rev / 480000)),
+    };
+  });
+
+  // Visual Chart 2: Revenue & Units Breakdown by Category
+  const catMeta = [
+    { key: 'top', label: 'Áo (Sơ mi · Polo · Thun)' },
+    { key: 'outerwear', label: 'Áo khoác & Hoodie' },
+    { key: 'bottom', label: 'Quần (Jeans · Âu · Short)' },
+    { key: 'footwear', label: 'Giày Sneaker' },
+    { key: 'accessory', label: 'Balo & Phụ kiện' },
+  ];
+  const catTotals = catMeta.map((cm) => {
+    const items = products.filter((p) => p.category === cm.key);
+    const units = items.reduce((s, p) => s + (p.soldCount || 0), 0);
+    const revenue = items.reduce((s, p) => s + (p.soldCount || 0) * (p.price || 0), 0);
+    return { key: cm.key, label: cm.label, units, revenue };
+  });
+  const totalCatRev = Math.max(1, catTotals.reduce((s, c) => s + c.revenue, 0));
+  const categoryMix = catTotals
+    .map((c) => ({ ...c, pct: Math.round((c.revenue / totalCatRev) * 100) }))
+    .sort((a, b) => b.revenue - a.revenue);
+
+  return {
+    dailyRevenue7d,
+    categoryMix,
+    kpis: {
+      totalRevenue,
+      orderCount: completedOrders.length,
+      returnRatePct: orders.length > 0 ? Math.round((returnedOrders.length / orders.length) * 1000) / 10 : 0,
+      avgOrderValue: Math.round(totalRevenue / count),
+      aiRevenueShare,
+      stylistConversionRate:
+        telemetry.stylistSessions > 0 ? Math.round((telemetry.stylistAddToCart / telemetry.stylistSessions) * 100) : 0,
+      tryOnTotalSessions: (telemetry.aiPhotoTryOnSessions || 0) + (telemetry.tryOnCameraSessions || 0),
+      activeSkuCount: products.filter((p) => isInStock(p)).length,
+      outOfStockSkuCount: products.filter((p) => !isInStock(p)).length,
+      aiCostPerOrder: Math.round(aiBudget.spentVnd / count),
+      cacheHitRate,
+    },
+    liveUnitEconomics: {
+      revenue: totalRevenue,
+      cogs: totalCogs,
+      marketingAlloc,
+      packagingCost,
+      paymentAndShipSupport,
+      returnReserve,
+      contributionBeforeAiAndFixed,
+    },
+    v5UnitEconomicsModel,
+    cashflowModel,
+    abExperiment,
+    aiBudgetStatus: {
+      ...aiBudget,
+      budgetPct,
+      cacheHitRate,
+      policyMode:
+        budgetPct >= 100
+          ? 'Tiết kiệm tối đa — Ưu tiên xử lý trực tiếp tại cửa hàng (tạm đóng chế độ HD)'
+          : budgetPct >= 90
+          ? 'Cao điểm (≥90%) — Ưu tiên Mặc thử nhanh cho khách vãng lai'
+          : budgetPct >= 80
+          ? 'Tối ưu tải (≥80%) — Tự động cân bằng tài nguyên máy chủ'
+          : 'Hoạt động tiêu chuẩn (Đầy đủ tính năng HD)',
+    },
+    creditsSummary: credits,
+    inventoryAlerts,
+    topProducts,
+    telemetry,
+  };
+}
+
+// =========================================================================
+// 9. PERSONAL COLOR & BODY TYPE MATCHING SCORE (30s Quiz -> Shop Match %)
+// =========================================================================
+const SKIN_TONE_COLOR_BONUS = {
+  fair_cool: ['navy', 'indigo', 'black', 'skyblue', 'charcoal', 'grey', 'white', 'olive'],
+  medium_warm: ['cream', 'beige', 'olive', 'camel', 'white', 'navy', 'black', 'espresso', 'khaki'],
+  olive_neutral: ['white', 'black', 'cream', 'charcoal', 'indigo', 'olive', 'camel'],
+  tan_warm: ['white', 'cream', 'beige', 'khaki', 'olive', 'skyblue', 'black', 'camel'],
+};
+
+const BODY_TYPE_FIT_HINT = {
+  slim: { prefer: ['regular', 'relaxed', 'oversize'], reason: 'tạo độ đầy đặn & cân đối vai' },
+  balanced: { prefer: ['regular', 'slim', 'relaxed'], reason: 'tôn chuẩn tỷ lệ dáng cân đối' },
+  athletic: { prefer: ['regular', 'slim', 'relaxed'], reason: 'ôm gọn vai ngực, thoáng cử động' },
+  curvy: { prefer: ['regular', 'relaxed'], reason: 'tôn eo tự nhiên & che khuyết điểm nhẹ' },
+  plus: { prefer: ['relaxed', 'oversize', 'regular'], reason: 'form suông gọn gàng, thoải mái cả ngày' },
+};
+
+export function computePersonalFitScore(product, profile) {
+  if (!product) return { score: 86, badge: 'Hợp dáng 86%', reason: 'Phom chuẩn FitMate dễ mặc hàng ngày' };
+  const bodyType = profile?.bodyType || 'balanced';
+  const skinTone = profile?.skinTone || 'medium_warm';
+  const fitPref = profile?.measurements?.fitPreference || 'regular';
+  const stylePref = profile?.stylePreference || 'minimalist';
+
+  let score = 78;
+  const reasons = [];
+
+  const colorList = SKIN_TONE_COLOR_BONUS[skinTone] || SKIN_TONE_COLOR_BONUS.medium_warm;
+  const colorIdx = colorList.indexOf(String(product.color || '').toLowerCase());
+  if (colorIdx !== -1) {
+    score += colorIdx < 4 ? 9 : 6;
+    reasons.push(`màu ${product.colorLabel} tôn tông da`);
+  }
+
+  const bodyRule = BODY_TYPE_FIT_HINT[bodyType] || BODY_TYPE_FIT_HINT.balanced;
+  const prodFit = String(product.fit || 'regular').toLowerCase();
+  if (bodyRule.prefer.includes(prodFit)) {
+    score += 7;
+    reasons.push(bodyRule.reason);
+  }
+  if (prodFit === String(fitPref).toLowerCase()) {
+    score += 3;
+  }
+  if (Array.isArray(product.styles) && product.styles.includes(stylePref)) {
+    score += 3;
+  }
+
+  // Deterministic subtle tie-breaker per SKU
+  const h = Array.from(String(product.id || 'p')).reduce((acc, c) => acc + c.charCodeAt(0), 0) % 3;
+  const finalScore = Math.max(76, Math.min(98, score + h));
+  return {
+    score: finalScore,
+    badge: `Hợp dáng ${finalScore}%`,
+    reason: reasons.length ? reasons.join(' · ') : 'Phom dáng dễ phối chuẩn FITMATE',
+  };
+}
+
+// =========================================================================
+// 10. NATURAL-LANGUAGE SMART SEARCH ENGINE (Vietnamese Intent Parser)
+// =========================================================================
+export function runSmartNaturalSearch(rawQuery = '', products = [], profile = null) {
+  const clean = String(rawQuery || '').trim();
+  const lower = clean.toLowerCase();
+  if (!clean) {
+    return { query: '', chips: [], total: 0, products: [] };
+  }
+
+  const chips = [];
+  let maxPrice = null;
+  let minPrice = null;
+  let genderFilter = null;
+  let categoryFilter = null;
+  let subFilter = null;
+  let occasionFilter = null;
+  let colorFilter = null;
+  let fitHint = null;
+
+  // 1) Parse price expressions ("dưới 350k", "< 400k", "từ 300k đến 600k", "trên 500k", "dưới 1tr")
+  const rangeMatch = lower.match(/từ\s*(\d{2,4})\s*k\s*(?:đến|-|tới)\s*(\d{2,4})\s*k/);
+  if (rangeMatch) {
+    minPrice = Number(rangeMatch[1]) * 1000;
+    maxPrice = Number(rangeMatch[2]) * 1000;
+    chips.push(`${(minPrice / 1000).toFixed(0)}k – ${(maxPrice / 1000).toFixed(0)}k`);
+  } else {
+    const underK = lower.match(/(?:dưới|tầm|khoảng|<|<=|rẻ hơn)\s*(\d{2,4})\s*k/);
+    const underTr = lower.match(/(?:dưới|<|<=)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/);
+    const overK = lower.match(/(?:trên|từ|>|>=)\s*(\d{2,4})\s*k/);
+    if (underK) {
+      maxPrice = Number(underK[1]) * 1000;
+      chips.push(`Dưới ${maxPrice.toLocaleString('vi-VN')}đ`);
+    } else if (underTr) {
+      maxPrice = Math.round(Number(underTr[1].replace(',', '.')) * 1000000);
+      chips.push(`Dưới ${maxPrice.toLocaleString('vi-VN')}đ`);
+    }
+    if (overK) {
+      minPrice = Number(overK[1]) * 1000;
+      chips.push(`Từ ${minPrice.toLocaleString('vi-VN')}đ`);
+    }
+  }
+
+  // 2) Gender (Unicode-safe boundaries so Vietnamese diacritics like 'nữ' match cleanly!)
+  if (/(?:^|\s)(?:nữ|cho nữ|đồ nữ|bạn gái|nữ tính|tiểu thư)(?=$|[\s,.;!?])/.test(lower)) {
+    genderFilter = 'nu';
+    chips.push('Nữ');
+  } else if (/(?:^|\s)(?:nam|cho nam|đồ nam|bạn trai|quý ông)(?=$|[\s,.;!?])/.test(lower)) {
+    genderFilter = 'nam';
+    chips.push('Nam');
+  }
+
+  // 3) Category / Subcategory
+  const catRules = [
+    { rx: /áo khoác|khoác|jacket|bomber|blazer|hoodie|cardigan/, cat: 'outerwear', label: 'Áo khoác' },
+    { rx: /sơ mi/, cat: 'top', sub: 'sơ mi', label: 'Áo sơ mi' },
+    { rx: /polo/, cat: 'top', sub: 'polo', label: 'Áo polo' },
+    { rx: /áo thun|thun|t-shirt|tee/, cat: 'top', sub: 'thun', label: 'Áo thun' },
+    { rx: /áo kiểu|blouse|croptop/, cat: 'top', sub: 'kiểu', label: 'Áo kiểu' },
+    { rx: /(?:^|\s)áo(?=$|[\s,.;!?])/, cat: 'top', label: 'Áo' },
+    { rx: /jean|denim/, cat: 'bottom', sub: 'jean', label: 'Quần Jeans' },
+    { rx: /short|quần đùi|quần lửng/, cat: 'bottom', sub: 'short', label: 'Quần Short' },
+    { rx: /quần âu|quần tây/, cat: 'bottom', sub: 'âu', label: 'Quần Âu' },
+    { rx: /kaki|khaki|chino/, cat: 'bottom', sub: 'kaki', label: 'Quần Kaki' },
+    { rx: /(?:^|\s)quần(?=$|[\s,.;!?])/, cat: 'bottom', label: 'Quần' },
+    { rx: /giày|sneaker|loafer|dép/, cat: 'footwear', label: 'Giày dép' },
+    { rx: /balo|túi|mũ|nón|thắt lưng|phụ kiện/, cat: 'accessory', label: 'Phụ kiện' },
+  ];
+  for (const r of catRules) {
+    if (r.rx.test(lower)) {
+      categoryFilter = r.cat;
+      if (r.sub) subFilter = r.sub;
+      chips.push(r.label);
+      break;
+    }
+  }
+
+  // 4) Occasion / Vibe
+  const occRules = [
+    { rx: /công sở|đi làm|văn phòng|phỏng vấn|lịch sự/, occ: 'di-lam', label: 'Đi làm · Công sở' },
+    { rx: /đi biển|mùa hè|du lịch|đi chơi|dạo phố|cuối tuần|mát/, occ: 'di-choi', label: 'Đi chơi · Mát mẻ' },
+    { rx: /hẹn hò|đi tiệc|party|sang trọng/, occ: 'hen-ho', label: 'Hẹn hò · Sự kiện' },
+    { rx: /đi học|sinh viên|trường/, occ: 'di-hoc', label: 'Đi học' },
+  ];
+  for (const r of occRules) {
+    if (r.rx.test(lower)) {
+      occasionFilter = r.occ;
+      chips.push(r.label);
+      break;
+    }
+  }
+
+  // 5) Color / Tone
+  const colorRules = [
+    { rx: /màu tối|tối màu|đen|xám than/, colors: ['black', 'charcoal', 'navy', 'espresso'], label: 'Tông tối' },
+    { rx: /màu sáng|sáng màu|trắng|kem|be\b/, colors: ['white', 'cream', 'beige', 'khaki'], label: 'Tông sáng' },
+    { rx: /xanh|navy|denim/, colors: ['navy', 'indigo', 'skyblue'], label: 'Tông xanh' },
+    { rx: /nâu|camel|đất/, colors: ['camel', 'espresso', 'beige'], label: 'Tông nâu' },
+    { rx: /olive|rêu/, colors: ['olive'], label: 'Xanh olive' },
+  ];
+  for (const r of colorRules) {
+    if (r.rx.test(lower)) {
+      colorFilter = r.colors;
+      chips.push(r.label);
+      break;
+    }
+  }
+
+  // 6) Fit / Body cues ("ống rộng", "oversize", "hơi đậm", "co giãn", "thoáng mát")
+  if (/ống rộng|oversize|thoải mái|hơi đậm|mập|béo|che bụng/.test(lower)) {
+    fitHint = ['relaxed', 'oversize', 'regular'];
+    chips.push('Form rộng thoải mái');
+  } else if (/ôm|slim|gọn dáng/.test(lower)) {
+    fitHint = ['slim', 'regular'];
+    chips.push('Form ôm gọn');
+  }
+
+  const stopWords = new Set(['tìm', 'mua', 'cho', 'người', 'mặc', 'đi', 'dưới', 'trên', 'từ', 'đến', 'màu', 'đồ', 'có', 'giá', 'rẻ', 'đẹp', 'với', 'nam', 'nữ', 'áo', 'quần']);
+  const rawTokens = lower
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !stopWords.has(t) && !/^\d+k?$/.test(t));
+
+  const scored = products
+    .map((p) => {
+      let score = 0;
+      if (maxPrice !== null && p.price > maxPrice) return null;
+      if (minPrice !== null && p.price < minPrice) return null;
+      if (genderFilter && p.gender !== genderFilter && p.gender !== 'unisex') return null;
+
+      if (categoryFilter) {
+        if (p.category !== categoryFilter) return null;
+        score += 18;
+      }
+      if (subFilter) {
+        const subHay = `${p.subCategory} ${p.name}`.toLowerCase();
+        if (!subHay.includes(subFilter)) return null;
+        score += 16;
+      }
+      if (occasionFilter) {
+        if ((p.occasions || []).includes(occasionFilter)) score += 14;
+      }
+      if (colorFilter) {
+        if (colorFilter.includes(String(p.color || '').toLowerCase())) score += 12;
+        else score -= 4;
+      }
+      if (fitHint) {
+        const fh = `${p.fit || ''} ${p.name} ${p.description || ''}`.toLowerCase();
+        if (fitHint.includes(String(p.fit || '').toLowerCase()) || /rộng|oversize|suông|co giãn/.test(fh)) {
+          score += 10;
+        }
+      }
+
+      const hay = `${p.name} ${p.sku} ${p.brand || ''} ${p.subCategory} ${p.colorLabel} ${p.material || ''} ${p.description || ''}`.toLowerCase();
+      let tokenHits = 0;
+      for (const tk of rawTokens) {
+        if (hay.includes(tk)) {
+          tokenHits += 1;
+          score += 10;
+        }
+      }
+
+      // If no structured intent matched, require at least 1 text token hit
+      if (chips.length === 0 && tokenHits === 0) return null;
+      if (isInStock(p)) score += 4;
+      if (profile) {
+        const pf = computePersonalFitScore(p, profile);
+        score += (pf.score - 80) * 0.25;
+      }
+      return { p, score };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score || (b.p.soldCount || 0) - (a.p.soldCount || 0));
+
+  return {
+    query: clean,
+    chips,
+    total: scored.length,
+    products: scored.slice(0, 24).map((x) => x.p),
+  };
+}

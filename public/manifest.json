@@ -1,0 +1,35 @@
+{
+  "name": "FitMate — Thời trang Nam Nữ & Cửa hàng Sài Gòn Q.1",
+  "short_name": "FitMate",
+  "description": "Mua sắm thời trang chuẩn phom, giao hỏa tốc 2h nội thành TP.HCM từ Cửa hàng 124 Nguyễn Trãi, Quận 1.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAFAFC",
+  "theme_color": "#141722",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Cửa hàng Sản phẩm",
+      "short_name": "Mua sắm",
+      "url": "/shop"
+    },
+    {
+      "name": "Tài khoản FitClub",
+      "short_name": "FitClub",
+      "url": "/account"
+    },
+    {
+      "name": "Tra cứu Đơn hàng",
+      "short_name": "Đơn hàng",
+      "url": "/orders"
+    }
+  ]
+}
