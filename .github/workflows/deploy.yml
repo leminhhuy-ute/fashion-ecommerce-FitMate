@@ -39,6 +39,7 @@ jobs:
           mkdir -p release
           git archive HEAD package.json package-lock.json public server | tar -x -C release
           cp -a dist release/dist
+
           tar --exclude='*.db' \
               --exclude='*.db-wal' \
               --exclude='*.db-shm' \
@@ -49,8 +50,35 @@ jobs:
               --exclude='.env.*' \
               -czf fitmate-release.tar.gz -C release .
 
-      - name: Upload release
+      - name: Upload release artifact
         uses: actions/upload-artifact@v4
         with:
           name: fitmate-release
           path: fitmate-release.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: fitmate-release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="fitmate-${GITHUB_SHA}"
+
+          gh release create "$TAG" \
+            fitmate-release.tar.gz \
+            --target "$GITHUB_SHA" \
+            --title "FitMate ${GITHUB_SHA:0:7}" \
+            --notes "Automatic production build" \
+            --prerelease
