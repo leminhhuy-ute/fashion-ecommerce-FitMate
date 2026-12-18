@@ -34,7 +34,7 @@ const VIDEO_CHAPTERS: ChapterItem[] = [
   { timeSec: 0, timeLabel: '00:00', titleVi: 'Khởi nguồn FitMate', titleEn: 'Our Origin' },
   { timeSec: 5, timeLabel: '00:05', titleVi: 'Chuẩn Outfit Value', titleEn: 'Outfit Value' },
   { timeSec: 10.5, timeLabel: '00:11', titleVi: '5 Dòng Thiết Kế FITMATE', titleEn: '5 FITMATE Lines' },
-  { timeSec: 16, timeLabel: '00:16', titleVi: 'Flagship HCM & HN', titleEn: 'Flagship Stores' },
+  { timeSec: 16, timeLabel: '00:16', titleVi: 'Cửa hàng Quận 1', titleEn: 'Saigon Flagship' },
   { timeSec: 21.5, timeLabel: '00:22', titleVi: 'Phòng thử đồ AI', titleEn: 'AI Fitting Room' },
   { timeSec: 27, timeLabel: '00:27', titleVi: 'Cam kết 15 ngày', titleEn: '15-Day Promise' },
 ];

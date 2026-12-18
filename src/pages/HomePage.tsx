@@ -98,7 +98,7 @@ const FITMATE_COLLECTION_CARDS = [
     line: 'FITMATE ESSENTIALS',
     subtitleVi: 'Cotton Compact · Mặc đẹp mỗi ngày',
     subtitleEn: 'Cotton Compact · Everyday Staples',
-    image: '/images/catalog/prod-23-1.jpg',
+    image: '/images/catalog/prod-23-3.jpg',
   },
   {
     line: 'FITMATE SMART',
@@ -231,7 +231,7 @@ export function HomePage() {
           1. FULL-BLEED BESPOKE FITMATE EDITORIAL HERO BANNER
       ================================================================= */}
       <section className="relative w-full overflow-hidden bg-[#12151E]">
-        <div className="relative h-[380px] sm:h-[460px] lg:h-[550px] w-full">
+        <div className="relative h-[420px] sm:h-[500px] lg:h-[580px] w-full">
           {HERO_SLIDES.map((slide, idx) => {
             const isLight = slide.theme === 'light';
             return (
@@ -246,30 +246,28 @@ export function HomePage() {
                   alt={vi ? slide.titleVi.replace('\n', ' ') : slide.titleEn.replace('\n', ' ')}
                   className="h-full w-full object-cover object-right lg:object-center"
                 />
-                {/* Mobile legibility scrim only on small viewports */}
+                {/* Localized directional legibility scrim — strong on mobile 390px, open on desktop 1440px */}
                 <div
-                  className={`absolute inset-0 lg:hidden ${
+                  className={`absolute inset-0 ${
                     isLight
-                      ? 'bg-gradient-to-r from-[#F1ECE5]/95 via-[#F1ECE5]/80 to-transparent'
-                      : 'bg-gradient-to-r from-[#12151E]/95 via-[#12151E]/80 to-transparent'
+                      ? 'bg-gradient-to-r from-[#F3EFE9]/95 via-[#F3EFE9]/82 to-[#F3EFE9]/35 lg:from-[#F3EFE9]/92 lg:via-[#F3EFE9]/40 lg:to-transparent'
+                      : 'bg-gradient-to-r from-[#11131A]/92 via-[#11131A]/76 to-[#11131A]/35 lg:from-[#11131A]/85 lg:via-[#11131A]/40 lg:to-transparent'
                   }`}
                 />
 
-                {/* Crisp Responsive FITMATE Campaign Typography on Clean Left Canvas */}
+                {/* Three-Second Editorial Campaign Opening */}
                 <div className="absolute inset-0 mx-auto flex max-w-[1440px] items-center px-6 sm:px-10 lg:px-14">
-                  <div className="max-w-[330px] sm:max-w-[440px] lg:max-w-[510px] space-y-4">
-                    <span
-                      className={`inline-block rounded-full px-3.5 py-1 text-[10.5px] sm:text-[11px] font-extrabold uppercase tracking-[0.16em] ${
-                        isLight
-                          ? 'bg-[#141722] text-white'
-                          : 'bg-white/12 text-white/95 backdrop-blur-xs border border-white/15'
+                  <div className="max-w-[330px] sm:max-w-[460px] lg:max-w-[540px] space-y-4">
+                    <p
+                      className={`text-[11px] font-bold uppercase tracking-[0.2em] ${
+                        isLight ? 'text-[#4B5563]' : 'text-white/75'
                       }`}
                     >
                       {slide.eyebrow}
-                    </span>
+                    </p>
 
                     <h1
-                      className={`font-heading whitespace-pre-line text-[28px] sm:text-[40px] lg:text-[48px] font-extrabold leading-[1.12] tracking-tight ${
+                      className={`editorial-display whitespace-pre-line text-[30px] sm:text-[44px] lg:text-[54px] font-extrabold ${
                         isLight ? 'text-[#141722]' : 'text-white'
                       }`}
                     >
@@ -277,20 +275,20 @@ export function HomePage() {
                     </h1>
 
                     <p
-                      className={`text-[13.5px] sm:text-[15px] leading-relaxed max-w-[430px] ${
-                        isLight ? 'text-[#4B5563]' : 'text-white/75'
+                      className={`text-[14px] sm:text-[15.5px] leading-relaxed max-w-[440px] ${
+                        isLight ? 'text-[#374151]' : 'text-white/80'
                       }`}
                     >
                       {vi ? slide.subtitleVi : slide.subtitleEn}
                     </p>
 
-                    <div className="pt-1">
+                    <div className="pt-2">
                       <Link
                         to={slide.to}
                         className={`inline-flex min-h-[46px] items-center gap-2 rounded-full px-6 text-[13.5px] font-bold transition ${
                           isLight
                             ? 'bg-[#141722] text-white hover:bg-[#2F45C5]'
-                            : 'bg-white text-[#141722] hover:bg-white/90'
+                            : 'bg-white text-[#141722] hover:bg-[#F3F4F6]'
                         }`}
                       >
                         <span>{vi ? slide.ctaVi : slide.ctaEn}</span>
@@ -303,8 +301,8 @@ export function HomePage() {
             );
           })}
 
-          {/* Bottom-Right Minimal Progress Lines + Crisp Square Arrows */}
-          <div className="absolute bottom-5 right-5 sm:bottom-7 sm:right-10 z-20 flex items-center gap-4">
+          {/* Bottom-Right Quiet Progress Lines + Theme-Aware Arrows */}
+          <div className="absolute bottom-5 right-5 sm:bottom-8 sm:right-10 z-20 flex items-center gap-4">
             <div className="hidden sm:flex items-center gap-2">
               {HERO_SLIDES.map((s, idx) => {
                 const isLightSlide = HERO_SLIDES[slideIdx]?.theme === 'light';
@@ -314,14 +312,14 @@ export function HomePage() {
                     type="button"
                     onClick={() => setSlideIdx(idx)}
                     aria-label={`Banner ${idx + 1}`}
-                    className={`h-[2.5px] transition-all cursor-pointer ${
+                    className={`h-[2px] transition-all cursor-pointer ${
                       idx === slideIdx
                         ? isLightSlide
                           ? 'w-10 bg-[#141722]'
                           : 'w-10 bg-white'
                         : isLightSlide
-                        ? 'w-6 bg-[#141722]/30 hover:bg-[#141722]/60'
-                        : 'w-6 bg-white/40 hover:bg-white/75'
+                        ? 'w-6 bg-[#141722]/25 hover:bg-[#141722]/60'
+                        : 'w-6 bg-white/35 hover:bg-white/75'
                     }`}
                   />
                 );
@@ -333,7 +331,11 @@ export function HomePage() {
                 type="button"
                 onClick={goPrevSlide}
                 aria-label="Banner trước"
-                className="flex h-10 w-10 items-center justify-center border border-white/60 bg-black/30 text-white backdrop-blur-xs transition hover:bg-white hover:text-[#141722] cursor-pointer"
+                className={`flex h-10 w-10 items-center justify-center rounded-full border transition cursor-pointer ${
+                  HERO_SLIDES[slideIdx]?.theme === 'light'
+                    ? 'border-[#141722]/25 bg-white/80 text-[#141722] hover:bg-[#141722] hover:text-white'
+                    : 'border-white/35 bg-black/25 text-white hover:bg-white hover:text-[#141722]'
+                }`}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -341,7 +343,11 @@ export function HomePage() {
                 type="button"
                 onClick={goNextSlide}
                 aria-label="Banner tiếp theo"
-                className="flex h-10 w-10 items-center justify-center border border-white/60 bg-black/30 text-white backdrop-blur-xs transition hover:bg-white hover:text-[#141722] cursor-pointer"
+                className={`flex h-10 w-10 items-center justify-center rounded-full border transition cursor-pointer ${
+                  HERO_SLIDES[slideIdx]?.theme === 'light'
+                    ? 'border-[#141722]/25 bg-white/80 text-[#141722] hover:bg-[#141722] hover:text-white'
+                    : 'border-white/35 bg-black/25 text-white hover:bg-white hover:text-[#141722]'
+                }`}
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -351,24 +357,24 @@ export function HomePage() {
       </section>
 
       {/* =================================================================
-          2. AIRY CENTERED QUICK-CATEGORY CIRCLE STRIP (ABOVE THE FOLD)
+          2. QUIET QUICK-CATEGORY STRIP (HAIRLINE INK FRAMES — NO LOUD RINGS)
       ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10">
-        <div className="flex items-center justify-start sm:justify-center gap-5 sm:gap-7 overflow-x-auto pb-1 no-scrollbar">
+      <section className="mx-auto max-w-[1440px] border-b border-[#EFEFF2] px-4 py-7 sm:px-6 lg:px-10">
+        <div className="flex items-center justify-start sm:justify-center gap-5 sm:gap-8 overflow-x-auto pb-1 no-scrollbar">
           {QUICK_STORY_CIRCLES.map((item) => (
             <Link
               key={item.labelVi}
               to={item.to}
               className="group flex shrink-0 flex-col items-center gap-2"
             >
-              <div className="h-16 w-16 rounded-full p-[2.5px] ring-1.5 ring-[#2F45C5]/45 transition group-hover:ring-[#2F45C5] group-hover:scale-105">
+              <div className="h-16 w-16 rounded-full border border-[#E2E4EC] p-[3px] transition group-hover:border-[#141722]">
                 <img
                   src={item.image}
                   alt={vi ? item.labelVi : item.labelEn}
-                  className="h-full w-full rounded-full object-cover bg-[#F4F4F4]"
+                  className="h-full w-full rounded-full object-cover bg-[#F4F4F2] transition-transform duration-300 group-hover:scale-[1.04]"
                 />
               </div>
-              <span className="text-[12px] font-medium text-[#141722] group-hover:text-[#2F45C5] transition">
+              <span className="text-[12.5px] font-medium text-[#141722] group-hover:text-[#2F45C5] transition">
                 {vi ? item.labelVi : item.labelEn}
               </span>
             </Link>
@@ -379,7 +385,7 @@ export function HomePage() {
       {/* =================================================================
           3. MỚI VỀ — CLEAN 4-COLUMN BORDERLESS PRODUCT ROW
       ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-4 pb-14 sm:px-6 lg:px-10">
+      <section className="mx-auto max-w-[1440px] px-4 pt-12 pb-16 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-baseline justify-between gap-4 mb-6">
           <div className="flex flex-wrap items-baseline gap-6">
             <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
@@ -473,11 +479,11 @@ export function HomePage() {
       </section>
 
       {/* =================================================================
-          5. BỘ SƯU TẬP NỔI BẬT — 5 DÒNG THIẾT KẾ ĐỘC QUYỀN FITMATE
+          5. BỘ SƯU TẬP NỔI BẬT — EDITORIAL ASYMMETRIC RHYTHM OF SIZES
       ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-16 pb-14 sm:px-6 lg:px-10">
-        <div className="flex items-baseline justify-between gap-4 mb-6">
-          <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
+      <section className="mx-auto max-w-[1440px] px-4 pt-20 pb-16 sm:px-6 lg:px-10">
+        <div className="flex items-baseline justify-between gap-4 mb-7">
+          <h2 className="editorial-display text-[26px] sm:text-[34px] font-extrabold text-[#141722]">
             {vi ? 'Bộ sưu tập FITMATE' : 'FITMATE Collections'}
           </h2>
           <Link
@@ -489,34 +495,60 @@ export function HomePage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          {FITMATE_COLLECTION_CARDS.map((col) => (
-            <Link
-              key={col.line}
-              to={`/shop?brand=${encodeURIComponent(col.line)}`}
-              className="group relative aspect-[4/5] overflow-hidden rounded-xl bg-[#F4F4F4]"
-            >
-              <img
-                src={col.image}
-                alt={col.line}
-                loading="lazy"
-                className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-              <div className="absolute inset-x-4 bottom-4 text-white">
-                <h3 className="font-heading text-[15px] sm:text-[16px] font-extrabold tracking-wide">
-                  {col.line}
-                </h3>
-                <p className="mt-0.5 text-[11.5px] text-white/80 line-clamp-1">
-                  {vi ? col.subtitleVi : col.subtitleEn}
-                </p>
-                <span className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold text-white/95">
-                  <span>{vi ? 'Khám phá' : 'Explore'}</span>
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-                </span>
-              </div>
-            </Link>
-          ))}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Lead Collection — Dominant Focal Frame */}
+          {(() => {
+            const lead = FITMATE_COLLECTION_CARDS[0];
+            return (
+              <Link
+                to={`/shop?brand=${encodeURIComponent(lead.line)}`}
+                className="group relative overflow-hidden rounded-xl bg-[#F4F4F2] aspect-[4/5] lg:aspect-auto lg:col-span-5 lg:h-[560px]"
+              >
+                <img
+                  src={lead.image}
+                  alt={lead.line}
+                  loading="lazy"
+                  className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.03]"
+                />
+                <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
+                <div className="absolute inset-x-6 bottom-6 text-white">
+                  <h3 className="editorial-display text-[24px] sm:text-[28px] font-extrabold">
+                    {lead.line}
+                  </h3>
+                  <p className="mt-1.5 text-[14px] text-white/85 max-w-[340px]">
+                    {vi ? lead.subtitleVi : lead.subtitleEn}
+                  </p>
+                </div>
+              </Link>
+            );
+          })()}
+
+          {/* Supporting 4 Collections — Exact 272px + 16px + 272px = 560px Flush Frame */}
+          <div className="grid grid-cols-2 gap-4 lg:col-span-7">
+            {FITMATE_COLLECTION_CARDS.slice(1).map((col) => (
+              <Link
+                key={col.line}
+                to={`/shop?brand=${encodeURIComponent(col.line)}`}
+                className="group relative aspect-[4/5] lg:aspect-auto lg:h-[272px] overflow-hidden rounded-xl bg-[#F4F4F2]"
+              >
+                <img
+                  src={col.image}
+                  alt={col.line}
+                  loading="lazy"
+                  className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.04]"
+                />
+                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                <div className="absolute inset-x-4 bottom-4 text-white">
+                  <h3 className="font-heading text-[15px] sm:text-[17px] font-extrabold tracking-tight">
+                    {col.line}
+                  </h3>
+                  <p className="mt-0.5 text-[12px] text-white/80 line-clamp-1">
+                    {vi ? col.subtitleVi : col.subtitleEn}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -721,22 +753,19 @@ export function HomePage() {
           10. FITMATE STORE SÀI GÒN — AIRY EDITORIAL BENTO (PURE WHITE)
       ================================================================= */}
       <section className="mx-auto max-w-[1440px] px-4 pt-20 sm:px-6 lg:px-10">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end mb-7">
+        <div className="flex flex-col justify-between gap-4 border-t border-[#EFEFF2] pt-12 md:flex-row md:items-end mb-7">
           <div>
-            <span className="text-[11.5px] font-extrabold uppercase tracking-[0.16em] text-[#2F45C5]">
-              {vi ? 'CỬA HÀNG DUY NHẤT TẠI SÀI GÒN' : 'SAIGON FLAGSHIP STORE'}
-            </span>
-            <h2 className="mt-1.5 font-heading text-[28px] sm:text-[34px] font-extrabold tracking-tight text-[#141722]">
+            <h2 className="editorial-display text-[28px] sm:text-[36px] font-extrabold text-[#141722]">
               FitMate Store Sài Gòn
             </h2>
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-[#5C6274]">
+            <p className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[14px] text-[#5C6274]">
               <span className="inline-flex items-center gap-1.5">
                 <MapPin className="h-4 w-4 text-[#141722]" />
                 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="h-4 w-4 text-[#141722]" />
-                09:00 – 22:00 hằng ngày · Click &amp; Collect 0đ sau 2 giờ
+                09:00 – 22:00 hằng ngày · Nhận tại quầy 0đ sau 2 giờ
               </span>
             </p>
           </div>

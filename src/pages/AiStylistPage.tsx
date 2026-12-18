@@ -300,18 +300,14 @@ export function AiStylistPage() {
   return (
     <div className="bg-white min-h-screen pb-20">
       <div className="mx-auto max-w-[1440px] px-4 pt-8 sm:px-6 lg:px-10 space-y-8">
-        {/* Clean Editorial Header */}
+        {/* Clean Editorial Header (Direct Headline, Zero Clutter Eyebrow) */}
         <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-6 lg:flex-row lg:items-end">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.16em] text-[#2F45C5]">
-              <Sparkles className="h-3.5 w-3.5" />
-              FITMATE SMART STYLING
-            </span>
-            <h1 className="mt-1.5 font-heading text-[28px] sm:text-[36px] font-extrabold tracking-tight text-[#141722]">
-              Phối Đồ Nhanh Theo Gu &amp; Ngân Sách
+            <h1 className="editorial-display text-[30px] sm:text-[38px] font-extrabold text-[#141722]">
+              Phối Đồ Theo Gu &amp; Ngân Sách
             </h1>
-            <p className="mt-1 text-[14.5px] text-[#5C6274]">
-              Chạm chọn dịp mặc, phong cách và mức chi tiêu — gợi ý cập nhật ngay lập tức, chọn size &amp; mặc thử lên người chỉ với 1 chạm.
+            <p className="mt-1.5 max-w-[580px] text-[14.5px] text-[#5C6274]">
+              Chọn dịp mặc, phong cách và mức ngân sách — gợi ý phối cùng tủ đồ sẵn có cập nhật ngay lập tức để bạn chọn size hoặc thử lên dáng.
             </p>
           </div>
 
@@ -340,13 +336,13 @@ export function AiStylistPage() {
                   setBudget(sc.budget);
                   setPrompt('');
                 }}
-                className={`rounded-2xl border p-3.5 text-left transition cursor-pointer ${
+                className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
                   active
                     ? 'border-[#141722] bg-[#141722] text-white'
-                    : 'border-[#E5E7EB] bg-[#F8F9FB] text-[#141722] hover:border-[#141722]'
+                    : 'border-[#E6E8EF] bg-white text-[#141722] hover:border-[#141722]'
                 }`}
               >
-                <p className="font-heading text-[13.5px] font-extrabold">{sc.label}</p>
+                <p className="font-heading text-[13.5px] font-bold">{sc.label}</p>
                 <p className={`mt-0.5 text-[12px] ${active ? 'text-white/75' : 'text-[#5C6274]'}`}>{sc.sub}</p>
               </button>
             );

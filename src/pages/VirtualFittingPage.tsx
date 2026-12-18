@@ -156,18 +156,14 @@ export function VirtualFittingPage() {
   return (
     <div className="bg-white min-h-screen pb-20">
       <div className="mx-auto max-w-[1440px] px-4 pt-8 sm:px-6 lg:px-10 space-y-6">
-        {/* Clean Editorial Header */}
-        <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-5 lg:flex-row lg:items-end">
+        {/* Clean Editorial Header (No noisy eyebrow pill) */}
+        <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-6 lg:flex-row lg:items-end">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.16em] text-[#2F45C5]">
-              <Wand2 className="h-3.5 w-3.5" />
-              FITMATE VIRTUAL FITTING STUDIO
-            </span>
-            <h1 className="mt-1 font-heading text-[28px] sm:text-[34px] font-extrabold tracking-tight text-[#141722]">
-              Phòng Thử Đồ 1 Chạm
+            <h1 className="editorial-display text-[30px] sm:text-[38px] font-extrabold text-[#141722]">
+              Phòng Thử Đồ Trực Tuyến
             </h1>
-            <p className="mt-0.5 text-[14.5px] text-[#5C6274]">
-              Chạm chọn Áo, Áo khoác hoặc Quần bên phải — ảnh mặc thử tự động cập nhật ngay lập tức, chọn đúng size &amp; thêm cả bộ vào giỏ.
+            <p className="mt-1.5 max-w-[560px] text-[14.5px] text-[#5C6274]">
+              Chọn Áo, Áo khoác hoặc Quần bên cạnh để ướm trực tiếp lên ảnh mẫu hoặc ảnh cá nhân, chọn đúng size và thêm cả bộ vào giỏ.
             </p>
           </div>
 
@@ -256,7 +252,7 @@ export function VirtualFittingPage() {
               <button
                 type="button"
                 onClick={handleRandomShuffleOutfit}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FF] px-3.5 py-1.5 text-[12.5px] font-bold text-[#2F45C5] hover:bg-[#DCE7FF] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#141722] bg-white px-3.5 py-1.5 text-[12.5px] font-bold text-[#141722] hover:bg-[#141722] hover:text-white transition cursor-pointer"
               >
                 <Shuffle className="h-3.5 w-3.5" />
                 <span>Thử ngẫu nhiên</span>

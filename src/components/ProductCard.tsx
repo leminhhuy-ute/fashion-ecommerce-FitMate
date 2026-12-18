@@ -92,8 +92,8 @@ export function ProductCard({ product }: { product: Product }) {
 
   return (
     <Link to={productLink} className={`group flex flex-col ${outOfStock ? 'opacity-65' : ''}`}>
-      {/* Clean Borderless 4:5 Studio Image Container (Coolmate Minimalism) */}
-      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-lg bg-[#F4F4F4]">
+      {/* Clean Borderless 4:5 Studio Image Container (Editorial Anti-Clutter) */}
+      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-[#F4F4F2]">
         <img
           src={activeOpt.image || targetProduct.image}
           alt={`${targetProduct.name} - ${activeOpt.label}`}
@@ -111,29 +111,27 @@ export function ProductCard({ product }: { product: Product }) {
           />
         )}
 
-        {/* Top-Right Minimal Tag Pill (Coolmate style: 1 crisp pill + optional high Personal Fit match) */}
-        <div className="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1">
+        {/* Top-Right Single Quiet Editorial Tag (Never stack multiple badges on photography) */}
+        <div className="absolute right-2.5 top-2.5 z-10">
           {outOfStock ? (
-            <span className="rounded bg-[#141722] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+            <span className="inline-block rounded-md bg-[#141722]/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
               {vi ? 'Hết hàng' : 'Sold out'}
+            </span>
+          ) : discountPct >= 15 ? (
+            <span className="inline-block rounded-md bg-[#141722] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white price-num">
+              -{discountPct}%
             </span>
           ) : targetProduct.badge ? (
             <span
-              className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white ${
-                targetProduct.badge.toLowerCase().includes('mới') ? 'bg-[#2F45C5]' : 'bg-[#141722]'
+              className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                targetProduct.badge.toLowerCase().includes('mới')
+                  ? 'bg-[#2F45C5] text-white'
+                  : 'bg-white/92 text-[#141722] border border-black/8'
               }`}
             >
               {targetProduct.badge}
             </span>
           ) : null}
-          {!outOfStock && targetProduct.personalFit && targetProduct.personalFit.score >= 90 && (
-            <span
-              title={targetProduct.personalFit.reason}
-              className="rounded bg-white/92 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#2F45C5] shadow-xs backdrop-blur-xs"
-            >
-              {targetProduct.personalFit.badge}
-            </span>
-          )}
         </div>
 
         {/* Top-Left Subtle Hover Actions (clean resting frame — Wishlist visible only if active or on hover) */}
@@ -201,11 +199,11 @@ export function ProductCard({ product }: { product: Product }) {
           </span>
         )}
 
-        {/* Coolmate-Signature Frosted Quick-Size Add Bar on Desktop Hover */}
+        {/* Solid Clean Quick-Size Add Bar on Desktop Hover */}
         {!outOfStock && activeVariants.length > 0 && (
           <div
             onClick={(e) => e.preventDefault()}
-            className="absolute inset-x-2.5 bottom-2.5 z-20 hidden flex-col rounded-lg bg-white/95 p-2.5 shadow-lg backdrop-blur-md opacity-0 translate-y-2 transition-all duration-200 sm:flex group-hover:opacity-100 group-hover:translate-y-0"
+            className="absolute inset-x-2.5 bottom-2.5 z-20 hidden flex-col rounded-lg border border-black/10 bg-white p-2.5 shadow-md opacity-0 translate-y-2 transition-all duration-200 sm:flex group-hover:opacity-100 group-hover:translate-y-0"
           >
             <span className="mb-1.5 text-center text-[11px] font-bold text-[#141722]">
               {vi ? 'Thêm nhanh vào giỏ +' : 'Quick add +'}
@@ -281,24 +279,34 @@ export function ProductCard({ product }: { product: Product }) {
         </div>
 
         {/* Line 2: Clean Product Title */}
-        <h3 className="text-[14px] font-normal leading-snug text-[#141722] group-hover:text-[#2F45C5] transition-colors line-clamp-1">
+        <h3 className="text-[14px] font-medium leading-snug text-[#141722] group-hover:text-[#2F45C5] transition-colors line-clamp-1">
           {targetProduct.name}
         </h3>
 
-        {/* Line 3: Bold Price + Coolmate Blue Discount Pill + Muted Original Price */}
-        <div className="flex items-center gap-2">
-          <span className="price-num font-heading text-[14.5px] font-bold text-[#141722]">
-            {formatVnd(targetProduct.price)}
-          </span>
-          {discountPct > 0 && (
-            <>
-              <span className="price-num rounded bg-[#2F45C5] px-1.5 py-0.5 text-[10.5px] font-bold text-white leading-none">
-                -{discountPct}%
-              </span>
-              <span className="price-num text-[12px] text-[#9CA3AF] line-through">
-                {formatVnd(targetProduct.originalPrice)}
-              </span>
-            </>
+        {/* Line 3: Bold Tabular Price + Quiet Discount & Fit Note */}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <div className="flex items-baseline gap-2">
+            <span className="price-num font-heading text-[14.5px] font-bold text-[#141722]">
+              {formatVnd(targetProduct.price)}
+            </span>
+            {discountPct > 0 && (
+              <>
+                <span className="price-num text-[12px] text-[#9CA3AF] line-through">
+                  {formatVnd(targetProduct.originalPrice)}
+                </span>
+                <span className="price-num text-[11.5px] font-bold text-[#2F45C5]">
+                  -{discountPct}%
+                </span>
+              </>
+            )}
+          </div>
+          {!outOfStock && targetProduct.personalFit && targetProduct.personalFit.score >= 92 && (
+            <span
+              title={targetProduct.personalFit.reason}
+              className="text-[11px] font-semibold text-[#2F45C5]"
+            >
+              {targetProduct.personalFit.badge}
+            </span>
           )}
         </div>
       </div>
