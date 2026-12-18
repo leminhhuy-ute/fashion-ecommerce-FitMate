@@ -1,15 +1,23 @@
 import React, { useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Phone, X, MessageSquareText, Headset } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export function FloatingSupportWidget() {
+  const { pathname } = useLocation();
   const { assistantOpen, setAssistantOpen, notify } = useApp();
   const [expanded, setExpanded] = useState(false);
 
   if (assistantOpen) return null;
 
+  const isProductDetail = pathname.startsWith('/product/');
+
   return (
-    <div className="fixed bottom-20 right-4 z-30 flex flex-col items-end gap-2.5 md:bottom-6 md:right-6">
+    <div
+      className={`fixed right-4 z-30 flex flex-col items-end gap-2.5 md:bottom-6 md:right-6 ${
+        isProductDetail ? 'bottom-36' : 'bottom-20'
+      }`}
+    >
       {expanded && (
         <div className="flex flex-col items-end gap-2 animate-in fade-in slide-in-from-bottom-2 duration-150">
           {/* 1. Online Stylist & CSKH */}

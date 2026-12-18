@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,10 @@ import {
   getScopedDbForUser,
   checkSqliteRateLimit,
   getEmailsFromOutbox,
+  listOutfitPolls,
+  getOutfitPollById,
+  createOutfitPoll,
+  voteOutfitPoll,
   hashPassword,
   verifyPassword,
 } from './data/store.mjs';
@@ -28,12 +33,15 @@ import {
   compareOutfitValue,
   computePersonalFitScore,
   runSmartNaturalSearch,
+  runTripPacker,
+  TRIP_DESTINATIONS,
   runAiStylist,
   runHybridAssistant,
   buildCapsuleWardrobe,
   runLookFinder,
   adviseSize,
   computeAdminAnalytics,
+  computeCodRiskForOrder,
   getTotalStock,
   isInStock,
   CREDIT_COSTS,
@@ -624,9 +632,22 @@ app.post('/api/products/:id/reviews', (req, res) => {
   saveDb(db);
 
   const allReviews = [...db.productReviews[req.params.id], ...buildSeededReviewsForProduct(prod)];
+  const totalRevs = Math.max(1, allReviews.length);
+  const fitCounts = { tight: 0, perfect: 0, loose: 0 };
+  for (const r of allReviews) {
+    fitCounts[r.fit === 'tight' ? 'tight' : r.fit === 'loose' ? 'loose' : 'perfect'] += 1;
+  }
+  const tightPct = Math.round((fitCounts.tight / totalRevs) * 100);
+  const perfectPct = Math.round((fitCounts.perfect / totalRevs) * 100);
+  const fitBreakdown = {
+    tightPct,
+    perfectPct,
+    loosePct: Math.max(0, 100 - tightPct - perfectPct),
+  };
   return res.status(201).json({
     review: newReview,
     reviews: allReviews,
+    fitBreakdown,
     rating: prod.rating,
     reviewCount: prod.reviewCount,
   });
@@ -1336,7 +1357,11 @@ app.get('/api/orders', (req, res) => {
     return res.json({ orders: [] });
   }
   if (authUser.role === 'admin' || authUser.role === 'staff') {
-    return res.json({ orders: db.orders });
+    const enriched = (db.orders || []).map((o) => ({
+      ...o,
+      codRisk: computeCodRiskForOrder(o, db.orders),
+    }));
+    return res.json({ orders: enriched });
   }
   const myOrders = (db.orders || []).filter((o) => canUserAccessOrder(authUser, o));
   return res.json({ orders: myOrders });
@@ -2383,6 +2408,118 @@ app.post('/api/admin/rma/:id/resolve', (req, res) => {
   }
 });
 
+app.post('/api/admin/products/:id/fit-advisory', (req, res) => {
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const prod = db.products.find((p) => p.id === req.params.id);
+  if (!prod) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+
+  const { label, bias, clear } = req.body || {};
+  if (clear) {
+    prod.fitAdvisory = null;
+    logAudit(db, actor, 'Gỡ cảnh báo lệch form', prod.sku, `Gỡ nhãn tư vấn form trên ${prod.name}`);
+  } else {
+    const cleanLabel = String(label || '').trim().slice(0, 140);
+    if (!cleanLabel) return res.status(400).json({ error: 'Vui lòng nhập nội dung cảnh báo form.' });
+    prod.fitAdvisory = {
+      label: cleanLabel,
+      bias: ['runs_small', 'runs_large', 'true_to_size'].includes(bias) ? bias : 'runs_small',
+      updatedBy: actor.name,
+      updatedAt: new Date().toISOString(),
+    };
+    logAudit(db, actor, 'Gắn cảnh báo lệch form', prod.sku, cleanLabel);
+  }
+  saveDb(db);
+  return res.json({ ok: true, product: prod });
+});
+
+app.post('/api/admin/products/:id/clearance', (req, res) => {
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const prod = db.products.find((p) => p.id === req.params.id);
+  if (!prod) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+
+  const discountPct = Math.max(10, Math.min(35, Math.round(Number(req.body?.discountPct) || 20)));
+  const baseOriginal = Math.max(Number(prod.originalPrice || 0), Number(prod.price || 0));
+  const nextPrice = Math.max(49000, Math.round((baseOriginal * (100 - discountPct)) / 100 / 1000) * 1000);
+  prod.originalPrice = baseOriginal;
+  prod.price = nextPrice;
+  prod.badge = 'Xả lẻ size';
+  logAudit(
+    db,
+    actor,
+    'Đẩy Xả lẻ size (Gãy size)',
+    prod.sku,
+    `Giảm ${discountPct}% còn ${nextPrice.toLocaleString('vi-VN')}đ (giá gốc ${baseOriginal.toLocaleString('vi-VN')}đ)`
+  );
+  saveDb(db);
+  return res.json({ ok: true, product: prod, discountPct });
+});
+
+app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
+  const db = loadDb();
+  const actor = requireStaffOrAdmin(req, res, db);
+  if (!actor) return;
+  const order = (db.orders || []).find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
+  if (['cancelled', 'returned'].includes(order.status)) {
+    return res.status(400).json({ error: 'Không thể đóng gói xuất kho cho đơn đã hủy hoặc hoàn trả.' });
+  }
+
+  const { verifiedKeys, carrier, trackingCode, note } = req.body || {};
+  const requiredKeys = (order.items || []).map((it, idx) => `${idx}:${it.productId}:${it.size}`);
+  const checkedSet = new Set(Array.isArray(verifiedKeys) ? verifiedKeys.map(String) : []);
+  const missingChecks = requiredKeys.filter((k) => !checkedSet.has(k));
+  if (missingChecks.length > 0) {
+    return res.status(400).json({
+      error: `Chưa kiểm đủ toàn bộ SKU & Size trước khi niêm phong (${requiredKeys.length - missingChecks.length}/${requiredKeys.length} món).`,
+      code: 'PICK_PACK_INCOMPLETE',
+    });
+  }
+
+  const allowedCarriers = ['GHN', 'GHTK', 'ViettelPost', 'Ahamove 2H'];
+  const cleanCarrier = allowedCarriers.includes(carrier)
+    ? carrier
+    : order.shippingSpeed === 'express_2h'
+    ? 'Ahamove 2H'
+    : 'GHN';
+  const prefix =
+    cleanCarrier === 'GHN' ? 'GHN' : cleanCarrier === 'GHTK' ? 'GHTK' : cleanCarrier === 'ViettelPost' ? 'VTP' : 'AHA2H';
+  const cleanTracking =
+    String(trackingCode || '').trim().slice(0, 40) ||
+    `${prefix}-${Date.now().toString(36).toUpperCase().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
+
+  order.fulfillment = {
+    packedBy: actor.name,
+    packedAt: new Date().toISOString(),
+    carrier: cleanCarrier,
+    trackingCode: cleanTracking,
+    verifiedAllSizes: true,
+    verifiedCount: requiredKeys.length,
+    note: String(note || '').trim().slice(0, 160),
+  };
+  order.status = 'shipping';
+
+  pushNotification(db, {
+    userId: order.userId || 'usr-demo-01',
+    type: 'order',
+    title: `Đơn ${order.id} đã kiểm đủ size & bàn giao ${cleanCarrier}`,
+    body: `Mã vận đơn: ${cleanTracking}. Nhân viên kho ${actor.name} đã kiểm tra khớp 100% mã hàng và kích cỡ trước khi đóng gói.`,
+    link: '/checkout',
+  });
+  logAudit(
+    db,
+    actor,
+    'Kiểm hàng & Bàn giao vận chuyển',
+    order.id,
+    `${cleanCarrier} · Mã vận đơn ${cleanTracking} · Đã kiểm ${requiredKeys.length} dòng SKU/Size`
+  );
+  saveDb(db);
+  return res.json({ ok: true, order: { ...order, codRisk: computeCodRiskForOrder(order, db.orders) } });
+});
+
 // ADMIN/STAFF QUICK SIZE INVENTORY MATRIX + SQLITE LEDGER
 app.get('/api/admin/inventory/ledger', (req, res) => {
   const db = loadDb();
@@ -2431,7 +2568,7 @@ app.patch('/api/admin/inventory/bulk', (req, res) => {
   }
 
   if (applied.length > 0) {
-    logAudit(db, actor, 'Cập nhật nhanh tồn kho', `${applied.length} biến thể size`, String(reason || 'Kiểm kho cửa hàng Q.1'));
+    logAudit(db, actor, 'Cập nhật nhanh tồn kho', `${applied.length} biến thể size`, String(reason || 'Kiểm kho Online TP.HCM'));
     saveDb(db);
   }
   res.json({ ok: true, applied, ledger: listInventoryLedger(30) });
@@ -2551,6 +2688,206 @@ app.post('/api/admin/reset', (req, res) => {
   res.json({ ok: true, productsCount: fresh.products.length });
 });
 
+// =========================================================================
+// FEATURE A: LIVE QR OUTFIT POLL (SQLite + SSE Real-Time Sync + LAN QR)
+// =========================================================================
+const pollStreams = new Map();
+
+function getLocalLanIps() {
+  const ips = [];
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal && !net.address.startsWith('169.254.')) {
+        ips.push(net.address);
+      }
+    }
+  }
+  return ips;
+}
+
+function hydratePoll(poll, products) {
+  if (!poll) return null;
+  const byId = new Map((products || []).map((p) => [p.id, p]));
+  const mapItems = (ids) =>
+    (ids || [])
+      .map((id) => byId.get(id))
+      .filter(Boolean)
+      .map((p) => ({
+        id: p.id,
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        subCategory: p.subCategory,
+        colorLabel: p.colorLabel,
+        colorHex: p.colorHex,
+        price: p.price,
+        originalPrice: p.originalPrice || p.price,
+        image: p.images?.[0] || p.image,
+        variants: p.variants,
+        inStock: isInStock(p),
+      }));
+
+  const optionAItems = mapItems(poll.optionAItemIds);
+  const optionBItems = mapItems(poll.optionBItemIds);
+  const optionATotal = optionAItems.reduce((s, p) => s + Number(p.price || 0), 0);
+  const optionBTotal = optionBItems.reduce((s, p) => s + Number(p.price || 0), 0);
+
+  return {
+    ...poll,
+    optionAItems,
+    optionBItems,
+    optionATotal,
+    optionBTotal,
+  };
+}
+
+function broadcastPollUpdate(pollId, hydratedPoll) {
+  const clients = pollStreams.get(pollId);
+  if (!clients || clients.size === 0) return;
+  const payload = `data: ${JSON.stringify(hydratedPoll)}\n\n`;
+  for (const clientRes of clients) {
+    try {
+      clientRes.write(payload);
+    } catch {
+      clients.delete(clientRes);
+    }
+  }
+}
+
+app.get('/api/polls', (req, res) => {
+  const db = loadDb();
+  const limit = Number(req.query.limit) || 20;
+  const polls = listOutfitPolls(limit).map((p) => hydratePoll(p, db.products));
+  res.json({ polls, lanIps: getLocalLanIps() });
+});
+
+app.get('/api/polls/:id', (req, res) => {
+  const db = loadDb();
+  const poll = getOutfitPollById(req.params.id);
+  if (!poll) return res.status(404).json({ error: 'Không tìm thấy cuộc bình chọn phối đồ này.' });
+  res.json({ poll: hydratePoll(poll, db.products), lanIps: getLocalLanIps() });
+});
+
+app.get('/api/polls/:id/stream', (req, res) => {
+  const db = loadDb();
+  const poll = getOutfitPollById(req.params.id);
+  if (!poll) return res.status(404).end();
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  const pollId = poll.id;
+  if (!pollStreams.has(pollId)) pollStreams.set(pollId, new Set());
+  pollStreams.get(pollId).add(res);
+
+  res.write(`data: ${JSON.stringify(hydratePoll(poll, db.products))}\n\n`);
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(': keep-alive\n\n');
+    } catch {
+      clearInterval(heartbeat);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    pollStreams.get(pollId)?.delete(res);
+  });
+});
+
+app.post('/api/polls', (req, res) => {
+  const db = loadDb();
+  const authUser = getAuthUser(req, db);
+  const {
+    question,
+    occasion,
+    creatorName,
+    optionALabel,
+    optionAItemIds,
+    optionBLabel,
+    optionBItemIds,
+  } = req.body || {};
+
+  const validIds = new Set(db.products.map((p) => p.id));
+  const cleanA = Array.isArray(optionAItemIds) ? [...new Set(optionAItemIds.filter((id) => validIds.has(id)))] : [];
+  const cleanB = Array.isArray(optionBItemIds) ? [...new Set(optionBItemIds.filter((id) => validIds.has(id)))] : [];
+
+  if (cleanA.length === 0 || cleanB.length === 0) {
+    return res.status(400).json({ error: 'Mỗi bộ phối đồ (Bộ A và Bộ B) cần có ít nhất 1 sản phẩm hợp lệ.' });
+  }
+
+  const created = createOutfitPoll({
+    creatorName: creatorName || authUser?.name || 'Thành viên FitMate',
+    userId: authUser?.id || null,
+    question: question || 'Mình nên chốt bộ phối đồ nào đẹp hơn?',
+    occasion: occasion || 'Phối đồ hàng ngày',
+    optionALabel: optionALabel || 'Bộ A · Lựa chọn 1',
+    optionAItemIds: cleanA,
+    optionBLabel: optionBLabel || 'Bộ B · Lựa chọn 2',
+    optionBItemIds: cleanB,
+  });
+
+  res.status(201).json({
+    poll: hydratePoll(created, db.products),
+    lanIps: getLocalLanIps(),
+  });
+});
+
+app.post('/api/polls/:id/vote', (req, res) => {
+  const db = loadDb();
+  const authUser = getAuthUser(req, db);
+  const { choice, voterKey, voterName, comment } = req.body || {};
+  if (!['A', 'B', 'a', 'b'].includes(String(choice || ''))) {
+    return res.status(400).json({ error: 'Lựa chọn bình chọn không hợp lệ (chọn A hoặc B).' });
+  }
+
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
+  const effectiveKey = String(voterKey || (authUser ? `user:${authUser.id}` : `ip:${ip}`));
+  const updated = voteOutfitPoll(req.params.id, {
+    choice: String(choice).toUpperCase(),
+    voterKey: effectiveKey,
+    voterName: voterName || authUser?.name || 'Bạn ẩn danh',
+    comment: comment || '',
+  });
+  if (!updated) return res.status(404).json({ error: 'Không tìm thấy cuộc bình chọn này.' });
+
+  const hydrated = hydratePoll(updated, db.products);
+  broadcastPollUpdate(updated.id, hydrated);
+  res.json({ poll: hydrated });
+});
+
+// =========================================================================
+// FEATURE C: SMART TRIP PACKER (Weather + Activity + Closet Capsule Engine)
+// =========================================================================
+app.get('/api/ai/trip-packer/destinations', (_req, res) => {
+  res.json({ destinations: Object.values(TRIP_DESTINATIONS) });
+});
+
+app.post('/api/ai/trip-packer', (req, res) => {
+  const db = loadDb();
+  const authUser = getAuthUser(req, db);
+  const udb = getScopedDbForUser(db, authUser);
+  const { destination, days, gender, activities, useCloset } = req.body || {};
+
+  const plan = runTripPacker(
+    {
+      destination: destination || 'dalat',
+      days: Number(days) || 3,
+      gender: gender || 'all',
+      activities: Array.isArray(activities) && activities.length ? activities : ['cafe_checkin', 'outdoor_explore'],
+      useCloset: useCloset !== false,
+    },
+    db.products,
+    udb.closet || [],
+    udb.profile || null
+  );
+
+  res.json(plan);
+});
+
 // PRODUCTION STATIC SERVING + DYNAMIC SEO / OPEN GRAPH META FOR /product/:id
 if ((process.env.NODE_ENV === 'production' || process.env.SERVE_DIST === '1') && fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR, { maxAge: '7d' }));
@@ -2566,7 +2903,7 @@ if ((process.env.NODE_ENV === 'production' || process.env.SERVE_DIST === '1') &&
       if (prod) {
         const esc = (s) => String(s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;');
         const title = `${prod.name} (${prod.price.toLocaleString('vi-VN')}đ) | FITMATE`;
-        const desc = `${prod.name} — ${prod.brand || 'FITMATE'}. ${prod.description || 'Thời trang chuẩn phom Sài Gòn Q.1, đổi trả 15 ngày.'}`;
+        const desc = `${prod.name} — ${prod.brand || 'FITMATE'}. ${prod.description || 'Thời trang D2C Online chuẩn phom FITMATE, giao toàn quốc & đổi size tận nhà 15 ngày.'}`;
         const ogTags = [
           `<meta property="og:type" content="product" />`,
           `<meta property="og:title" content="${esc(title)}" />`,

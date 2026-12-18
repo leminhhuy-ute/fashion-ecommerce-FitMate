@@ -191,6 +191,28 @@ export const api = {
     request<any>('/api/ai/look-finder', { method: 'POST', body: JSON.stringify(payload) }),
   adviseSize: (productId: string, measurements?: any) =>
     request<any>('/api/ai/size-advisor', { method: 'POST', body: JSON.stringify({ productId, measurements }) }),
+  runTripPacker: (payload: {
+    destination: string;
+    days: number;
+    gender?: 'all' | 'nam' | 'nu';
+    activities?: string[];
+    useCloset?: boolean;
+  }) => request<any>('/api/ai/trip-packer', { method: 'POST', body: JSON.stringify(payload) }),
+  getPolls: (limit = 20) => request<{ polls: any[]; lanIps: string[] }>(`/api/polls?limit=${limit}`),
+  getPoll: (id: string) => request<{ poll: any; lanIps: string[] }>(`/api/polls/${encodeURIComponent(id)}`),
+  createPoll: (payload: {
+    question: string;
+    occasion?: string;
+    creatorName?: string;
+    optionALabel?: string;
+    optionAItemIds: string[];
+    optionBLabel?: string;
+    optionBItemIds: string[];
+  }) => request<{ poll: any; lanIps: string[] }>('/api/polls', { method: 'POST', body: JSON.stringify(payload) }),
+  votePoll: (
+    id: string,
+    payload: { choice: 'A' | 'B'; voterKey?: string; voterName?: string; comment?: string }
+  ) => request<{ poll: any }>(`/api/polls/${encodeURIComponent(id)}/vote`, { method: 'POST', body: JSON.stringify(payload) }),
   getGeminiConfig: () =>
     request<{
       hasKey: boolean;
@@ -278,6 +300,30 @@ export const api = {
   bulkUpdateInventory: (payload: { updates: Array<{ productId: string; size: string; stock: number }>; reason?: string }) =>
     request<{ ok: boolean; applied: any[]; ledger: any[] }>('/api/admin/inventory/bulk', {
       method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  setAdminFitAdvisory: (
+    productId: string,
+    payload: { label?: string; bias?: 'runs_small' | 'runs_large' | 'true_to_size'; clear?: boolean }
+  ) =>
+    request<{ ok: boolean; product: any }>(`/api/admin/products/${encodeURIComponent(productId)}/fit-advisory`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  triggerAdminClearance: (productId: string, discountPct = 20) =>
+    request<{ ok: boolean; product: any; discountPct: number }>(
+      `/api/admin/products/${encodeURIComponent(productId)}/clearance`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ discountPct }),
+      }
+    ),
+  packAndShipOrder: (
+    orderId: string,
+    payload: { verifiedKeys: string[]; carrier: string; trackingCode?: string; note?: string }
+  ) =>
+    request<{ ok: boolean; order: any }>(`/api/admin/orders/${encodeURIComponent(orderId)}/pack-ship`, {
+      method: 'POST',
       body: JSON.stringify(payload),
     }),
   downloadAdminCsv: async (kind: 'orders' | 'inventory') => {

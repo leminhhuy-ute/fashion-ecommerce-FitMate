@@ -68,7 +68,6 @@ export function ProductDetailPage() {
     toggleWishlist,
     compareIds,
     toggleCompare,
-    setPickupIntent,
     setAppliedVoucher,
     setCartOpen,
     recentlyViewedIds,
@@ -935,6 +934,17 @@ export function ProductDetailPage() {
                 })}
               </div>
 
+              {/* Admin Closed-Loop Fit Advisory Banner (Driven by Real Fit-Twin Reviews & RMA Data) */}
+              {product.fitAdvisory?.label && (
+                <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[#C7D4FF] bg-[#F5F8FF] px-3.5 py-2.5 text-[12.5px] text-[#1E3A8A]">
+                  <Ruler className="mt-0.5 h-4 w-4 shrink-0 text-[#2F45C5]" />
+                  <div>
+                    <span className="font-extrabold">Lưu ý chọn size từ FITMATE: </span>
+                    <span className="font-medium">{product.fitAdvisory.label}</span>
+                  </div>
+                </div>
+              )}
+
               {/* Inline Back-in-Stock Notification Box */}
               {(restockSize || outOfStock) && (
                 <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
@@ -942,7 +952,7 @@ export function ProductDetailPage() {
                     <span className="inline-flex items-center gap-1.5 text-[12.5px] font-bold text-amber-950">
                       <Bell className="h-4 w-4 text-amber-600 shrink-0" />
                       {vi
-                        ? `Báo tôi ngay khi Cửa hàng Quận 1 nhập lại ${restockSize ? `Size ${restockSize}` : 'mẫu này'}`
+                        ? `Báo tôi ngay khi Kho Online nhập lại ${restockSize ? `Size ${restockSize}` : 'mẫu này'}`
                         : `Notify me when ${restockSize ? `Size ${restockSize}` : 'this item'} is back in stock`}
                     </span>
                     {restockSize && (
@@ -1015,7 +1025,7 @@ export function ProductDetailPage() {
                         <Flame className="h-4 w-4 shrink-0 text-[#E53935]" />
                         <span>
                           {vi
-                            ? `Sắp hết hàng! Chỉ còn ${activeVariant.stock} chiếc Size ${activeVariant.size} (${activeColorLabel}) tại Cửa hàng Quận 1.`
+                            ? `Sắp hết hàng! Chỉ còn ${activeVariant.stock} chiếc Size ${activeVariant.size} (${activeColorLabel}) tại Kho Online.`
                             : `Low stock! Only ${activeVariant.stock} left in Size ${activeVariant.size} at our District 1 store.`}
                         </span>
                       </div>
@@ -1130,7 +1140,7 @@ export function ProductDetailPage() {
                 </button>
               </div>
 
-              {/* In-Store Stock Checker — Single Saigon Boutique (124 Nguyễn Trãi, Q.1) */}
+              {/* Online Fulfillment Warehouse Stock Checker (100% E-Commerce) */}
               <div className="rounded-xl border border-[#E5E7EB] bg-[#FAFAFB] overflow-hidden">
                 <button
                   type="button"
@@ -1141,8 +1151,8 @@ export function ProductDetailPage() {
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" />
                     <span className="truncate text-[13px] font-bold text-[#141722]">
                       {vi
-                        ? 'Kiểm tra còn hàng tại Cửa hàng Quận 1, Sài Gòn'
-                        : 'Check stock at District 1 Saigon Boutique'}
+                        ? 'Kiểm tra sẵn kho & tốc độ giao từ Kho Online TP.HCM'
+                        : 'Check Online Warehouse stock & express ETA'}
                     </span>
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[#2F45C5]">
@@ -1157,31 +1167,28 @@ export function ProductDetailPage() {
                       <div>
                         <p className="font-heading font-bold text-[#141722] flex items-center gap-1.5">
                           <MapPin className="h-3.5 w-3.5 text-[#2F45C5]" />
-                          FitMate Store Sài Gòn — 124 Nguyễn Trãi, P. Bến Thành, Quận 1
+                          Trung tâm Kho vận Online FITMATE — TP. Hồ Chí Minh (100% Bán hàng trực tuyến)
                         </p>
                         <p className="mt-0.5 text-[#596070]">
-                          Mở cửa 09:00 – 22:00 · Giữ đồ miễn phí 48 giờ · Đổi size lấy liền trong 5 phút
+                          Đóng gói xuất kho ngay · Giao hỏa tốc 2H nội thành TP.HCM · Ship toàn quốc 24–48h
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      {activeVariants.map((v) => {
-                        const saigonQty = v.stock > 0 ? Math.max(1, Math.min(v.stock, Math.ceil(v.stock * 0.7))) : 0;
-                        return (
-                          <div
-                            key={`store-${v.size}`}
-                            className={`rounded-lg border px-3 py-1.5 text-[12px] ${
-                              saigonQty > 0
-                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                                : 'border-[#E5E7EB] bg-[#F4F5F7] text-[#9CA3AF]'
-                            }`}
-                          >
-                            <span className="font-bold">Size {v.size}:</span>{' '}
-                            <span>{saigonQty > 0 ? `Sẵn ${saigonQty} chiếc` : 'Tạm hết'}</span>
-                          </div>
-                        );
-                      })}
+                      {activeVariants.map((v) => (
+                        <div
+                          key={`store-${v.size}`}
+                          className={`rounded-lg border px-3 py-1.5 text-[12px] ${
+                            v.stock > 0
+                              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                              : 'border-[#E5E7EB] bg-[#F4F5F7] text-[#9CA3AF]'
+                          }`}
+                        >
+                          <span className="font-bold">Size {v.size}:</span>{' '}
+                          <span>{v.stock > 0 ? `Sẵn ${v.stock} chiếc` : 'Tạm hết'}</span>
+                        </div>
+                      ))}
                     </div>
 
                     {!outOfStock && (
@@ -1191,18 +1198,17 @@ export function ProductDetailPage() {
                           const targetSz =
                             selectedSize || activeVariants.find((v) => v.stock > 0)?.size || activeVariants[0]?.size;
                           if (!targetSz) return;
-                          addToCart(product, targetSz, 1, 'store-pickup-q1', activeColorOpt || undefined);
-                          setPickupIntent(true);
+                          addToCart(product, targetSz, 1, 'express-online', activeColorOpt || undefined);
                           setCartOpen(false);
                           navigate('/checkout');
                         }}
                         className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#141722] bg-[#141722] px-4 py-2.5 text-[13px] font-bold text-white hover:bg-[#24293D] transition cursor-pointer"
                       >
-                        <Store className="h-4 w-4" />
+                        <Truck className="h-4 w-4" />
                         <span>
                           {vi
-                            ? 'Đặt & Nhận tại Cửa hàng Quận 1 (0đ phí ship · Có hàng sau 2h)'
-                            : 'Order for Free 2-Hour Pickup at District 1'}
+                            ? 'Đặt giao tận nơi ngay (Hỏa tốc 2H TP.HCM / Freeship từ 399K)'
+                            : 'Order Express Delivery (2H HCMC / Free ≥399K)'}
                         </span>
                       </button>
                     )}
@@ -1247,8 +1253,8 @@ export function ProductDetailPage() {
                 },
                 {
                   icon: Store,
-                  title: vi ? 'Cửa hàng Quận 1, Sài Gòn' : 'District 1 Saigon Store',
-                  sub: vi ? 'Nhận đồ 0đ sau 2 giờ' : 'Free 2h Click & Collect',
+                  title: vi ? '100% Bán hàng Online' : '100% Online D2C',
+                  sub: vi ? 'Không mở tiệm · Tối ưu giá gốc' : 'Online-only factory pricing',
                 },
                 {
                   icon: Sparkles,
@@ -1651,6 +1657,7 @@ export function ProductDetailPage() {
         reviews={reviews}
         setReviews={setReviews}
         fitBreakdown={fitBreakdown}
+        setFitBreakdown={setFitBreakdown}
         activeVariants={activeVariants}
         selectedSize={selectedSize}
         heightCm={heightCm}

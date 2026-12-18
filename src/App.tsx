@@ -36,6 +36,12 @@ const LookFinderPage = React.lazy(() => import('./pages/LookFinderPage').then((m
 const VirtualFittingPage = React.lazy(() =>
   import('./pages/VirtualFittingPage').then((m) => ({ default: m.VirtualFittingPage }))
 );
+const OutfitPollPage = React.lazy(() =>
+  import('./pages/OutfitPollPage').then((m) => ({ default: m.OutfitPollPage }))
+);
+const TripPackerPage = React.lazy(() =>
+  import('./pages/TripPackerPage').then((m) => ({ default: m.TripPackerPage }))
+);
 const CheckoutPage = React.lazy(() => import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
 const AccountPage = React.lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminPage = React.lazy(() => import('./pages/AdminPage'));
@@ -101,6 +107,9 @@ export default function App() {
                 <Route path="/capsule" element={<CapsuleWardrobePage />} />
                 <Route path="/look-finder" element={<LookFinderPage />} />
                 <Route path="/fitting-room" element={<VirtualFittingPage />} />
+                <Route path="/poll" element={<OutfitPollPage />} />
+                <Route path="/poll/:id" element={<OutfitPollPage />} />
+                <Route path="/trip-packer" element={<TripPackerPage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/admin" element={<AdminPage />} />

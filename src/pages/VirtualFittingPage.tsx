@@ -1,5 +1,5 @@
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Wand2,
   Camera,
@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Bookmark,
   Share2,
+  QrCode,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api, formatVnd } from '../lib/api';
@@ -36,6 +37,7 @@ const QUICK_OUTFIT_PRESETS = [
 ];
 
 export function VirtualFittingPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { products, closet, user, openAuthModal, fittingSelection, setFittingSelection, loadOutfitIntoFitting, addToCart, addManyToCart, notify } = useApp();
 
@@ -500,7 +502,7 @@ export function VirtualFittingPage() {
                         : `Thêm vào giỏ hàng (${formatVnd(totalShopPrice)})`}
                     </span>
                   </button>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
                       onClick={async () => {
@@ -521,10 +523,39 @@ export function VirtualFittingPage() {
                           notify(err.message || 'Không thể lưu bộ phối.', 'warning');
                         }
                       }}
-                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white px-3 text-[12.5px] font-bold text-[#141722] hover:border-[#141722] transition cursor-pointer"
+                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white px-2.5 text-[12px] font-bold text-[#141722] hover:border-[#141722] transition cursor-pointer"
                     >
-                      <Bookmark className="h-3.5 w-3.5 text-[#2F45C5]" />
-                      <span>Lưu Sổ Tay</span>
+                      <Bookmark className="h-3.5 w-3.5 text-[#2F45C5] shrink-0" />
+                      <span className="truncate">Lưu Sổ Tay</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const idsA = wornShopItems.map((p) => p.id);
+                          const altTop = products.find((p) => p.category === 'top' && !idsA.includes(p.id) && p.variants.some((v) => v.stock > 0));
+                          const altBottom = products.find((p) => p.category === 'bottom' && !idsA.includes(p.id) && p.variants.some((v) => v.stock > 0));
+                          const altOuter = products.find((p) => p.category === 'outerwear' && !idsA.includes(p.id) && p.variants.some((v) => v.stock > 0));
+                          const idsB = [altTop?.id, altBottom?.id, altOuter?.id].filter(Boolean) as string[];
+                          const res = await api.createPoll({
+                            question: 'Mình đang thử bộ này trên Phòng Thử Đồ FitMate — nên chốt Bộ A hay đổi sang Bộ B?',
+                            occasion: 'Phòng Thử Đồ Online',
+                            creatorName: user?.name || 'Thành viên FitMate',
+                            optionALabel: 'Bộ A · Bộ mình đang mặc thử',
+                            optionAItemIds: idsA,
+                            optionBLabel: 'Bộ B · Gợi ý phối đối chiếu',
+                            optionBItemIds: idsB.length ? idsB : idsA,
+                          });
+                          notify('Đã xuất mã QR bình chọn trực tiếp cho bộ đồ đang thử!');
+                          navigate(`/poll/${res.poll.id}`);
+                        } catch (err: any) {
+                          notify(err.message || 'Không thể tạo bình chọn QR.', 'warning');
+                        }
+                      }}
+                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[#2F45C5] bg-[#F8FAFF] px-2.5 text-[12px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
+                    >
+                      <QrCode className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Hỏi bạn QR</span>
                     </button>
                     <button
                       type="button"
@@ -535,10 +566,10 @@ export function VirtualFittingPage() {
                         navigator.clipboard?.writeText(shareUrl).catch(() => {});
                         notify('Đã sao chép link chia sẻ bộ phối! Gửi cho bạn bè xem ngay.');
                       }}
-                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white px-3 text-[12.5px] font-bold text-[#141722] hover:border-[#141722] transition cursor-pointer"
+                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white px-2.5 text-[12px] font-bold text-[#141722] hover:border-[#141722] transition cursor-pointer"
                     >
-                      <Share2 className="h-3.5 w-3.5 text-[#2F45C5]" />
-                      <span>Chia sẻ link</span>
+                      <Share2 className="h-3.5 w-3.5 text-[#2F45C5] shrink-0" />
+                      <span className="truncate">Chia sẻ link</span>
                     </button>
                   </div>
                 </div>

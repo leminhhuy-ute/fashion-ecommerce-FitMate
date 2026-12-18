@@ -18,6 +18,6 @@ description: >-
 - Read every label alone: every button must do exactly what its verb promises.
 
 ## 3. Honest, Fact-Checked Retail Copy
-- **Match source facts:** Single flagship store only (**124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM**), exclusive **FITMATE** lines, honest 15-day return/exchange window, honest **Ướm nhanh 2D** vs **Gemini Nano Banana** labels, and explicit **Sandbox** notices on simulated payment flows.
+- **Match source facts:** **100% Online-Only Fashion E-Commerce** (Kho vận Online TP.HCM · Giao toàn quốc · Không mở bán tại cửa hàng), exclusive **FITMATE** lines, honest 15-day doorstep return/exchange window, honest **Ướm nhanh 2D** vs **Gemini Nano Banana** labels, and explicit **Sandbox** notices on simulated payment flows.
 - **No developer jargon:** Never expose internal model/library names or raw error codes in shopper-facing Vietnamese copy.
 - **Smallest actionable fix on errors:** Tell shoppers exactly what went wrong and the single step to fix it without inventing causes or assuming success.

@@ -35,7 +35,7 @@ export async function sendOrderConfirmationEmail(order) {
 <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #E5E7EB;border-radius:14px;overflow:hidden;color:#141722;background:#FFFFFF;">
   <div style="background:#141722;color:#FFFFFF;padding:20px 24px;">
     <div style="font-size:20px;font-weight:800;letter-spacing:0.08em;">FITMATE</div>
-    <div style="font-size:13px;color:#D1D5DB;margin-top:4px;">Xác nhận đơn hàng thành công · Flagship 124 Nguyễn Trãi, Q.1, TP.HCM</div>
+    <div style="font-size:13px;color:#D1D5DB;margin-top:4px;">Xác nhận đơn hàng thành công · TMĐT Thời Trang 100% Trực Tuyến</div>
   </div>
   <div style="padding:22px 24px;space-y:14px;">
     <p style="margin:0 0 10px;">Xin chào <strong>${esc(order.customer?.name || 'Quý khách')}</strong>,</p>
@@ -67,7 +67,7 @@ export async function sendOrderConfirmationEmail(order) {
       <div style="font-size:17px;font-weight:800;color:#2F45C5;margin-top:4px;">Tổng cộng: ${esc(vnd(order.total))}</div>
     </div>
     <p style="margin:18px 0 0;padding-top:12px;border-top:1px dashed #D4D4D8;font-size:12px;color:#6B7280;">
-      Hỗ trợ đổi size/màu tận nơi trong 15 ngày · Hotline: 1900 27 27 37 · Cửa hàng 124 Nguyễn Trãi, P. Bến Thành, Q.1, TP.HCM.
+      Hỗ trợ đổi size/màu tận nơi trên toàn quốc trong 15 ngày · Hotline CSKH: 1900 27 27 37 · Kho vận Online FITMATE TP.HCM (100% Bán hàng trực tuyến).
     </p>
   </div>
 </div>`.trim();

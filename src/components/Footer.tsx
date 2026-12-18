@@ -121,17 +121,22 @@ export function Footer() {
 
             <div className="col-span-2 sm:col-span-1">
               <h4 className="font-heading text-[12.5px] font-extrabold uppercase tracking-wider text-white">
-                {vi ? 'VỀ FITMATE & CỬA HÀNG' : 'STORE & COMPANY'}
+                {vi ? 'VỀ FITMATE ONLINE' : 'FITMATE D2C ONLINE'}
               </h4>
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
                 <li><Link to="/about" className="hover:text-white transition">{vi ? 'Câu chuyện thương hiệu' : 'Brand Story'}</Link></li>
-                <li><Link to="/stores" className="hover:text-white transition">{vi ? 'Cửa hàng tại Sài Gòn' : 'Saigon Boutique'}</Link></li>
+                <li><Link to="/trip-packer" className="hover:text-white transition">{vi ? 'Xếp Vali Du Lịch thông minh' : 'Smart Trip Packer'}</Link></li>
+                <li><Link to="/poll" className="hover:text-white transition">{vi ? 'Bình chọn phối đồ qua QR' : 'Live QR Outfit Poll'}</Link></li>
                 <li className="pt-1 text-[12.5px] leading-relaxed text-white/65">
                   <MapPin className="inline h-3.5 w-3.5 mr-1 text-[#C5D5FF]" />
-                  124 Nguyễn Trãi, P. Bến Thành, Quận 1, TP. Hồ Chí Minh (Cửa hàng duy nhất)
+                  {vi
+                    ? 'Mô hình 100% TMĐT Trực Tuyến · Trung tâm Kho vận Online TP. Hồ Chí Minh'
+                    : '100% Online-Only D2C · HCMC Fulfillment Hub'}
                 </li>
                 <li className="text-[12px] leading-relaxed text-white/50">
-                  Mở cửa 09:00 – 22:00 (T2 – CN) · Giao hàng tận nơi toàn quốc
+                  {vi
+                    ? 'Chỉ bán online (không mở bán tại tiệm) · Giao nhanh toàn quốc & đổi trả tận nhà 15 ngày'
+                    : 'Online-only store · Nationwide express shipping & 15-day doorstep exchange'}
                 </li>
               </ul>
             </div>

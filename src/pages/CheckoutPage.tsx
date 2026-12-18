@@ -9,7 +9,6 @@ import {
   Star,
   ArrowRight,
   AlertCircle,
-  Store,
   Ticket,
   X,
   ShoppingBag,
@@ -69,12 +68,6 @@ const VN_LOCATIONS: Record<string, Record<string, string[]>> = {
   },
 };
 
-const SAIGON_PICKUP_STORE = {
-  id: 'hcm-q1',
-  name: 'FitMate Store Sài Gòn — 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM',
-  eta: 'Nhận đồ miễn phí sau 2 giờ · Mở cửa 09:00 – 22:00 · Có 4 phòng thử đồ & giữ đơn 48h',
-};
-
 const VOUCHER_CARDS = [
   {
     code: 'FITCLUB50K',
@@ -99,8 +92,8 @@ const VOUCHER_CARDS = [
 ];
 
 /**
- * FitMate Checkout & Order Tracking Page
- * - Delivery toggle: Doorstep Shipping vs Click & Collect at Flagship Q.1 (0đ shipping)
+ * FitMate 100% Online E-Commerce Checkout & Order Tracking Page
+ * - Nationwide Doorstep Shipping + 2H HCMC Express (Online-Only D2C, no walk-in pickup)
  * - 1-Click Interactive FitClub Voucher Selector
  * - Interactive VNPay / MoMo Sandbox Payment Gateway (OTP + Test Card) & Confirmation Email Viewer
  */
@@ -117,8 +110,6 @@ export function CheckoutPage() {
     clearCart,
     refreshAll,
     refreshProductsAndCloset,
-    pickupIntent,
-    setPickupIntent,
     appliedVoucher,
     setAppliedVoucher,
     notify,
@@ -128,14 +119,12 @@ export function CheckoutPage() {
   const [phone, setPhone] = useState(user?.phone || '0908662418');
   const [email, setEmail] = useState(user?.email || 'minhkhoi@fitmate.vn');
   const [province, setProvince] = useState<string>('TP. Hồ Chí Minh');
-  const [district, setDistrict] = useState<string>('Quận 1');
-  const [ward, setWard] = useState<string>('Phường Bến Thành');
-  const [streetLine, setStreetLine] = useState<string>('124 Nguyễn Trãi');
+  const [district, setDistrict] = useState<string>('Quận 10');
+  const [ward, setWard] = useState<string>('Phường 14');
+  const [streetLine, setStreetLine] = useState<string>('268 Lý Thường Kiệt');
   const [deliveryNote, setDeliveryNote] = useState<string>('');
-  const [address, setAddress] = useState(user?.address || '124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh');
-  const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>(pickupIntent ? 'pickup' : 'shipping');
+  const [address, setAddress] = useState(user?.address || '268 Lý Thường Kiệt, Phường 14, Quận 10, TP. Hồ Chí Minh');
   const [shippingSpeed, setShippingSpeed] = useState<'standard' | 'express_2h'>('standard');
-  const [pickupStore] = useState<string>(SAIGON_PICKUP_STORE.name);
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'SANDBOX_VNPAY' | 'SANDBOX_MOMO'>('COD');
   const [promoCode, setPromoCode] = useState(appliedVoucher || '');
   const [liveVouchers, setLiveVouchers] = useState<Voucher[]>([]);
@@ -161,13 +150,6 @@ export function CheckoutPage() {
     createdAt: string;
   } | null>(null);
   const [bannerEmailLoading, setBannerEmailLoading] = useState(false);
-
-  useEffect(() => {
-    if (pickupIntent) {
-      setDeliveryMethod('pickup');
-      setPickupIntent(false);
-    }
-  }, [pickupIntent]);
 
   useEffect(() => {
     if (appliedVoucher) {
@@ -296,9 +278,9 @@ export function CheckoutPage() {
   const pointsUsed = redeemPoints && maxRedeemablePoints > 0 ? maxRedeemablePoints : 0;
   const pointsDiscount = pointsUsed * 100;
 
-  const isExpress2h = deliveryMethod === 'shipping' && province === 'TP. Hồ Chí Minh' && shippingSpeed === 'express_2h';
+  const isExpress2h = province === 'TP. Hồ Chí Minh' && shippingSpeed === 'express_2h';
   const shippingFee =
-    cart.length === 0 || deliveryMethod === 'pickup'
+    cart.length === 0
       ? 0
       : isExpress2h
       ? 35000
@@ -312,7 +294,7 @@ export function CheckoutPage() {
     const errs: Record<string, string> = {};
     if (customerName.trim().length < 2) errs.name = 'Vui lòng nhập họ và tên người nhận (tối thiểu 2 ký tự).';
     if (!/^[0-9\s+]{9,13}$/.test(phone.trim())) errs.phone = 'Số điện thoại cần gồm 9–11 chữ số hợp lệ.';
-    if (deliveryMethod === 'shipping' && (streetLine.trim().length < 3 || address.trim().length < 8)) {
+    if (streetLine.trim().length < 3 || address.trim().length < 8) {
       errs.address = 'Vui lòng nhập số nhà, tên đường và chọn đầy đủ Tỉnh/Thành, Quận/Huyện, Phường/Xã.';
     }
     if (promoInvalid) errs.promo = `Mã "${promoCode}" không hợp lệ. Hãy chọn nhanh mã bên trên hoặc xóa trống.`;
@@ -333,9 +315,9 @@ export function CheckoutPage() {
         paymentMethod,
         ...(transactionRef ? { transactionRef } : {}),
         promoCode,
-        deliveryMethod,
+        deliveryMethod: 'shipping',
         shippingSpeed: isExpress2h ? 'express_2h' : 'standard',
-        pickupStore: deliveryMethod === 'pickup' ? pickupStore : null,
+        pickupStore: null,
         usePoints: pointsUsed,
         giftWrap,
         giftMessage: giftWrap ? giftMessage : '',
@@ -553,9 +535,7 @@ export function CheckoutPage() {
                   Đặt đơn thành công — Mã {placedOrder.id}
                 </h2>
                 <p className="mt-0.5 text-[14px] text-[#596070]">
-                  {placedOrder.deliveryMethod === 'pickup'
-                    ? `Đơn hàng giữ tại: ${placedOrder.pickupStore}. Cửa hàng sẽ gửi tin nhắn xác nhận ngay khi chuẩn bị xong (trong 2 giờ).`
-                    : 'Cảm ơn bạn đã mua sắm tại FitMate! Đơn hàng đang được đóng gói và bạn có thể theo dõi hành trình giao hàng ngay bên dưới.'}
+                  Cảm ơn bạn đã mua sắm trực tuyến tại FitMate! Đơn hàng đang được xuất từ Kho Online TP.HCM và bạn có thể theo dõi hành trình giao hàng ngay bên dưới.
                 </p>
               </div>
             </div>
@@ -626,30 +606,12 @@ export function CheckoutPage() {
             <div className="rounded-2xl border border-[#E4E7F1] bg-white p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-heading text-[19px] font-extrabold text-[#222637]">
-                  1. Hình thức nhận hàng
+                  1. Thông tin giao hàng tận nơi
                 </h2>
-                <div className="inline-flex rounded-xl border border-[#DCE5FF] bg-[#F6F8FE] p-1 text-[13px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setDeliveryMethod('shipping')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
-                      deliveryMethod === 'shipping' ? 'bg-[#4658CF] text-white shadow-2xs' : 'text-[#5A6075]'
-                    }`}
-                  >
-                    <Truck className="h-4 w-4" />
-                    <span>Giao tận nơi</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeliveryMethod('pickup')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
-                      deliveryMethod === 'pickup' ? 'bg-[#4658CF] text-white shadow-2xs' : 'text-[#5A6075]'
-                    }`}
-                  >
-                    <Store className="h-4 w-4" />
-                    <span>Nhận tại cửa hàng (0đ)</span>
-                  </button>
-                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F5F7] px-3 py-1 text-[12px] font-bold text-[#141722]">
+                  <Truck className="h-3.5 w-3.5 text-[#2F45C5]" />
+                  <span>100% Giao tận nơi toàn quốc</span>
+                </span>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -712,15 +674,14 @@ export function CheckoutPage() {
                   />
                 </div>
 
-                {deliveryMethod === 'shipping' ? (
-                  <div className="sm:col-span-2 space-y-3.5 rounded-2xl border border-[#EAECF0] bg-[#FAFAFB] p-4">
+                <div className="sm:col-span-2 space-y-3.5 rounded-2xl border border-[#EAECF0] bg-[#FAFAFB] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-[14px] font-bold text-[#141722]">
                         <MapPin className="h-4 w-4 text-[#141722]" />
                         Địa chỉ giao hàng tận nơi *
                       </span>
                       <span className="text-[11.5px] font-medium text-[#6B7280]">
-                        {province === 'TP. Hồ Chí Minh' ? 'Có giao hỏa tốc 2h từ Q.1' : 'Giao toàn quốc 2–4 ngày'}
+                        {province === 'TP. Hồ Chí Minh' ? 'Có giao hỏa tốc 2h từ Kho Online TP.HCM' : 'Giao toàn quốc 2–4 ngày'}
                       </span>
                     </div>
 
@@ -843,7 +804,7 @@ export function CheckoutPage() {
                         <input
                           id="co-addr"
                           autoComplete="street-address"
-                          placeholder="VD: 124 Nguyễn Trãi"
+                          placeholder="VD: 285 Cách Mạng Tháng 8"
                           value={streetLine}
                           onChange={(e) => {
                             const nextStreet = e.target.value;
@@ -913,7 +874,7 @@ export function CheckoutPage() {
                             </span>
                             <span className="price-num text-[#141722]">35.000đ</span>
                           </div>
-                          <p className="mt-0.5 text-[11.5px] text-[#596070]">Giao thẳng từ Cửa hàng 124 Nguyễn Trãi, Q.1</p>
+                          <p className="mt-0.5 text-[11.5px] text-[#596070]">Xuất thẳng từ Kho Online TP.HCM · Nhận trong 2 giờ</p>
                         </button>
                       </div>
                     )}
@@ -924,27 +885,7 @@ export function CheckoutPage() {
                         {fieldErrors.address}
                       </p>
                     )}
-                  </div>
-                ) : (
-                  <div className="sm:col-span-2 space-y-2.5">
-                    <span className="text-[14px] font-bold text-[#141722] block">
-                      Nhận đồ tại Cửa hàng duy nhất của FitMate tại Sài Gòn (Phí ship 0đ):
-                    </span>
-                    <div className="flex items-start gap-3.5 rounded-2xl border-2 border-[#141722] bg-[#F8F9FB] p-4">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#141722] text-white">
-                        <Store className="h-5 w-5" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="font-heading text-[14.5px] font-bold text-[#141722]">
-                          {SAIGON_PICKUP_STORE.name}
-                        </p>
-                        <p className="text-[12.5px] font-semibold text-emerald-700">
-                          ✓ {SAIGON_PICKUP_STORE.eta}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                </div>
               </div>
             </div>
 
@@ -1229,10 +1170,8 @@ export function CheckoutPage() {
                 )}
                 <div className="flex justify-between text-[#5A6075]">
                   <span>
-                    {deliveryMethod === 'pickup'
-                      ? 'Nhận tại Cửa hàng Quận 1, Sài Gòn'
-                      : isExpress2h
-                      ? 'Giao hỏa tốc 2 giờ Sài Gòn'
+                    {isExpress2h
+                      ? 'Giao hỏa tốc 2 giờ nội thành TP.HCM'
                       : 'Phí giao hàng (Miễn phí ≥ 399K)'}
                   </span>
                   <span className="price-num font-medium text-[#222637]">

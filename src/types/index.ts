@@ -131,6 +131,12 @@ export interface Product {
     badge: string;
     reason: string;
   };
+  fitAdvisory?: {
+    label: string;
+    bias: 'runs_small' | 'runs_large' | 'true_to_size';
+    updatedBy?: string;
+    updatedAt?: string;
+  } | null;
   outfitValue?: OutfitValueData;
 }
 
@@ -372,6 +378,25 @@ export interface Order {
     targetSize?: string;
     createdAt: string;
   } | null;
+  fulfillment?: {
+    packedBy: string;
+    packedAt: string;
+    carrier: string;
+    trackingCode: string;
+    verifiedAllSizes: boolean;
+    verifiedCount: number;
+    note?: string;
+  } | null;
+  codRisk?: {
+    level: 'low' | 'medium' | 'high';
+    score: number;
+    label: string;
+    reason: string;
+    isCod: boolean;
+    cancelledCount: number;
+    returnedCount: number;
+    completedCount: number;
+  };
   source: string;
   addedToCloset: boolean;
   fitFeedback: {

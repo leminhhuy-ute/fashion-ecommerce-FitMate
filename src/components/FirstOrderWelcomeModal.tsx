@@ -78,7 +78,7 @@ export function FirstOrderWelcomeModal() {
               Nhận ngay Voucher giảm 10% cho đơn đầu tiên
             </h2>
             <p className="mt-1.5 text-[13.5px] text-[#596070]">
-              Để lại Email hoặc Số điện thoại để mở khóa mã ưu đãi và nhận thông báo các đợt Flash Deal mới nhất từ Cửa hàng Quận 1.
+              Để lại Email hoặc Số điện thoại để mở khóa mã ưu đãi và nhận thông báo các đợt Flash Deal Online mới nhất từ FITMATE.
             </p>
           </div>
 

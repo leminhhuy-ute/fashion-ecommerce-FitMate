@@ -9,7 +9,7 @@ description: >-
 
 # Design Taste Frontend — FitMate Editorial System (Adapted from Taste Skill 2.6)
 
-Respect the brand identity (**FITMATE**, single flagship at **124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM**), existing real photography, Tailwind v4 stack, accessibility, and full e-commerce business logic. Scope edits carefully and fix the biggest visual flaw first.
+Respect the brand identity (**FITMATE**, **100% Online-Only Fashion E-Commerce D2C** shipping nationwide from its HCMC fulfillment hub — NO walk-in retail store or in-store pickup), existing real photography, Tailwind v4 stack, accessibility, and full e-commerce business logic. Scope edits carefully and fix the biggest visual flaw first.
 
 ## 1. Opening & Editorial Hierarchy
 - **Three-second clarity:** Make the offer and primary action unmistakable in three seconds. Let one photograph or typographic idea carry the hero.

@@ -34,7 +34,7 @@ const VIDEO_CHAPTERS: ChapterItem[] = [
   { timeSec: 0, timeLabel: '00:00', titleVi: 'Khởi nguồn FitMate', titleEn: 'Our Origin' },
   { timeSec: 5, timeLabel: '00:05', titleVi: 'Chuẩn Outfit Value', titleEn: 'Outfit Value' },
   { timeSec: 10.5, timeLabel: '00:11', titleVi: '5 Dòng Thiết Kế FITMATE', titleEn: '5 FITMATE Lines' },
-  { timeSec: 16, timeLabel: '00:16', titleVi: 'Cửa hàng Quận 1', titleEn: 'Saigon Flagship' },
+  { timeSec: 16, timeLabel: '00:16', titleVi: 'Kho vận Online D2C', titleEn: 'Online Fulfillment Hub' },
   { timeSec: 21.5, timeLabel: '00:22', titleVi: 'Phòng thử đồ AI', titleEn: 'AI Fitting Room' },
   { timeSec: 27, timeLabel: '00:27', titleVi: 'Cam kết 15 ngày', titleEn: '15-Day Promise' },
 ];
@@ -82,14 +82,14 @@ const HISTORY_TIMELINE = [
   {
     period: 'Quý 2 / 2025',
     periodEn: 'Q2 / 2025',
-    titleVi: 'Khai trương Cửa hàng FitMate tại Quận 1, Sài Gòn',
-    titleEn: 'Opening FitMate Boutique in District 1, Saigon',
+    titleVi: 'Vận hành Trung tâm Kho vận Online 100% D2C tại TP.HCM',
+    titleEn: 'Launching 100% Online D2C Fulfillment Hub in HCMC',
     descVi:
-      'Đưa trải nghiệm mua sắm trực tiếp vào không gian cửa hàng duy nhất tại 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM. Khách hàng có thể đặt giữ size trên web, ghé thử trực tiếp chất liệu, nhận đơn Click & Collect 0đ hoặc đổi size lấy liền trong 5 phút.',
+      'FitMate lựa chọn mô hình thương mại điện tử thuần trực tuyến (không mở tiệm bán lẻ) để cắt bỏ hoàn toàn chi phí mặt bằng trung gian, đầu tư 100% vào chất liệu vải, đóng gói hộp cứng cao cấp, giao hỏa tốc 2 giờ nội thành TP.HCM và thu hồi đổi size tận nhà trên toàn quốc.',
     descEn:
-      'Opening our flagship boutique at 124 Nguyen Trai, District 1, HCMC—offering personal fitting rooms, free 2-hour Click & Collect, and 5-minute size swaps.',
-    highlightVi: 'Cửa hàng Quận 1, Sài Gòn · Nhận đồ 0đ sau 2 giờ & giao toàn quốc',
-    highlightEn: 'District 1 Saigon Boutique · 2-hour pickup & nationwide shipping',
+      'FitMate chose a 100% online-only direct-to-consumer model—eliminating physical retail overhead to invest directly in fabric quality, 2-hour HCMC express shipping, and nationwide doorstep size swaps.',
+    highlightVi: '100% Bán hàng Online · Giao nhanh toàn quốc & Đổi trả tận nhà 15 ngày',
+    highlightEn: '100% Online-Only D2C · Nationwide express & 15-day doorstep swaps',
     image: '/images/store-hcm.jpg',
   },
   {
@@ -328,7 +328,7 @@ export function AboutPage() {
             { num: '2023', label: vi ? 'Năm thành lập thương hiệu' : 'Year Founded' },
             { num: `${products.length || 122}+`, label: vi ? 'Thiết kế độc quyền' : 'Exclusive Styles' },
             { num: `${lineCount} Dòng`, label: vi ? 'Hệ sinh thái FITMATE' : 'FITMATE Product Lines' },
-            { num: 'Quận 1', label: vi ? 'Cửa hàng duy nhất tại Sài Gòn' : 'Single Saigon Boutique' },
+            { num: '100% Online', label: vi ? 'Mô hình TMĐT D2C thuần trực tuyến' : 'Pure Online D2C Model' },
             { num: '98,4%', label: vi ? 'Khách hài lòng kích cỡ' : 'Size Satisfaction' },
             { num: '15 ngày', label: vi ? 'Đổi size tận nơi miễn phí' : 'Free Doorstep Exchange' },
           ].map((m) => (
@@ -614,11 +614,11 @@ export function AboutPage() {
           <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3 text-[14px] text-[#5A6075]">
             {[
               vi
-                ? 'Miễn phí vận chuyển toàn quốc từ kho Sài Gòn cho đơn hàng từ 399.000đ (giao nội thành TP.HCM trong ngày hoặc 1–2 ngày). Khách được mở kiểm tra đúng mẫu, đúng size trước khi thanh toán COD.'
-                : 'Free nationwide shipping from our Saigon store on orders from 399,000 VND. Inspect your items upon delivery before paying COD.',
+                ? 'Miễn phí vận chuyển toàn quốc từ Kho vận Online TP.HCM cho đơn hàng từ 399.000đ (có giao hỏa tốc 2 giờ nội thành TP.HCM). Khách được mở kiểm tra đúng mẫu, đúng size trước khi thanh toán COD.'
+                : 'Free nationwide shipping from our HCMC Online Fulfillment Hub on orders from 399,000 VND. Inspect your items upon delivery before paying COD.',
               vi
-                ? 'Hỗ trợ đổi size / đổi màu tận nhà trên toàn quốc trong vòng 15 ngày hoặc đổi lấy liền trong 5 phút tại cửa hàng FitMate Quận 1, Sài Gòn (nguyên tem mác). Miễn phí 100% hai chiều nếu lỗi nhà sản xuất.'
-                : 'Doorstep size/color exchange within 15 days nationwide or instant 5-minute swap at our District 1 Saigon boutique.',
+                ? 'Hỗ trợ đổi size / đổi màu tận nhà trên toàn quốc trong vòng 15 ngày (nguyên tem mác) — shipper đến thu hồi và giao mẫu mới tận cửa. Miễn phí 100% hai chiều nếu lỗi nhà sản xuất.'
+                : 'Nationwide 15-day doorstep size/color exchange—our courier picks up and delivers the new size right to your door.',
               vi
                 ? 'Thành viên FitClub nhận ngay Voucher FITCLUB50K (-50.000đ), ưu đãi thăng hạng thành viên và tích điểm thưởng hoàn tiền trên mọi đơn hàng giao hoàn tất.'
                 : 'FitClub members receive FITCLUB50K (-50,000 VND), tier perks, and cashback loyalty points on delivered orders.',
@@ -631,9 +631,9 @@ export function AboutPage() {
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E7F1] pt-5">
-            <Link to="/stores" className="inline-flex items-center gap-1.5 font-heading text-[14px] font-bold text-[#4658CF] hover:underline">
+            <Link to="/trip-packer" className="inline-flex items-center gap-1.5 font-heading text-[14px] font-bold text-[#4658CF] hover:underline">
               <MapPin className="h-4 w-4" />
-              <span>{vi ? 'Xem địa chỉ & hình ảnh cửa hàng FitMate tại Quận 1, Sài Gòn' : 'View FitMate Boutique in District 1, Saigon'}</span>
+              <span>{vi ? 'Trải nghiệm Trợ lý Xếp Vali Du Lịch & Phòng Thử Đồ Online' : 'Try Smart Trip Packer & Online Fitting'}</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link to="/shop" className="btn-primary rounded-full px-6 text-[13.5px]">

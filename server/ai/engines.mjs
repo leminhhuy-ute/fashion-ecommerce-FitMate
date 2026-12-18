@@ -709,10 +709,10 @@ async function callGeminiStylistChat(query, db, imageDataUrl = null) {
     ? `Chiều cao ${m.heightCm}cm, cân nặng ${m.weightKg}kg, form thích ${m.fitPreference}`
     : 'Chưa khai báo số đo';
 
-  const systemText = `Bạn là Chuyên viên Tư vấn Thời trang trực tuyến của cửa hàng FitMate (Việt Nam).
+  const systemText = `Bạn là Chuyên viên Tư vấn Thời trang trực tuyến của thương hiệu thương mại điện tử FitMate (Việt Nam).
 Quy tắc bắt buộc:
 - Trả lời ngắn gọn, thân thiện, tự nhiên bằng tiếng Việt (tối đa 4–5 câu, không lan man).
-- FitMate hiện có DUY NHẤT 1 cửa hàng tại Sài Gòn: 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh (mở cửa 09:00 – 22:00 mỗi ngày), không mở chi nhánh khác, và hỗ trợ giao hàng tận nơi toàn quốc.
+- FitMate là thương hiệu bán lẻ thời trang 100% trực tuyến (Online-Only D2C — KHÔNG mở cửa hàng/showroom bán trực tiếp ngoài tiệm). Tất cả đơn hàng được đóng gói xuất từ Trung tâm Kho vận Online FITMATE TP. Hồ Chí Minh, giao Hỏa tốc 2H nội thành TP.HCM, giao tiêu chuẩn 2–4 ngày toàn quốc và hỗ trợ shipper đến tận nhà đổi size miễn phí trong 15 ngày.
 - CHỈ gợi ý sản phẩm có trong DANH MỤC CÒN HÀNG dưới đây. Khi nhắc sản phẩm nào, ghi rõ mã [prod-XX] trong ngoặc vuông để hệ thống hiển thị thẻ mua hàng thật.
 - Ưu tiên kết hợp với đồ sẵn có trong Tủ đồ của khách để tiết kiệm chi phí.
 
@@ -986,13 +986,13 @@ export async function runHybridAssistant(messageText = '', db, options = {}) {
     return out;
   }
 
-  if (/(địa chỉ|chi nhánh|cửa hàng ở đâu|showroom|mấy cơ sở|sài gòn|hà nội)/.test(lower)) {
+  if (/(địa chỉ|chi nhánh|cửa hàng ở đâu|showroom|mấy cơ sở|có tiệm|ngoài tiệm)/.test(lower)) {
     db.aiBudget.tier1Count += 1;
     const out = {
       reply:
-        'FitMate hiện vận hành duy nhất 1 cửa hàng tại Sài Gòn: 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh (mở cửa 09:00 – 22:00 mỗi ngày, không mở rộng chi nhánh khác). Bạn có thể ghé thử đồ trực tiếp, nhận đơn Online 0đ sau 2 giờ hoặc đặt giao tận nơi toàn quốc nhé!',
+        'FitMate là thương hiệu thời trang 100% bán trực tuyến (Online-Only D2C — không mở cửa hàng/showroom ngoài tiệm để tiết kiệm chi phí mặt bằng và tối ưu giá vải cho bạn). Bạn có thể thử đồ ảo bằng AI ngay trên web, đặt giao Hỏa tốc 2 giờ tại TP.HCM hoặc ship toàn quốc 2–4 ngày, và được shipper đến tận nhà đổi size miễn phí trong 15 ngày nhé!',
       tier: 1,
-      tierLabel: 'Tư vấn Địa chỉ Cửa hàng',
+      tierLabel: 'Tư vấn Mô hình Online D2C',
       cached: false,
       creditUsed: 0,
       costVnd: 0,
@@ -1587,14 +1587,71 @@ export function adviseSize(product, measurements = {}) {
   };
 }
 
+const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '38', '39', '40', '41', '42', '43', '44'];
+
+export function computeCodRiskForOrder(order, allOrders = []) {
+  const isCod = !order?.paymentMethod || String(order.paymentMethod).toUpperCase() === 'COD';
+  const phone = String(order?.customer?.phone || '').replace(/\D/g, '');
+  const email = String(order?.customer?.email || '').trim().toLowerCase();
+
+  const history = (allOrders || []).filter((o) => {
+    const p = String(o?.customer?.phone || '').replace(/\D/g, '');
+    const e = String(o?.customer?.email || '').trim().toLowerCase();
+    return (phone && p === phone) || (email && e === email);
+  });
+
+  const cancelledCount = history.filter((o) => o.status === 'cancelled').length;
+  const returnedCount = history.filter((o) => o.status === 'returned' || Boolean(o.exchangeRequest)).length;
+  const completedCount = history.filter((o) => o.status === 'delivered').length;
+  const isHighValueCod = isCod && Number(order?.total || 0) >= 1500000;
+
+  let score = cancelledCount * 35 + returnedCount * 25 + (isHighValueCod ? 25 : 0) - completedCount * 10;
+  if (!isCod && order?.paymentStatus === 'paid') {
+    score = Math.min(score, 10);
+  }
+  score = Math.max(0, Math.min(100, score));
+
+  let level = 'low';
+  let label = 'Khách uy tín';
+  let reason = isCod
+    ? 'Lịch sử giao nhận tốt, không có dấu hiệu hủy/bom đơn.'
+    : 'Đã thanh toán trả trước — rủi ro hoàn thấp.';
+
+  if (score >= 50) {
+    level = 'high';
+    label = 'Rủi ro COD cao';
+    reason = `${cancelledCount} lần hủy · ${returnedCount} lần đổi/trả${isHighValueCod ? ' · Đơn COD giá trị cao ≥ 1,5Tr' : ''} — Bắt buộc gọi xác nhận trước khi đóng gói.`;
+  } else if (score >= 25) {
+    level = 'medium';
+    label = 'Cần xác nhận COD';
+    reason = isHighValueCod
+      ? 'Đơn COD từ 1.500.000đ trở lên — Nên nhắn Zalo/gọi xác nhận lịch nhận.'
+      : `Có ${cancelledCount + returnedCount} đơn hủy/đổi trả trước đó — Lưu ý kiểm kỹ size.`;
+  }
+
+  return {
+    level,
+    score,
+    label,
+    reason,
+    isCod,
+    cancelledCount,
+    returnedCount,
+    completedCount,
+  };
+}
+
 // =========================================================================
 // 5. FITMATE 5.0 ECONOMIC DASHBOARD, UNIT ECONOMICS, CASHFLOW & A/B (Phần 14-16)
 // =========================================================================
 export function computeAdminAnalytics(db) {
   const { products, orders, telemetry, aiBudget, credits } = db;
+  const rmaRequests = db.rmaRequests || [];
+  const productReviews = db.productReviews || {};
 
-  const completedOrders = orders.filter((o) => o.status !== 'returned');
+  const completedOrders = orders.filter((o) => o.status !== 'returned' && o.status !== 'cancelled');
   const returnedOrders = orders.filter((o) => o.status === 'returned');
+  const cancelledOrders = orders.filter((o) => o.status === 'cancelled');
 
   const totalRevenue = completedOrders.reduce((s, o) => s + (o.total || 0), 0);
   const totalCogs = completedOrders.reduce(
@@ -1754,6 +1811,227 @@ export function computeAdminAnalytics(db) {
     .map((c) => ({ ...c, pct: Math.round((c.revenue / totalCatRev) * 100) }))
     .sort((a, b) => b.revenue - a.revenue);
 
+  // =========================================================================
+  // TRUE ONLINE UNIT ECONOMICS / P&L (COGS + Voucher + Freeship Subsidy + Gateway + RMA + AI)
+  // =========================================================================
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const rmaByOrderId = new Set(rmaRequests.map((r) => r.orderId));
+  let pnlGrossRevenue = 0;
+  let pnlVoucherDiscount = 0;
+  let pnlCollectedRevenue = 0;
+  let pnlCogs = 0;
+  let pnlShippingSubsidy = 0;
+  let pnlPaymentFees = 0;
+  let pnlPackagingCost = 0;
+  let pnlRmaReverseLoss = 0;
+
+  const orderPnls = orders
+    .filter((o) => o.status !== 'cancelled')
+    .map((o) => {
+      const subtotal = Number(o.subtotal || o.total || 0);
+      const discount = Number(o.discount || 0);
+      const collected = Number(o.total || 0);
+      const cogs = (o.items || []).reduce((s, it) => {
+        const prod = productById.get(it.productId);
+        const unitCost = Number(it.costPrice || prod?.costPrice || Math.round(Number(it.price || 0) * 0.48));
+        return s + unitCost * Number(it.quantity || 1);
+      }, 0);
+      // Shop absorbs real carrier shipping when Freeship (shippingFee === 0)
+      const actualCarrierCost = o.shippingSpeed === 'express_2h' ? 42000 : 28000;
+      const shippingSubsidy = Number(o.shippingFee || 0) === 0 ? actualCarrierCost : Math.max(0, actualCarrierCost - Number(o.shippingFee || 0));
+      const isOnlinePaid = o.paymentMethod && String(o.paymentMethod).toUpperCase() !== 'COD';
+      const paymentFee = Math.round(collected * (isOnlinePaid ? 0.018 : 0.012));
+      const packCost = 10000;
+      const hasRmaOrReturn = o.status === 'returned' || Boolean(o.exchangeRequest) || rmaByOrderId.has(o.id);
+      const rmaLoss = hasRmaOrReturn ? 45000 : 0;
+      const netProfit = (o.status === 'returned' ? -rmaLoss - shippingSubsidy - packCost : collected - cogs - shippingSubsidy - paymentFee - packCost - rmaLoss);
+      const netMarginPct = collected > 0 ? Math.round((netProfit / collected) * 1000) / 10 : 0;
+
+      pnlGrossRevenue += subtotal;
+      pnlVoucherDiscount += discount;
+      pnlCollectedRevenue += o.status === 'returned' ? 0 : collected;
+      pnlCogs += o.status === 'returned' ? 0 : cogs;
+      pnlShippingSubsidy += shippingSubsidy;
+      pnlPaymentFees += o.status === 'returned' ? 0 : paymentFee;
+      pnlPackagingCost += packCost;
+      pnlRmaReverseLoss += rmaLoss;
+
+      return {
+        orderId: o.id,
+        customerName: o.customer?.name || 'Khách hàng',
+        status: o.status,
+        paymentMethod: o.paymentMethod || 'COD',
+        collected,
+        cogs: o.status === 'returned' ? 0 : cogs,
+        shippingSubsidy,
+        paymentFee: o.status === 'returned' ? 0 : paymentFee,
+        rmaLoss,
+        netProfit,
+        netMarginPct,
+        codRisk: computeCodRiskForOrder(o, orders),
+      };
+    });
+
+  const pnlAiOverhead = Number(aiBudget?.spentVnd || 0);
+  const pnlTrueNetProfit =
+    pnlCollectedRevenue - pnlCogs - pnlShippingSubsidy - pnlPaymentFees - pnlPackagingCost - pnlRmaReverseLoss - pnlAiOverhead;
+  const pnlTrueNetMarginPct =
+    pnlCollectedRevenue > 0 ? Math.round((pnlTrueNetProfit / pnlCollectedRevenue) * 1000) / 10 : 0;
+
+  const onlinePnl = {
+    grossRevenue: pnlGrossRevenue,
+    voucherDiscount: pnlVoucherDiscount,
+    collectedRevenue: pnlCollectedRevenue,
+    cogs: pnlCogs,
+    shippingSubsidy: pnlShippingSubsidy,
+    paymentFees: pnlPaymentFees,
+    packagingCost: pnlPackagingCost,
+    rmaReverseLoss: pnlRmaReverseLoss,
+    aiOverhead: pnlAiOverhead,
+    trueNetProfit: pnlTrueNetProfit,
+    trueNetMarginPct: pnlTrueNetMarginPct,
+    cancelledCount: cancelledOrders.length,
+    orderPnls: orderPnls.slice(0, 15),
+  };
+
+  // =========================================================================
+  // FIT & RMA INTELLIGENCE (Closed Loop: Reviews + RMA Size Swaps -> Fit Advisory)
+  // =========================================================================
+  const fitMap = new Map();
+  const ensureFitRec = (p) => {
+    if (!fitMap.has(p.id)) {
+      fitMap.set(p.id, {
+        productId: p.id,
+        sku: p.sku,
+        name: p.name,
+        image: p.image,
+        price: p.price,
+        soldCount: p.soldCount || 0,
+        tightReviews: 0,
+        perfectReviews: 0,
+        looseReviews: 0,
+        sizeUpRmas: 0,
+        sizeDownRmas: 0,
+        totalRmas: 0,
+        activeAdvisory: p.fitAdvisory || null,
+      });
+    }
+    return fitMap.get(p.id);
+  };
+
+  for (const [pid, revs] of Object.entries(productReviews)) {
+    const p = productById.get(pid);
+    if (!p || !Array.isArray(revs)) continue;
+    const rec = ensureFitRec(p);
+    for (const r of revs) {
+      if (r.fit === 'tight') rec.tightReviews += 1;
+      else if (r.fit === 'loose') rec.looseReviews += 1;
+      else rec.perfectReviews += 1;
+    }
+  }
+
+  for (const rma of rmaRequests) {
+    const p = productById.get(rma.productId);
+    if (!p) continue;
+    const rec = ensureFitRec(p);
+    rec.totalRmas += 1;
+    const oldIdx = SIZE_ORDER.indexOf(String(rma.oldSize || '').toUpperCase());
+    const newIdx = SIZE_ORDER.indexOf(String(rma.targetSize || '').toUpperCase());
+    if (oldIdx >= 0 && newIdx >= 0) {
+      if (newIdx > oldIdx) rec.sizeUpRmas += 1;
+      else if (newIdx < oldIdx) rec.sizeDownRmas += 1;
+    }
+  }
+
+  for (const p of products) {
+    if (p.fitAdvisory) ensureFitRec(p);
+  }
+  // Always ensure at least top 5 active apparel SKUs appear in Fit Intelligence so Admin has live visibility
+  for (const p of products.filter((x) => x.category === 'top' || x.category === 'bottom' || x.category === 'outerwear').slice(0, 6)) {
+    ensureFitRec(p);
+  }
+
+  const fitRmaAlerts = Array.from(fitMap.values())
+    .map((rec) => {
+      const tightSignal = rec.tightReviews + rec.sizeUpRmas * 2;
+      const looseSignal = rec.looseReviews + rec.sizeDownRmas * 2;
+      let fitBias = 'true_to_size';
+      let suggestedLabel = 'Form chuẩn — giữ đúng size theo bảng thông số';
+      if (tightSignal > looseSignal && tightSignal >= 1) {
+        fitBias = 'runs_small';
+        suggestedLabel = 'Form gọn — khách thực tế khuyên chọn tăng 1 size';
+      } else if (looseSignal > tightSignal && looseSignal >= 1) {
+        fitBias = 'runs_large';
+        suggestedLabel = 'Form rộng — có thể lùi 1 size nếu thích mặc ôm gọn';
+      }
+      const priorityScore = tightSignal * 3 + looseSignal * 3 + rec.totalRmas * 4 + (rec.activeAdvisory ? 5 : 0);
+      return {
+        ...rec,
+        fitBias,
+        suggestedLabel,
+        priorityScore,
+      };
+    })
+    .sort((a, b) => b.priorityScore - a.priorityScore || b.soldCount - a.soldCount)
+    .slice(0, 10);
+
+  // =========================================================================
+  // BROKEN-SIZE DEADSTOCK DETECTOR (Missing or Critically Low Core Sizes M/L or 40/41)
+  // =========================================================================
+  const brokenSizeSkus = products
+    .map((p) => {
+      const vars = p.variants || [];
+      const totalStock = getTotalStock(p);
+      if (totalStock <= 0 || vars.length < 3) return null;
+      const coreSizes = p.category === 'footwear' ? ['40', '41'] : ['M', 'L'];
+      const presentCore = vars.filter((v) => coreSizes.includes(v.size));
+      if (presentCore.length === 0) return null;
+
+      const missingCoreSizes = presentCore.filter((v) => Number(v.stock || 0) === 0).map((v) => v.size);
+      const lowCoreSizes = presentCore.filter((v) => Number(v.stock || 0) > 0 && Number(v.stock || 0) <= 3).map((v) => v.size);
+      const remainingSizes = vars.filter((v) => Number(v.stock || 0) > 0).map((v) => ({ size: v.size, stock: v.stock }));
+      const peripheralStock = vars
+        .filter((v) => !coreSizes.includes(v.size))
+        .reduce((s, v) => s + Number(v.stock || 0), 0);
+
+      const isBroken = missingCoreSizes.length > 0;
+      const isNearBroken = !isBroken && lowCoreSizes.length > 0 && peripheralStock >= 6;
+      const isAlreadyClearance = p.badge === 'Xả lẻ size';
+
+      if (!isBroken && !isNearBroken && !isAlreadyClearance) return null;
+      const unitCost = Number(p.costPrice || Math.round(p.price * 0.48));
+      return {
+        productId: p.id,
+        sku: p.sku,
+        name: p.name,
+        image: p.image,
+        price: p.price,
+        originalPrice: p.originalPrice || p.price,
+        totalStock,
+        deadstockCapitalVnd: totalStock * unitCost,
+        severity: isBroken ? 'broken' : 'near_broken',
+        missingCoreSizes,
+        lowCoreSizes,
+        remainingSizes,
+        isOnClearance: isAlreadyClearance,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => (a.severity === 'broken' ? -1 : 1) - (b.severity === 'broken' ? -1 : 1) || b.deadstockCapitalVnd - a.deadstockCapitalVnd);
+
+  // COD Risk Overview across active orders
+  const codRiskByOrder = {};
+  let highRiskCodCount = 0;
+  let mediumRiskCodCount = 0;
+  for (const o of orders) {
+    const risk = computeCodRiskForOrder(o, orders);
+    codRiskByOrder[o.id] = risk;
+    if (o.status !== 'cancelled' && o.status !== 'delivered') {
+      if (risk.level === 'high') highRiskCodCount += 1;
+      else if (risk.level === 'medium') mediumRiskCodCount += 1;
+    }
+  }
+
   return {
     dailyRevenue7d,
     categoryMix,
@@ -1800,6 +2078,14 @@ export function computeAdminAnalytics(db) {
     inventoryAlerts,
     topProducts,
     telemetry,
+    onlinePnl,
+    fitRmaAlerts,
+    brokenSizeSkus,
+    codRiskSummary: {
+      highRiskCodCount,
+      mediumRiskCodCount,
+      byOrder: codRiskByOrder,
+    },
   };
 }
 
@@ -2040,5 +2326,358 @@ export function runSmartNaturalSearch(rawQuery = '', products = [], profile = nu
     chips,
     total: scored.length,
     products: scored.slice(0, 24).map((x) => x.p),
+  };
+}
+
+// =========================================================================
+// SMART TRIP PACKER — Weather + Activity + User Closet Capsule Engine
+// =========================================================================
+export const TRIP_DESTINATIONS = {
+  dalat: {
+    id: 'dalat',
+    name: 'Đà Lạt',
+    region: 'Cao nguyên Lâm Đồng',
+    tempRange: '14°C – 22°C',
+    climate: 'cool',
+    needsLayering: true,
+    allowShorts: false,
+    weatherSummary: 'Sáng sớm có sương mù, trưa nắng dịu và tối se lạnh — cần ít nhất 1 áo khoác nhẹ để phối nhiều lớp.',
+    packingTips: [
+      'Ưu tiên 1 áo khoác form gọn dễ khoác ngoài áo thun/sơ mi khi trời xuống nhiệt sau 17h.',
+      'Chọn quần dài phom suông hoặc jeans tối màu để giữ ấm nhẹ và ít bám bụi đất đỏ.',
+      'Mang giày sneaker đế êm vì Đà Lạt có nhiều dốc đi bộ và quán cà phê ngoài trời.',
+    ],
+  },
+  phuquoc: {
+    id: 'phuquoc',
+    name: 'Phú Quốc',
+    region: 'Đảo Ngọc · Biển Tây Nam',
+    tempRange: '27°C – 33°C',
+    climate: 'hot_beach',
+    needsLayering: false,
+    allowShorts: true,
+    weatherSummary: 'Nắng biển nhiệt đới, gió thoáng — ưu tiên chất liệu cotton/linen mát nhẹ, bảng màu sáng nổi bật khi chụp ảnh.',
+    packingTips: [
+      'Ưu tiên áo polo, áo thun thoáng khí và quần short/kaki sáng màu để không bí nóng.',
+      'Chọn 1 set sơ mi sáng màu cho buổi tối ăn hải sản hoặc dạo chợ đêm.',
+      'Giày nhẹ thoáng hoặc sneaker trắng dễ phối cả trang phục dạo biển lẫn đi tiệc tối.',
+    ],
+  },
+  hanoi_winter: {
+    id: 'hanoi_winter',
+    name: 'Hà Nội (Thu Đông)',
+    region: 'Thủ đô · Miền Bắc',
+    tempRange: '13°C – 20°C',
+    climate: 'cool',
+    needsLayering: true,
+    allowShorts: false,
+    weatherSummary: 'Trời se lạnh có gió mùa nhẹ — cực hợp phong cách layering Smart-Casual thanh lịch đi phố cổ & cà phê.',
+    packingTips: [
+      'Kết hợp áo sơ mi/thun bên trong kèm áo khoác hoặc blazer tạo phom đứng lịch sự.',
+      'Tông màu trung tính (be, xám than, navy, đen) lên ảnh cực hợp kiến trúc phố cổ Hà Nội.',
+      'Mang quần dài chất vải dày vừa để giữ ấm khi di chuyển buổi tối.',
+    ],
+  },
+  danang: {
+    id: 'danang',
+    name: 'Đà Nẵng – Hội An',
+    region: 'Duyên hải Miền Trung',
+    tempRange: '24°C – 31°C',
+    climate: 'warm',
+    needsLayering: false,
+    allowShorts: true,
+    weatherSummary: 'Ban ngày nắng đẹp gần biển, buổi tối dạo phố cổ Hội An mát gió — cần set đồ linh hoạt cả năng động lẫn chụp ảnh.',
+    packingTips: [
+      'Tông kem, trắng ngà và xanh denim cực nổi bật bên nền tường vàng phố cổ Hội An.',
+      'Chỉ cần 2 quần đa dụng xoay vòng với 3 áo nhẹ là đủ đẹp cả chuyến đi mà vali dưới 3kg.',
+      'Mang giày êm chân cho lịch trình đi bộ cầu Rồng và phố cổ buổi tối.',
+    ],
+  },
+  sapa: {
+    id: 'sapa',
+    name: 'Sa Pa',
+    region: 'Vùng núi Tây Bắc',
+    tempRange: '9°C – 16°C',
+    climate: 'cold',
+    needsLayering: true,
+    allowShorts: false,
+    weatherSummary: 'Không khí lạnh rõ rệt và nhiều sương mù — bắt buộc có áo khoác giữ ấm tốt và quần dài chắn gió.',
+    packingTips: [
+      'Bắt buộc mang áo khoác cản gió hoặc lớp ngoài giữ nhiệt cho buổi sáng săn mây.',
+      'Phối nhiều lớp mỏng bên trong giúp linh hoạt cởi bớt khi trưa hửng nắng.',
+      'Ưu tiên giày thể thao bám tốt, tránh giày vải mỏng khi trời có sương ẩm.',
+    ],
+  },
+  saigon: {
+    id: 'saigon',
+    name: 'TP. Hồ Chí Minh',
+    region: 'Đô thị năng động',
+    tempRange: '26°C – 34°C',
+    climate: 'hot_city',
+    needsLayering: false,
+    allowShorts: true,
+    weatherSummary: 'Nắng ấm ban ngày, điều hòa mát trong văn phòng/quán cà phê — ưu tiên phom gọn thấm hút mồ hôi tốt.',
+    packingTips: [
+      'Chất liệu cotton thoáng khí, hạn chế lớp vải quá dày khi di chuyển ngoài trời.',
+      'Một chiếc sơ mi hoặc polo phom gọn giúp chuyển đổi nhanh từ công tác sang cà phê tối.',
+      'Ưu tiên giày nhẹ dễ mang khi di chuyển giữa nhiều quận trung tâm.',
+    ],
+  },
+};
+
+const ACTIVITY_LABELS = {
+  cafe_checkin: 'Cà phê & Chụp ảnh',
+  beach_resort: 'Biển & Nghỉ dưỡng',
+  business_meeting: 'Công tác & Gặp đối tác',
+  evening_dinner: 'Tiệc tối & Hẹn hò',
+  outdoor_explore: 'Khám phá & Dạo phố',
+};
+
+function isShortGarment(item) {
+  const txt = `${item?.name || ''} ${item?.subCategory || ''}`.toLowerCase();
+  return /short|quần đùi|lửng/.test(txt);
+}
+
+function isBreathableGarment(item) {
+  const txt = `${item?.name || ''} ${item?.subCategory || ''} ${item?.material || ''}`.toLowerCase();
+  return /cotton|linen|thun|polo|sơ mi|short|mát|thoáng/.test(txt);
+}
+
+function isFormalOrSmart(item) {
+  const txt = `${item?.name || ''} ${item?.subCategory || ''}`.toLowerCase();
+  const styles = item?.styles || [];
+  const occs = item?.occasions || [];
+  return /sơ mi|blazer|tây|âu|kaki|polo|loafer/.test(txt) || styles.includes('smart-casual') || occs.includes('di-lam');
+}
+
+function isHeavyOrLongSleeve(item) {
+  const txt = `${item?.name || ''} ${item?.subCategory || ''} ${item?.material || ''}`.toLowerCase();
+  return /tay dài|dài tay|waffle|len|nỉ|sweater|hoodie|cardigan|lông/.test(txt);
+}
+
+function scoreItemForTrip(item, dest, activities, anchorColors, profile) {
+  let score = 70;
+  const isShort = isShortGarment(item);
+  if (!dest.allowShorts && isShort) score -= 50;
+  if (dest.climate === 'hot_beach' && isShort && item.category === 'bottom') score += 14;
+  if (dest.climate === 'hot_beach' || dest.climate === 'hot_city') {
+    if (isHeavyOrLongSleeve(item)) score -= 28;
+    if (isBreathableGarment(item)) score += 10;
+  }
+  if ((dest.climate === 'cool' || dest.climate === 'cold') && item.category === 'outerwear') score += 18;
+  if ((dest.climate === 'cool' || dest.climate === 'cold') && isHeavyOrLongSleeve(item)) score += 12;
+  if ((activities.includes('business_meeting') || activities.includes('evening_dinner')) && isFormalOrSmart(item)) {
+    score += 14;
+  }
+  if ((activities.includes('cafe_checkin') || activities.includes('outdoor_explore')) && (item.occasions || []).includes('di-choi')) {
+    score += 8;
+  }
+  for (const ac of anchorColors) {
+    const h = HARMONY_PAIRS[ac]?.[item.color] ?? 84;
+    score += (h - 84) * 0.4;
+  }
+  if (profile && item.variants) {
+    const pf = computePersonalFitScore(item, profile);
+    score += (pf.score - 80) * 0.35;
+  }
+  return Math.round(score);
+}
+
+export function runTripPacker(
+  { destination = 'dalat', days = 3, gender = 'all', activities = ['cafe_checkin', 'outdoor_explore'], useCloset = true } = {},
+  products = [],
+  closet = [],
+  profile = null
+) {
+  const dest = TRIP_DESTINATIONS[destination] || TRIP_DESTINATIONS.dalat;
+  const safeDays = Math.max(2, Math.min(7, Math.round(Number(days) || 3)));
+  const safeActivities = Array.isArray(activities) && activities.length > 0 ? activities : ['cafe_checkin', 'outdoor_explore'];
+  const cleanGender = ['nam', 'nu'].includes(gender) ? gender : 'all';
+
+  const needsSmartLayer =
+    dest.needsLayering || safeActivities.includes('business_meeting') || safeActivities.includes('evening_dinner');
+
+  const quotas = {
+    top: Math.min(4, Math.max(2, Math.ceil(safeDays * 0.7))),
+    bottom: Math.min(3, Math.max(2, Math.ceil(safeDays * 0.5))),
+    outerwear: needsSmartLayer ? (dest.climate === 'cold' && safeDays >= 4 ? 2 : 1) : 0,
+    footwear: 1,
+  };
+
+  const packingList = [];
+  const usedIds = new Set();
+  const anchorColors = [];
+
+  // 1) Prioritize user's existing closet items first (so the customer packs smartly before buying)
+  const closetBySlot = { top: [], bottom: [], outerwear: [], footwear: [] };
+  if (useCloset && Array.isArray(closet) && closet.length > 0) {
+    for (const ci of closet) {
+      const cat = ci.category;
+      if (!closetBySlot[cat]) continue;
+      if (!dest.allowShorts && isShortGarment(ci)) continue;
+      const sc = scoreItemForTrip(ci, dest, safeActivities, anchorColors, null);
+      closetBySlot[cat].push({ item: ci, score: sc });
+    }
+    for (const cat of Object.keys(closetBySlot)) {
+      closetBySlot[cat].sort((a, b) => b.score - a.score);
+      // Leave at least 1 gap across top/outerwear when weather demands a fresh piece or closet lacks enough items
+      const maxFromCloset =
+        cat === 'outerwear' ? Math.min(quotas[cat], closetBySlot[cat].length)
+        : cat === 'top' ? Math.min(Math.max(1, quotas[cat] - 1), closetBySlot[cat].length)
+        : Math.min(quotas[cat], closetBySlot[cat].length);
+
+      for (let i = 0; i < maxFromCloset; i++) {
+        const picked = closetBySlot[cat][i].item;
+        packingList.push({
+          id: picked.id,
+          source: 'closet',
+          category: picked.category,
+          categoryLabel: CATEGORY_LABELS[picked.category] || picked.category,
+          name: picked.name,
+          subCategory: picked.subCategory,
+          color: picked.color,
+          colorLabel: picked.colorLabel,
+          colorHex: picked.colorHex,
+          image: picked.image,
+          price: 0,
+          recommendedSize: null,
+          reason: `Sẵn có trong Tủ đồ của bạn · Hợp thời tiết ${dest.name}`,
+        });
+        usedIds.add(picked.id);
+        if (picked.color) anchorColors.push(picked.color);
+      }
+    }
+  }
+
+  // 2) Fill remaining capsule gaps with in-stock FITMATE products
+  const eligibleShop = products.filter((p) => {
+    if (!isInStock(p)) return false;
+    if (cleanGender !== 'all' && p.gender && p.gender !== cleanGender && p.gender !== 'unisex') return false;
+    if (!dest.allowShorts && isShortGarment(p)) return false;
+    return true;
+  });
+
+  const countInSlot = (cat) => packingList.filter((x) => x.category === cat).length;
+
+  for (const cat of ['outerwear', 'top', 'bottom', 'footwear']) {
+    const missingCount = Math.max(0, quotas[cat] - countInSlot(cat));
+    if (missingCount === 0) continue;
+
+    const candidates = eligibleShop
+      .filter((p) => p.category === cat && !usedIds.has(p.id))
+      .map((p) => ({ p, score: scoreItemForTrip(p, dest, safeActivities, anchorColors, profile) }))
+      .sort((a, b) => b.score - a.score || (b.p.soldCount || 0) - (a.p.soldCount || 0));
+
+    // Avoid duplicate colors inside the same slot for maximum versatility
+    const pickedColors = new Set(packingList.filter((x) => x.category === cat).map((x) => x.color));
+    let added = 0;
+    for (const c of candidates) {
+      if (added >= missingCount) break;
+      if (pickedColors.has(c.p.color) && candidates.length > missingCount + 2) continue;
+
+      const sizeAdvice = profile ? adviseSize(c.p, profile) : null;
+      const fallbackSize = c.p.variants?.find((v) => v.stock > 0)?.size || 'M';
+      const recSize =
+        sizeAdvice?.recommendedSize && isInStock(c.p, sizeAdvice.recommendedSize)
+          ? sizeAdvice.recommendedSize
+          : fallbackSize;
+
+      const slotReason =
+        cat === 'outerwear'
+          ? `Bổ sung lớp khoác giữ ấm cho ${dest.name} (${dest.tempRange})`
+          : cat === 'top'
+          ? `Mảnh ghép dễ xoay vòng nhiều ngày, hợp phối với đồ sẵn có trong vali`
+          : cat === 'bottom'
+          ? `Quần đa dụng tôn dáng, ghép hợp mọi mẫu áo trong lịch trình`
+          : `Giày êm chân đi bộ cả ngày tại ${dest.name}`;
+
+      packingList.push({
+        id: c.p.id,
+        productId: c.p.id,
+        sku: c.p.sku,
+        source: 'shop',
+        category: c.p.category,
+        categoryLabel: CATEGORY_LABELS[c.p.category] || c.p.category,
+        name: c.p.name,
+        subCategory: c.p.subCategory,
+        color: c.p.color,
+        colorLabel: c.p.colorLabel,
+        colorHex: c.p.colorHex,
+        image: c.p.images?.[0] || c.p.image,
+        price: c.p.price,
+        originalPrice: c.p.originalPrice || c.p.price,
+        recommendedSize: recSize,
+        variants: c.p.variants,
+        reason: slotReason,
+      });
+      usedIds.add(c.p.id);
+      pickedColors.add(c.p.color);
+      if (c.p.color) anchorColors.push(c.p.color);
+      added += 1;
+    }
+  }
+
+  // 3) Build Day-by-Day Rotation Itinerary (Ngày 1 .. Ngày N)
+  const tops = packingList.filter((x) => x.category === 'top');
+  const bottoms = packingList.filter((x) => x.category === 'bottom');
+  const outers = packingList.filter((x) => x.category === 'outerwear');
+  const shoes = packingList.filter((x) => x.category === 'footwear');
+
+  const itinerary = [];
+  for (let d = 0; d < safeDays; d++) {
+    const actSlug = safeActivities[d % safeActivities.length];
+    const actLabel = ACTIVITY_LABELS[actSlug] || 'Khám phá & Dạo phố';
+    const dayItems = [];
+    if (tops.length) dayItems.push(tops[d % tops.length]);
+    if (bottoms.length) dayItems.push(bottoms[(d + Math.floor(d / Math.max(1, tops.length))) % bottoms.length]);
+    if (outers.length && (dest.needsLayering || actSlug === 'evening_dinner' || actSlug === 'business_meeting' || d === 0)) {
+      dayItems.push(outers[d % outers.length]);
+    }
+    if (shoes.length) dayItems.push(shoes[d % shoes.length]);
+
+    itinerary.push({
+      day: d + 1,
+      title: d === 0 ? `Ngày 1 · Di chuyển & ${actLabel}` : d === safeDays - 1 ? `Ngày ${d + 1} · ${actLabel} & Về nhà` : `Ngày ${d + 1} · ${actLabel}`,
+      activity: actLabel,
+      items: dayItems,
+      note:
+        dest.needsLayering && outers.length
+          ? `Sáng/tối trời ${dest.tempRange} — khoác thêm ${outers[d % outers.length].name} để vừa ấm vừa lên phom.`
+          : `Phối gọn nhẹ thoáng mát cho lịch trình ${actLabel.toLowerCase()} tại ${dest.name}.`,
+    });
+  }
+
+  const closetItems = packingList.filter((x) => x.source === 'closet');
+  const missingItems = packingList.filter((x) => x.source === 'shop');
+  const missingSubtotal = missingItems.reduce((s, x) => s + Number(x.price || 0), 0);
+  const comboDiscountPct = missingItems.length >= 2 ? 12 : 0;
+  const missingDiscountVnd = Math.round((missingSubtotal * comboDiscountPct) / 100);
+  const missingFinalTotal = Math.max(0, missingSubtotal - missingDiscountVnd);
+  const uniqueOutfitsPossible = Math.max(safeDays, tops.length * Math.max(1, bottoms.length) * Math.max(1, outers.length));
+  const weightEstimateKg = Math.round((tops.length * 0.22 + bottoms.length * 0.42 + outers.length * 0.55 + shoes.length * 0.72) * 10) / 10;
+
+  return {
+    destination: dest,
+    days: safeDays,
+    gender: cleanGender,
+    activities: safeActivities.map((a) => ({ id: a, label: ACTIVITY_LABELS[a] || a })),
+    useCloset: Boolean(useCloset),
+    summary: {
+      totalPieces: packingList.length,
+      closetPiecesCount: closetItems.length,
+      missingPiecesCount: missingItems.length,
+      uniqueOutfitsPossible,
+      weightEstimateKg,
+      missingSubtotal,
+      comboDiscountPct,
+      missingDiscountVnd,
+      missingFinalTotal,
+      cabinFriendly: weightEstimateKg <= 7,
+    },
+    closetItems,
+    missingItems,
+    packingList,
+    itinerary,
+    availableDestinations: Object.values(TRIP_DESTINATIONS),
   };
 }

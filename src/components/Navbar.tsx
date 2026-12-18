@@ -387,23 +387,39 @@ export function Navbar() {
             >
               {vi ? 'TỦ ĐỒ' : 'CLOSET'}
             </Link>
+            <Link
+              to="/trip-packer"
+              className={`px-3 font-medium tracking-wide transition hover:text-white ${
+                pathname === '/trip-packer' ? 'text-white font-semibold' : ''
+              }`}
+            >
+              {vi ? 'XẾP VALI' : 'TRIP PACKER'}
+            </Link>
+            <Link
+              to="/poll"
+              className={`px-3 font-medium tracking-wide transition hover:text-white ${
+                pathname.startsWith('/poll') ? 'text-white font-semibold' : ''
+              }`}
+            >
+              {vi ? 'BÌNH CHỌN QR' : 'LIVE POLL'}
+            </Link>
             {(user?.role === 'admin' || user?.role === 'staff') && (
               <Link
                 to="/admin"
                 className="pl-3 font-semibold tracking-wide text-amber-300 transition hover:text-white"
               >
-                {user.role === 'admin' ? 'SELLER CENTER' : 'VẬN HÀNH Q.1'}
+                {user.role === 'admin' ? 'SELLER CENTER' : 'VẬN HÀNH KHO'}
               </Link>
             )}
           </div>
 
-          {/* Right: Cửa hàng Q.1 | Tra cứu đơn | VN */}
+          {/* Right: Xếp Vali | Tra cứu đơn | VN */}
           <div className="flex items-center divide-x divide-white/25">
             <Link
-              to="/stores"
+              to="/trip-packer"
               className="pr-3 font-medium transition hover:text-white"
             >
-              {vi ? 'Cửa hàng Q.1' : 'Saigon Store'}
+              {vi ? 'Xếp Vali Du Lịch' : 'Trip Packer'}
             </Link>
 
             <Link
@@ -790,12 +806,10 @@ export function Navbar() {
                       className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-bold text-[#2F45C5] hover:bg-[#EEF3FF]"
                     >
                       {user.role === 'admin'
-                        ? vi
-                          ? 'Seller Center (Admin)'
-                          : 'Seller Center (Admin)'
+                        ? 'Seller Center (Admin)'
                         : vi
-                        ? 'Vận hành Quầy Q.1 (Staff)'
-                        : 'Store Ops (Staff)'}
+                        ? 'Vận hành Kho Online (Staff)'
+                        : 'Warehouse Ops (Staff)'}
                     </Link>
                   )}
                   <button
@@ -956,26 +970,29 @@ export function Navbar() {
         )}
       </div>
 
-      {/* 4. Calm Single-Line Dark Announcement Strip (Coolmate style) */}
+      {/* 4. Calm Single-Line Dark Announcement Strip (100% Online E-Commerce) */}
       <div className="bg-[#525252] px-4 py-1.5 text-center text-[11.5px] font-semibold tracking-wider text-white/95 uppercase">
         {vi
-          ? 'MIỄN PHÍ VẬN CHUYỂN ĐƠN TỪ 399K · GIAO HỎA TỐC 2H QUẬN 1 · ĐỔI TRẢ 15 NGÀY'
-          : 'FREE SHIPPING OVER 399K · 2H SAIGON EXPRESS · 15-DAY EASY EXCHANGE'}
+          ? 'MIỄN PHÍ VẬN CHUYỂN ĐƠN TỪ 399K · GIAO HỎA TỐC 2H TP.HCM · ĐỔI TRẢ TẬN NƠI 15 NGÀY'
+          : 'FREE SHIPPING OVER 399K · 2H HCMC EXPRESS · 15-DAY DOORSTEP EXCHANGE'}
       </div>
 
-      {/* 5. Mobile / Tablet Slide-Down Drawer (includes About, Stores & VN/EN Language Switcher!) */}
+      {/* 5. Mobile / Tablet Slide-Down Drawer */}
       {mobileOpen && (
         <div className="max-h-[80vh] overflow-y-auto border-b border-[#E4E7F1] bg-white px-4 py-4 lg:hidden space-y-4 shadow-xl">
           {/* Mobile Language Switcher + Top Utility Links */}
           <div className="flex items-center justify-between gap-2 rounded-xl bg-[#545863] px-3 py-2 text-[12px] font-semibold text-white">
             <div className="flex items-center gap-3">
-              <Link to="/about" onClick={() => setMobileOpen(false)} className="hover:underline">
-                {vi ? 'Giới thiệu' : 'About'}
+              <Link to="/trip-packer" onClick={() => setMobileOpen(false)} className="hover:underline">
+                {vi ? 'Xếp Vali' : 'Trip Packer'}
               </Link>
               <span className="text-white/35">|</span>
-              <Link to="/stores" onClick={() => setMobileOpen(false)} className="inline-flex items-center gap-1 hover:underline">
-                <MapPin className="h-3.5 w-3.5" />
-                {vi ? 'Cửa hàng' : 'Stores'}
+              <Link to="/poll" onClick={() => setMobileOpen(false)} className="hover:underline">
+                {vi ? 'Bình chọn QR' : 'QR Poll'}
+              </Link>
+              <span className="text-white/35">|</span>
+              <Link to="/about" onClick={() => setMobileOpen(false)} className="hover:underline">
+                {vi ? 'Giới thiệu' : 'About'}
               </Link>
             </div>
             <button

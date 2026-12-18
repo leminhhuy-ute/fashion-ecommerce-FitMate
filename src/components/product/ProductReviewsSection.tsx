@@ -9,6 +9,7 @@ interface ProductReviewsSectionProps {
   reviews: ProductReview[];
   setReviews: React.Dispatch<React.SetStateAction<ProductReview[]>>;
   fitBreakdown: { tightPct: number; perfectPct: number; loosePct: number };
+  setFitBreakdown?: React.Dispatch<React.SetStateAction<{ tightPct: number; perfectPct: number; loosePct: number }>>;
   activeVariants: Product['variants'];
   selectedSize: string;
   heightCm: number;
@@ -28,6 +29,7 @@ export function ProductReviewsSection({
   reviews,
   setReviews,
   fitBreakdown,
+  setFitBreakdown,
   activeVariants,
   selectedSize,
   heightCm,
@@ -184,6 +186,9 @@ export function ProductReviewsSection({
                 photos: revPhotos,
               });
               setReviews(res.reviews);
+              if (res.fitBreakdown && setFitBreakdown) {
+                setFitBreakdown(res.fitBreakdown);
+              }
               setProduct((prev) => (prev ? { ...prev, rating: res.rating, reviewCount: res.reviewCount } : prev));
               setRevComment('');
               setRevPhotos([]);
@@ -330,55 +335,112 @@ export function ProductReviewsSection({
       )}
 
       {/* Filter Chips: Star / Fit / Photos + Purchased Size */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            { id: 'all', label: vi ? `Tất cả (${reviews.length})` : `All (${reviews.length})` },
-            {
-              id: 'photos',
-              label: vi
-                ? `Có ảnh thật (${reviews.filter((r) => (r.photos?.length || 0) > 0).length})`
-                : `With Photos (${reviews.filter((r) => (r.photos?.length || 0) > 0).length})`,
-            },
-            { id: 'similar', label: vi ? 'Gần dáng tôi' : 'Similar to My Build' },
-            { id: 'perfect', label: vi ? 'Mặc chuẩn size' : 'True to size' },
-            { id: 'loose', label: vi ? 'Hơi rộng' : 'Runs loose' },
-            { id: 'tight', label: vi ? 'Hơi chật' : 'Runs snug' },
-            { id: '5', label: '5 Sao' },
-          ].map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setReviewFilter(f.id as any)}
-              className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition cursor-pointer ${
-                reviewFilter === f.id
-                  ? 'bg-[#141722] text-white'
-                  : 'border border-[#E5E7EB] bg-[#FAFAFB] text-[#596070] hover:border-[#141722]'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+      {(() => {
+        const myH = heightCm || profile?.measurements?.heightCm || 170;
+        const myW = weightKg || profile?.measurements?.weightKg || 64;
+        const isFitTwin = (r: ProductReview) =>
+          Boolean(r.heightCm && r.weightKg && Math.abs(r.heightCm - myH) <= 5 && Math.abs(r.weightKg - myW) <= 5);
+        const fitTwinCount = reviews.filter(isFitTwin).length;
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-          <span className="font-semibold text-[#596070] mr-1">{vi ? 'Lọc theo size mua:' : 'Filter by size:'}</span>
-          {['all', ...Array.from(new Set(activeVariants.map((v) => v.size)))].map((sz) => (
-            <button
-              key={`rev-sz-${sz}`}
-              type="button"
-              onClick={() => setReviewSizeFilter(sz)}
-              className={`rounded-lg border px-2.5 py-1 font-bold transition cursor-pointer ${
-                reviewSizeFilter === sz
-                  ? 'border-[#2F45C5] bg-[#EEF3FF] text-[#2F45C5]'
-                  : 'border-[#E5E7EB] bg-white text-[#596070] hover:border-[#141722]'
-              }`}
-            >
-              {sz === 'all' ? (vi ? 'Mọi size' : 'All') : `Size ${sz}`}
-            </button>
-          ))}
-        </div>
-      </div>
+        return (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: 'all', label: vi ? `Tất cả (${reviews.length})` : `All (${reviews.length})` },
+                  {
+                    id: 'similar',
+                    label: vi
+                      ? `Vóc dáng giống tôi (${fitTwinCount})`
+                      : `My Fit-Twins (${fitTwinCount})`,
+                  },
+                  {
+                    id: 'photos',
+                    label: vi
+                      ? `Có ảnh thật (${reviews.filter((r) => (r.photos?.length || 0) > 0).length})`
+                      : `With Photos (${reviews.filter((r) => (r.photos?.length || 0) > 0).length})`,
+                  },
+                  { id: 'perfect', label: vi ? 'Mặc chuẩn size' : 'True to size' },
+                  { id: 'loose', label: vi ? 'Hơi rộng' : 'Runs loose' },
+                  { id: 'tight', label: vi ? 'Hơi chật' : 'Runs snug' },
+                  { id: '5', label: '5 Sao' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setReviewFilter(f.id as any)}
+                    className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition cursor-pointer ${
+                      reviewFilter === f.id
+                        ? f.id === 'similar'
+                          ? 'bg-[#2F45C5] text-white'
+                          : 'bg-[#141722] text-white'
+                        : f.id === 'similar'
+                        ? 'border border-[#C7D4FF] bg-[#F5F8FF] text-[#2F45C5] hover:border-[#2F45C5]'
+                        : 'border border-[#E5E7EB] bg-[#FAFAFB] text-[#596070] hover:border-[#141722]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                <span className="font-semibold text-[#596070] mr-1">{vi ? 'Lọc theo size mua:' : 'Filter by size:'}</span>
+                {['all', ...Array.from(new Set(activeVariants.map((v) => v.size)))].map((sz) => (
+                  <button
+                    key={`rev-sz-${sz}`}
+                    type="button"
+                    onClick={() => setReviewSizeFilter(sz)}
+                    className={`rounded-lg border px-2.5 py-1 font-bold transition cursor-pointer ${
+                      reviewSizeFilter === sz
+                        ? 'border-[#2F45C5] bg-[#EEF3FF] text-[#2F45C5]'
+                        : 'border-[#E5E7EB] bg-white text-[#596070] hover:border-[#141722]'
+                    }`}
+                  >
+                    {sz === 'all' ? (vi ? 'Mọi size' : 'All') : `Size ${sz}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {reviewFilter === 'similar' && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4FF] bg-[#F8FAFF] px-4 py-2.5 text-[12.5px]">
+                <span className="font-semibold text-[#1E3A8A]">
+                  {vi
+                    ? `Đang lọc khách có chiều cao ${myH - 5}–${myH + 5}cm & cân nặng ${myW - 5}–${myW + 5}kg (chênh ±5cm / ±5kg):`
+                    : `Filtering buyers within ${myH - 5}–${myH + 5}cm & ${myW - 5}–${myW + 5}kg (±5cm / ±5kg):`}
+                </span>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 font-bold text-[#141722]">
+                    <span>Cao</span>
+                    <input
+                      type="number"
+                      min={140}
+                      max={200}
+                      value={myH}
+                      onChange={(e) => setHeightCm(Number(e.target.value) || 170)}
+                      className="h-7 w-16 rounded-lg border border-[#C7D4FF] bg-white px-2 text-center text-[12px] font-bold"
+                    />
+                    <span className="text-[#596070]">cm</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-bold text-[#141722]">
+                    <span>Nặng</span>
+                    <input
+                      type="number"
+                      min={38}
+                      max={120}
+                      value={myW}
+                      onChange={(e) => setWeightKg(Number(e.target.value) || 64)}
+                      className="h-7 w-16 rounded-lg border border-[#C7D4FF] bg-white px-2 text-center text-[12px] font-bold"
+                    />
+                    <span className="text-[#596070]">kg</span>
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Reviews List */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -391,24 +453,40 @@ export function ProductReviewsSection({
             if (reviewFilter === 'tight' && r.fit !== 'tight') return false;
             if (reviewFilter === 'photos' && (!r.photos || r.photos.length === 0)) return false;
             if (reviewFilter === 'similar') {
-              const myH = profile?.measurements?.heightCm || 170;
-              const myW = profile?.measurements?.weightKg || 64;
+              const myH = heightCm || profile?.measurements?.heightCm || 170;
+              const myW = weightKg || profile?.measurements?.weightKg || 64;
               if (!r.heightCm || !r.weightKg) return false;
-              if (Math.abs(r.heightCm - myH) > 7 || Math.abs(r.weightKg - myW) > 8) return false;
+              if (Math.abs(r.heightCm - myH) > 5 || Math.abs(r.weightKg - myW) > 5) return false;
             }
             if (reviewSizeFilter !== 'all' && r.purchasedSize !== reviewSizeFilter) return false;
             return true;
           })
-          .map((r) => (
-            <div key={r.id} className="rounded-2xl border border-[#E4E7F1] bg-[#FAFAFC] p-4 space-y-2.5">
+          .map((r) => {
+            const myH = heightCm || profile?.measurements?.heightCm || 170;
+            const myW = weightKg || profile?.measurements?.weightKg || 64;
+            const matchedTwin = Boolean(
+              r.heightCm && r.weightKg && Math.abs(r.heightCm - myH) <= 5 && Math.abs(r.weightKg - myW) <= 5
+            );
+            return (
+            <div
+              key={r.id}
+              className={`rounded-2xl border p-4 space-y-2.5 ${
+                matchedTwin ? 'border-[#C7D4FF] bg-[#F8FAFF]' : 'border-[#E4E7F1] bg-[#FAFAFC]'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-heading text-[14.5px] font-bold text-[#222637]">{r.author}</span>
                     {r.verifiedPurchase && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
                         <CheckCircle2 className="h-3 w-3" />
                         {vi ? 'Đã mua tại FitMate' : 'Verified Buyer'}
+                      </span>
+                    )}
+                    {matchedTwin && (
+                      <span className="rounded-full bg-[#EEF3FF] px-2 py-0.5 text-[11px] font-extrabold text-[#2F45C5]">
+                        {vi ? 'Vóc dáng giống bạn' : 'Fit-Twin'}
                       </span>
                     )}
                   </div>
@@ -472,7 +550,8 @@ export function ProductReviewsSection({
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
       </div>
 
       {/* Review Photo Lightbox */}
