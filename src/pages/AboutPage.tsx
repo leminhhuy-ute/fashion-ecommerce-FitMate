@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles,
@@ -82,14 +82,14 @@ const HISTORY_TIMELINE = [
   {
     period: 'Quý 2 / 2025',
     periodEn: 'Q2 / 2025',
-    titleVi: 'Khai trương Cửa hàng FitMate tại Quận 1, Sài Gòn',
+    titleVi: 'Phát triển trải nghiệm mua sắm FitMate',
     titleEn: 'Opening FitMate Boutique in District 1, Saigon',
     descVi:
-      'Đưa trải nghiệm mua sắm trực tiếp vào không gian cửa hàng duy nhất tại 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM. Khách hàng có thể đặt giữ size trên web, ghé thử trực tiếp chất liệu, nhận đơn Click & Collect 0đ hoặc đổi size lấy liền trong 5 phút.',
+      'Khách có thể tham khảo bảng số đo và đặt hàng trên website.',
     descEn:
-      'Opening our flagship boutique at 124 Nguyen Trai, District 1, HCMC—offering personal fitting rooms, free 2-hour Click & Collect, and 5-minute size swaps.',
-    highlightVi: 'Cửa hàng Quận 1, Sài Gòn · Nhận đồ 0đ sau 2 giờ & giao toàn quốc',
-    highlightEn: 'District 1 Saigon Boutique · 2-hour pickup & nationwide shipping',
+      'FitMate helps shoppers explore sizing and order online.',
+    highlightVi: 'Mua sắm trực tuyến',
+    highlightEn: 'Shop online',
     image: '/images/store-hcm.jpg',
   },
   {
@@ -129,7 +129,7 @@ const FITMATE_EXCLUSIVE_LINES = [
 ];
 
 export function AboutPage() {
-  const { lang, products } = useApp();
+  const { lang, products, meta } = useApp();
   const vi = lang === 'vi';
   const lineCount = new Set(products.map((p) => p.brand).filter(Boolean)).size || 5;
 
@@ -328,7 +328,7 @@ export function AboutPage() {
             { num: '2023', label: vi ? 'Năm thành lập thương hiệu' : 'Year Founded' },
             { num: `${products.length || 122}+`, label: vi ? 'Thiết kế độc quyền' : 'Exclusive Styles' },
             { num: `${lineCount} Dòng`, label: vi ? 'Hệ sinh thái FITMATE' : 'FITMATE Product Lines' },
-            { num: 'Quận 1', label: vi ? 'Cửa hàng duy nhất tại Sài Gòn' : 'Single Saigon Boutique' },
+            { num: 'FitMate', label: vi ? 'Mua sắm trực tuyến' : 'Shop online' },
             { num: '98,4%', label: vi ? 'Khách hài lòng kích cỡ' : 'Size Satisfaction' },
             { num: '15 ngày', label: vi ? 'Đổi size tận nơi miễn phí' : 'Free Doorstep Exchange' },
           ].map((m) => (
@@ -614,11 +614,11 @@ export function AboutPage() {
           <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3 text-[14px] text-[#5A6075]">
             {[
               vi
-                ? 'Miễn phí vận chuyển toàn quốc từ kho Sài Gòn cho đơn hàng từ 399.000đ (giao nội thành TP.HCM trong ngày hoặc 1–2 ngày). Khách được mở kiểm tra đúng mẫu, đúng size trước khi thanh toán COD.'
-                : 'Free nationwide shipping from our Saigon store on orders from 399,000 VND. Inspect your items upon delivery before paying COD.',
+                ? 'Phí giao tiêu chuẩn được tính khi thanh toán.'
+                : 'Standard shipping fees are calculated at checkout.',
               vi
-                ? 'Hỗ trợ đổi size / đổi màu tận nhà trên toàn quốc trong vòng 15 ngày hoặc đổi lấy liền trong 5 phút tại cửa hàng FitMate Quận 1, Sài Gòn (nguyên tem mác). Miễn phí 100% hai chiều nếu lỗi nhà sản xuất.'
-                : 'Doorstep size/color exchange within 15 days nationwide or instant 5-minute swap at our District 1 Saigon boutique.',
+                ? 'Xem tùy chọn đổi size hoặc đổi màu trong mục tra cứu đơn hàng.'
+                : 'See size and color exchange options in order tracking.',
               vi
                 ? 'Thành viên FitClub nhận ngay Voucher FITCLUB50K (-50.000đ), ưu đãi thăng hạng thành viên và tích điểm thưởng hoàn tiền trên mọi đơn hàng giao hoàn tất.'
                 : 'FitClub members receive FITCLUB50K (-50,000 VND), tier perks, and cashback loyalty points on delivered orders.',
@@ -631,11 +631,11 @@ export function AboutPage() {
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E7F1] pt-5">
-            <Link to="/stores" className="inline-flex items-center gap-1.5 font-heading text-[14px] font-bold text-[#4658CF] hover:underline">
+            {meta?.checkoutPolicy?.pickupAddress && (<Link to="/stores" className="inline-flex items-center gap-1.5 font-heading text-[14px] font-bold text-[#4658CF] hover:underline">
               <MapPin className="h-4 w-4" />
-              <span>{vi ? 'Xem địa chỉ & hình ảnh cửa hàng FitMate tại Quận 1, Sài Gòn' : 'View FitMate Boutique in District 1, Saigon'}</span>
+              <span>{vi ? 'Thông tin nhận tại cửa hàng' : 'Store pickup details'}</span>
               <ArrowRight className="h-4 w-4" />
-            </Link>
+            </Link>)}
             <Link to="/shop" className="btn-primary rounded-full px-6 text-[13.5px]">
               {vi ? 'Bắt đầu mua sắm →' : 'Start Shopping →'}
             </Link>

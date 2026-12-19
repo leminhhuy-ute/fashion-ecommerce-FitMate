@@ -253,7 +253,7 @@ export function FitFinderModal({
           <p className="flex items-center gap-1.5 text-[12px] font-semibold text-emerald-700">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span>
-              {recommendation.confidence}% khách hàng cùng vóc dáng chọn Size {recommendation.size} và hài lòng khi nhận hàng
+              Gợi ý dựa trên bảng số đo sản phẩm.
             </span>
           </p>
 

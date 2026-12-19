@@ -67,7 +67,7 @@ export async function sendOrderConfirmationEmail(order) {
       <div style="font-size:17px;font-weight:800;color:#2F45C5;margin-top:4px;">Tổng cộng: ${esc(vnd(order.total))}</div>
     </div>
     <p style="margin:18px 0 0;padding-top:12px;border-top:1px dashed #D4D4D8;font-size:12px;color:#6B7280;">
-      Hỗ trợ đổi size/màu tận nơi trong 15 ngày · Hotline: 1900 27 27 37 · Cửa hàng 124 Nguyễn Trãi, P. Bến Thành, Q.1, TP.HCM.
+      Hỗ trợ đổi size/màu tận nơi trong 15 ngày · Hotline: 1900 27 27 37.
     </p>
   </div>
 </div>`.trim();
