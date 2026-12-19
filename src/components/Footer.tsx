@@ -9,7 +9,7 @@ export function Footer() {
   const vi = lang === 'vi';
 
   return (
-    <footer className="mt-20 bg-[#11131A] text-white pb-20 md:pb-0">
+    <footer className="mt-20 bg-[#101A17] text-white pb-20 md:pb-0">
       {/* Top Service Highlights Bar */}
       <div className="border-b border-white/10">
         <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-4 px-4 py-6 sm:grid-cols-3 sm:px-6 lg:px-8">
@@ -150,8 +150,8 @@ export function Footer() {
               <FitMateLogo />
             </div>
             <div>
-              <p className="font-semibold text-white/85">© 2026 CÔNG TY TNHH THỜI TRANG FITMATE VIỆT NAM</p>
-              <p>Mã số doanh nghiệp: 0318294012 · Cấp tại Sở KH&amp;ĐT TP. Hồ Chí Minh</p>
+              <p className="font-semibold text-white/85">© 2026 CÔNG TY TNHH THỜI TRANG FITMATE VIỆT NAM · Mùa Lễ Hội Giáng Sinh</p>
+              <p>Mã số doanh nghiệp: 0318294012 · Kho vận Online TP. Hồ Chí Minh (100% Bán hàng trực tuyến)</p>
             </div>
           </div>
 

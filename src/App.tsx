@@ -15,6 +15,7 @@ import { FloatingSupportWidget } from './components/FloatingSupportWidget';
 import { PageSkeleton } from './components/PageSkeleton';
 import { BackToTopButton } from './components/BackToTopButton';
 import { FirstOrderWelcomeModal } from './components/FirstOrderWelcomeModal';
+import { HolidaySnowfall } from './components/HolidaySnowfall';
 import { HomePage } from './pages/HomePage';
 
 // Route-level code splitting keeps initial JS payload light & snappy (< 250 kB)
@@ -91,6 +92,7 @@ export default function App() {
     <BrowserRouter>
       <AppProvider>
         <div className="flex min-h-screen flex-col bg-white text-[#141722]">
+          <HolidaySnowfall />
           <ScrollToTop />
           <Navbar />
           <main className="flex-1">

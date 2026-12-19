@@ -21,10 +21,12 @@ import {
   ScanSearch,
   Scale,
   Check,
+  Snowflake,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FitMateLogo } from './FitMateLogo';
 import { NotificationBell } from './NotificationBell';
+import { getSnowEnabled, toggleSnowEnabled } from './HolidaySnowfall';
 import { formatVnd } from '../lib/api';
 import type { AppLang } from '../lib/i18n';
 
@@ -284,6 +286,7 @@ export function Navbar() {
   const [activeMega, setActiveMega] = useState<MegaKey | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [snowOn, setSnowOn] = useState<boolean>(() => getSnowEnabled());
   const [searchText, setSearchText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileAccordion, setMobileAccordion] = useState<MegaKey | null>('nam');
@@ -351,8 +354,8 @@ export function Navbar() {
       className="sticky top-0 z-50 bg-white/98 backdrop-blur-md shadow-[0_2px_14px_rgba(34,38,55,0.04)]"
       onMouseLeave={handleMegaLeave}
     >
-      {/* 1. Slim Top Utility Bar (Coolmate charcoal strip) */}
-      <div className="hidden lg:block relative z-30 bg-[#525252] text-[11px] text-white/90">
+      {/* 1. Slim Top Utility Bar (Festive Deep Evergreen Holiday Tone) */}
+      <div className="hidden lg:block relative z-30 bg-[#163128] text-[11px] text-white/90">
         <div className="mx-auto flex h-8 max-w-[1440px] items-center justify-between px-8">
           {/* Left: Brand Story, FitClub, Styling, Closet, Seller Center */}
           <div className="flex items-center divide-x divide-white/25">
@@ -413,11 +416,23 @@ export function Navbar() {
             )}
           </div>
 
-          {/* Right: Xếp Vali | Tra cứu đơn | VN */}
+          {/* Right: Tuyết rơi | Xếp Vali | Tra cứu đơn | VN */}
           <div className="flex items-center divide-x divide-white/25">
+            <button
+              type="button"
+              onClick={() => setSnowOn(toggleSnowEnabled())}
+              title={vi ? 'Bật hoặc tắt hiệu ứng tuyết rơi Giáng sinh' : 'Toggle holiday snowfall'}
+              className={`pr-3 inline-flex items-center gap-1 font-semibold transition cursor-pointer ${
+                snowOn ? 'text-[#FDE68A] hover:text-white' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Snowflake className="h-3 w-3" />
+              <span>{vi ? (snowOn ? 'Tuyết Noel' : 'Bật tuyết') : snowOn ? 'Snow On' : 'Snow Off'}</span>
+            </button>
+
             <Link
               to="/trip-packer"
-              className="pr-3 font-medium transition hover:text-white"
+              className="px-3 font-medium transition hover:text-white"
             >
               {vi ? 'Xếp Vali Du Lịch' : 'Trip Packer'}
             </Link>
@@ -560,11 +575,12 @@ export function Navbar() {
             <Link
               to="/shop?promo=true"
               onMouseEnter={() => setActiveMega(null)}
-              className="relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-extrabold tracking-wide text-[#E53935] hover:opacity-80 transition"
+              className="relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-extrabold tracking-wide text-[#B91C1C] hover:opacity-80 transition"
             >
-              <span className="relative">
-                SALE
-                <span className="absolute -top-2.5 -right-5 text-[9.5px] font-extrabold text-[#E53935]">-35%</span>
+              <span className="relative inline-flex items-center gap-1">
+                <Snowflake className="h-3.5 w-3.5 text-[#B91C1C]" />
+                <span>XMAS SALE</span>
+                <span className="absolute -top-2.5 -right-5 text-[9.5px] font-extrabold text-[#B91C1C]">-45%</span>
               </span>
             </Link>
           </nav>
@@ -970,11 +986,17 @@ export function Navbar() {
         )}
       </div>
 
-      {/* 4. Calm Single-Line Dark Announcement Strip (100% Online E-Commerce) */}
-      <div className="bg-[#525252] px-4 py-1.5 text-center text-[11.5px] font-semibold tracking-wider text-white/95 uppercase">
-        {vi
-          ? 'MIỄN PHÍ VẬN CHUYỂN ĐƠN TỪ 399K · GIAO HỎA TỐC 2H TP.HCM · ĐỔI TRẢ TẬN NƠI 15 NGÀY'
-          : 'FREE SHIPPING OVER 399K · 2H HCMC EXPRESS · 15-DAY DOORSTEP EXCHANGE'}
+      {/* 4. Festive Christmas Announcement Strip (100% Online E-Commerce) */}
+      <div className="bg-[#9E1D15] px-4 py-1.5 text-center text-[11px] sm:text-[11.5px] font-semibold tracking-wider text-[#FFF8EE] uppercase">
+        <span className="inline-flex items-center justify-center gap-1.5">
+          <Snowflake className="hidden sm:inline-block h-3 w-3 shrink-0 text-[#FDE68A]" />
+          <span>
+            {vi
+              ? 'FITMATE XMAS 2026 · GIẢM ĐẾN 45% · FREESHIP ĐƠN TỪ 399K · GIAO HỎA TỐC 2H TP.HCM · ĐỔI TRẢ TẬN NƠI 15 NGÀY'
+              : 'FITMATE XMAS 2026 · UP TO 45% OFF · FREE SHIPPING ≥399K · 2H HCMC EXPRESS · 15-DAY DOORSTEP EXCHANGE'}
+          </span>
+          <Snowflake className="hidden sm:inline-block h-3 w-3 shrink-0 text-[#FDE68A]" />
+        </span>
       </div>
 
       {/* 5. Mobile / Tablet Slide-Down Drawer */}

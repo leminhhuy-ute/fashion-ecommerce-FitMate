@@ -175,3 +175,31 @@ input[type="range"].fm-range::-webkit-slider-thumb {
   box-shadow: 0 2px 6px rgba(20, 23, 34, 0.28);
   cursor: pointer;
 }
+
+/* Subtle GPU-accelerated Christmas snowfall (respects prefers-reduced-motion) */
+@keyframes fm-snow-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--flake-opacity, 0.65);
+  }
+  88% {
+    opacity: var(--flake-opacity, 0.65);
+  }
+  100% {
+    transform: translate3d(var(--flake-drift, 32px), 106vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+.fm-snowflake {
+  position: fixed;
+  top: -12px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation-name: fm-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
