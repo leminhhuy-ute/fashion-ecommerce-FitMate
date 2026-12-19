@@ -45,7 +45,7 @@ export function ProductCard({ product }: { product: Product }) {
 
   const activeVariants = activeOpt.variants?.length ? activeOpt.variants : targetProduct.variants || [];
   const activeTotalStock = activeVariants.reduce((sum, v) => sum + (v.stock || 0), 0);
-  const outOfStock = activeTotalStock <= 0 && !targetProduct.inStock;
+  const outOfStock = activeTotalStock <= 0;
   const wished = wishlistIds.includes(targetProduct.id);
 
   const discountPct =
@@ -218,6 +218,7 @@ export function ProductCard({ product }: { product: Product }) {
                     key={v.size}
                     type="button"
                     disabled={disabled}
+                    aria-label={(vi ? 'Thêm vào giỏ size ' : 'Add size ') + v.size}
                     onClick={(e) => handleQuickSizeAdd(e, v.size)}
                     className={`min-w-[34px] rounded border px-2 py-1 text-[11px] font-bold transition ${
                       disabled

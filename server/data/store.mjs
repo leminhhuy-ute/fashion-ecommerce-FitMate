@@ -150,6 +150,17 @@ function getSqlite() {
       resolved_at TEXT,
       data_json TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS storefront_funnel (
+      event TEXT NOT NULL,
+      event_key TEXT NOT NULL,
+      session_id TEXT,
+      product_id TEXT,
+      utm_source TEXT,
+      utm_medium TEXT,
+      utm_campaign TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (event, event_key)
+    );
     CREATE TABLE IF NOT EXISTS rate_limits (
       bucket_key TEXT PRIMARY KEY,
       count INTEGER NOT NULL,
@@ -188,6 +199,20 @@ function getSqlite() {
 
 export function getRawSqliteConnection() {
   return getSqlite();
+}
+
+export function recordStorefrontEvent({ event, key, sessionId, productId, utm }) {
+  getSqlite().prepare(
+    'INSERT OR IGNORE INTO storefront_funnel VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(event, key, sessionId || null, productId || null, utm?.source || null,
+    utm?.medium || null, utm?.campaign || null, new Date().toISOString());
+}
+
+export function getStorefrontFunnel() {
+  return getSqlite().prepare(
+    'SELECT event, utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS count ' +
+    'FROM storefront_funnel GROUP BY event, utm_source, utm_medium, utm_campaign ORDER BY event, count DESC'
+  ).all();
 }
 
 export function getStorageInfo() {
@@ -845,6 +870,22 @@ function syncCatalogMetadata(raw) {
   return true;
 }
 
+function normalizeWaffleFits(products) {
+  let changed = false;
+  for (const product of products || []) {
+    if (!['FM-TOP-026', 'FM-TOP-035'].includes(product.sku) ||
+        !/oversize drop shoulder/i.test(product.description || '') ||
+        !/regular/i.test(product.fitLabel || '')) continue;
+    product.fit = 'relaxed';
+    product.fitLabel = 'Oversize · Vai rơi';
+    product.highlights = product.highlights?.map((highlight) => /phom chuẩn \(regular\)/i.test(highlight)
+      ? 'Thân áo rộng, vai rơi và tay dài tạo dáng buông tự nhiên.'
+      : highlight);
+    changed = true;
+  }
+  return changed;
+}
+
 function ensureSchemaMigrations(raw) {
   let migrated = syncCatalogMetadata(raw);
   if (!Array.isArray(raw.vouchers) || raw.vouchers.length === 0) {
@@ -1139,8 +1180,9 @@ export function loadDb() {
     const relational = hydrateFromRelationalTables(conn);
     if (relational) {
       const migrated = ensureSchemaMigrations(relational);
+      const corrected = normalizeWaffleFits(relational.products);
       cachedDb = relational;
-      if (migrated) saveDb(relational);
+      if (migrated || corrected) saveDb(relational);
       return cachedDb;
     }
 
@@ -1154,6 +1196,7 @@ export function loadDb() {
         const raw = JSON.parse(row.value);
         if (raw && raw.version === '5.6') {
           ensureSchemaMigrations(raw);
+          normalizeWaffleFits(raw.products);
           cachedDb = raw;
           saveDb(raw);
           return cachedDb;
@@ -1166,6 +1209,7 @@ export function loadDb() {
       const raw = JSON.parse(fs.readFileSync(LEGACY_JSON_PATH, 'utf-8'));
       if (raw && raw.version === '5.6') {
         ensureSchemaMigrations(raw);
+        normalizeWaffleFits(raw.products);
         cachedDb = raw;
         saveDb(raw);
         return cachedDb;
@@ -1175,11 +1219,12 @@ export function loadDb() {
     console.error('Initializing fresh normalized FitMate SQLite store:', err);
   }
   cachedDb = createInitialDb();
+  normalizeWaffleFits(cachedDb.products);
   saveDb(cachedDb);
   return cachedDb;
 }
 
-export function saveDb(db) {
+export function saveDb(db, storefrontEvent) {
   cachedDb = db;
   const conn = getSqlite();
   const now = new Date().toISOString();
@@ -1425,6 +1470,7 @@ export function saveDb(db) {
       }
     }
 
+    if (storefrontEvent) recordStorefrontEvent(storefrontEvent);
     conn.exec('COMMIT;');
   } catch (err) {
     try {
@@ -1449,10 +1495,12 @@ export function withDbTransaction(mutator) {
 
 export function resetDb() {
   const fresh = createInitialDb();
+  normalizeWaffleFits(fresh.products);
   const conn = getSqlite();
   conn.exec('DELETE FROM inventory_ledger;');
   conn.exec('DELETE FROM email_outbox;');
   conn.exec('DELETE FROM rate_limits;');
+  conn.exec('DELETE FROM storefront_funnel;');
   conn.exec('DELETE FROM orders;');
   conn.exec('DELETE FROM order_items;');
   conn.exec('DELETE FROM user_states;');

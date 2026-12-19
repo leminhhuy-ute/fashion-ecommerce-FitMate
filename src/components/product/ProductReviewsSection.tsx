@@ -66,7 +66,7 @@ export function ProductReviewsSection({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div>
           <h2 className="font-heading text-[22px] font-extrabold text-[#141722] sm:text-[26px]">
-            {vi ? 'Đánh giá thực tế từ khách đã mua' : 'Verified Customer & Fit Reviews'}
+            {vi ? 'Đánh giá sản phẩm' : 'Product & Fit Reviews'}
           </h2>
           <p className="mt-0.5 text-[14px] text-[#596070]">
             {vi

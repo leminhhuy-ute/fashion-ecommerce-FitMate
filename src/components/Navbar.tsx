@@ -1,3 +1,4 @@
+import { formatVnd as money } from '../lib/api';
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -13,13 +14,8 @@ import {
   Package,
   Sliders,
   Ticket,
-  Sparkles,
-  Wand2,
   ArrowRight,
   MapPin,
-  Layers,
-  ScanSearch,
-  Scale,
   Check,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -262,6 +258,7 @@ export function Navbar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const {
+    meta,
     products,
     recentlyViewedIds,
     cart,
@@ -399,12 +396,12 @@ export function Navbar() {
 
           {/* Right: Cửa hàng Q.1 | Tra cứu đơn | VN */}
           <div className="flex items-center divide-x divide-white/25">
-            <Link
+            {meta?.checkoutPolicy?.pickupAddress && (<Link
               to="/stores"
               className="pr-3 font-medium transition hover:text-white"
             >
-              {vi ? 'Cửa hàng Q.1' : 'Saigon Store'}
-            </Link>
+              {vi ? 'Nhận hàng' : 'Pickup'}
+            </Link>)}
 
             <Link
               to="/orders"
@@ -483,7 +480,7 @@ export function Navbar() {
           {/* Center: Clean 6-Item Retail Navigation (Coolmate spacing) */}
           <nav className="hidden lg:flex items-center gap-2 xl:gap-6 whitespace-nowrap" aria-label="Danh mục chính">
             <Link
-              to="/shop?sort=bestseller"
+              to="/shop?sort=newest"
               onMouseEnter={() => setActiveMega(null)}
               className="relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-extrabold tracking-wide text-[#2F45C5] hover:opacity-80 transition"
             >
@@ -956,12 +953,13 @@ export function Navbar() {
         )}
       </div>
 
-      {/* 4. Calm Single-Line Dark Announcement Strip (Coolmate style) */}
-      <div className="bg-[#525252] px-4 py-1.5 text-center text-[11.5px] font-semibold tracking-wider text-white/95 uppercase">
-        {vi
-          ? 'MIỄN PHÍ VẬN CHUYỂN ĐƠN TỪ 399K · GIAO HỎA TỐC 2H QUẬN 1 · ĐỔI TRẢ 15 NGÀY'
-          : 'FREE SHIPPING OVER 399K · 2H SAIGON EXPRESS · 15-DAY EASY EXCHANGE'}
-      </div>
+      {meta?.checkoutPolicy && (
+        <div className="bg-[#525252] px-4 py-1.5 text-center text-[11.5px] font-semibold text-white">
+          {vi ? 'Miễn phí giao tiêu chuẩn từ ' : 'Free standard shipping from '}
+          {money(meta.checkoutPolicy.freeShippingThreshold)}
+          {meta.checkoutPolicy.pickupAddress && (vi ? ' · Nhận tại cửa hàng' : ' · Store pickup available')}
+        </div>
+      )}
 
       {/* 5. Mobile / Tablet Slide-Down Drawer (includes About, Stores & VN/EN Language Switcher!) */}
       {mobileOpen && (
@@ -973,10 +971,10 @@ export function Navbar() {
                 {vi ? 'Giới thiệu' : 'About'}
               </Link>
               <span className="text-white/35">|</span>
-              <Link to="/stores" onClick={() => setMobileOpen(false)} className="inline-flex items-center gap-1 hover:underline">
+              {meta?.checkoutPolicy?.pickupAddress && (<Link to="/stores" onClick={() => setMobileOpen(false)} className="inline-flex items-center gap-1 hover:underline">
                 <MapPin className="h-3.5 w-3.5" />
                 {vi ? 'Cửa hàng' : 'Stores'}
-              </Link>
+              </Link>)}
             </div>
             <button
               type="button"
@@ -1000,6 +998,10 @@ export function Navbar() {
               {vi ? 'Tìm' : 'Go'}
             </button>
           </form>
+
+          <Link to="/shop?sort=newest" onClick={() => setMobileOpen(false)} className="block rounded-lg border border-[#E4E7F1] p-3 font-bold">
+            {vi ? 'Hàng mới' : 'New in'}
+          </Link>
 
           {/* Accordion Categories */}
           <div className="divide-y divide-[#E4E7F1] rounded-2xl border border-[#E4E7F1] bg-[#FAFAFC]">

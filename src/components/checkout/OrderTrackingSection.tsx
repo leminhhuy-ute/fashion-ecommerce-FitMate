@@ -823,7 +823,7 @@ export function OrderTrackingSection({
                   {invoiceOrder.deliveryMethod === 'pickup'
                     ? 'Nhận tại Cửa hàng Quận 1'
                     : invoiceOrder.shippingSpeed === 'express_2h'
-                    ? 'Giao hỏa tốc 2h Sài Gòn'
+                    ? 'Giao hỏa tốc'
                     : 'Phí vận chuyển'}
                 </span>
                 <span className="price-num">{invoiceOrder.shippingFee === 0 ? '0đ' : formatVnd(invoiceOrder.shippingFee)}</span>

@@ -8,7 +8,7 @@
     "dev:api": "node server/index.mjs",
     "dev:web": "vite",
     "build": "tsc -b && vite build",
-    "start": "node -e \"process.env.SERVE_DIST='1'; import('./server/index.mjs')\"",
+    "start": "node -e \"process.env.SERVE_DIST='1'; import('./server/index.mjs').then(({ startServer }) => startServer())\"",
     "test": "node --test server/tests/api.test.mjs",
     "preview": "vite preview"
   },

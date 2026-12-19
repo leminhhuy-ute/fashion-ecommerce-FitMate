@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { collections } from '../../server/services/catalogPages.mjs';
+import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -6,8 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Play,
-  MapPin,
-  Clock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
@@ -127,7 +126,7 @@ const FITMATE_COLLECTION_CARDS = [
 ];
 
 export function HomePage() {
-  const { products, recentlyViewedIds, lang } = useApp();
+  const { products, recentlyViewedIds, lang, meta } = useApp();
   const vi = lang === 'vi';
 
   const [slideIdx, setSlideIdx] = useState(0);
@@ -717,64 +716,21 @@ export function HomePage() {
         </section>
       )}
 
-      {/* =================================================================
-          10. FITMATE STORE SÀI GÒN — AIRY EDITORIAL BENTO (PURE WHITE)
-      ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-20 sm:px-6 lg:px-10">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end mb-7">
-          <div>
-            <span className="text-[11.5px] font-extrabold uppercase tracking-[0.16em] text-[#2F45C5]">
-              {vi ? 'CỬA HÀNG DUY NHẤT TẠI SÀI GÒN' : 'SAIGON FLAGSHIP STORE'}
-            </span>
-            <h2 className="mt-1.5 font-heading text-[28px] sm:text-[34px] font-extrabold tracking-tight text-[#141722]">
-              FitMate Store Sài Gòn
-            </h2>
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-[#5C6274]">
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin className="h-4 w-4 text-[#141722]" />
-                124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP.HCM
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="h-4 w-4 text-[#141722]" />
-                09:00 – 22:00 hằng ngày · Click &amp; Collect 0đ sau 2 giờ
-              </span>
-            </p>
-          </div>
-
-          <Link
-            to="/stores"
-            className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-bold text-[#141722] hover:text-[#2F45C5] transition"
-          >
-            <span>{vi ? 'Xem không gian & bản đồ' : 'View store & map'}</span>
-            <ArrowUpRight className="h-4 w-4" />
+      <nav aria-label={vi ? 'Mua theo nhu cầu' : 'Shop by occasion'}
+        className="mx-auto flex max-w-[1440px] flex-wrap gap-3 px-4 pt-10 sm:px-6 lg:px-10">
+        {Object.entries(collections).map(([url, collection]) => (
+          <Link key={url} to={url} className="btn-secondary">{vi ? collection.title : collection.titleEn}</Link>
+        ))}
+      </nav>
+      {meta?.checkoutPolicy?.pickupAddress && (
+        <section className="mx-auto max-w-[1440px] px-4 pt-14 sm:px-6 lg:px-10">
+          <h2 className="font-heading text-2xl font-bold">{vi ? 'Nhận tại cửa hàng' : 'Store pickup'}</h2>
+          <p className="mt-2">{meta.checkoutPolicy.pickupAddress}</p>
+          <Link to="/stores" className="mt-2 inline-block font-bold underline">
+            {vi ? 'Thông tin nhận hàng' : 'Pickup details'}
           </Link>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-          <Link
-            to="/stores"
-            className="group relative overflow-hidden rounded-xl md:col-span-7 aspect-[16/10] bg-[#F4F4F4]"
-          >
-            <img
-              src="/images/store-hcm.jpg"
-              alt="Không gian FitMate Store Sài Gòn 124 Nguyễn Trãi Q.1"
-              loading="lazy"
-              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
-            />
-          </Link>
-          <Link
-            to="/stores"
-            className="group relative overflow-hidden rounded-xl md:col-span-5 aspect-[16/10] md:aspect-auto bg-[#F4F4F4]"
-          >
-            <img
-              src="/images/store-hcm-q10.jpg"
-              alt="Khu vực thử đồ & trải nghiệm chất vải FitMate Q.1"
-              loading="lazy"
-              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
-            />
-          </Link>
-        </div>
-      </section>
+        </section>
+      )}
     </div>
   );
 }
