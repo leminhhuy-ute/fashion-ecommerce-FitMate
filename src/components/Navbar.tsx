@@ -27,6 +27,7 @@ import { useApp } from '../context/AppContext';
 import { FitMateLogo } from './FitMateLogo';
 import { NotificationBell } from './NotificationBell';
 import { getSnowEnabled, toggleSnowEnabled } from './HolidaySnowfall';
+import { STUDIO_PRIMARY_TABS, isStudioRoute } from './StudioHubShell';
 import { formatVnd } from '../lib/api';
 import type { AppLang } from '../lib/i18n';
 
@@ -284,6 +285,7 @@ export function Navbar() {
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeMega, setActiveMega] = useState<MegaKey | null>(null);
+  const [studioMenuOpen, setStudioMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [snowOn, setSnowOn] = useState<boolean>(() => getSnowEnabled());
@@ -310,6 +312,7 @@ export function Navbar() {
 
   useEffect(() => {
     setActiveMega(null);
+    setStudioMenuOpen(false);
     setAccountMenuOpen(false);
     setLangMenuOpen(false);
     setSearchOpen(false);
@@ -329,11 +332,21 @@ export function Navbar() {
 
   const handleMegaEnter = (key: MegaKey) => {
     if (closeMegaTimeout.current) window.clearTimeout(closeMegaTimeout.current);
+    setStudioMenuOpen(false);
     setActiveMega(key);
   };
 
+  const handleStudioEnter = () => {
+    if (closeMegaTimeout.current) window.clearTimeout(closeMegaTimeout.current);
+    setActiveMega(null);
+    setStudioMenuOpen(true);
+  };
+
   const handleMegaLeave = () => {
-    closeMegaTimeout.current = window.setTimeout(() => setActiveMega(null), 160);
+    closeMegaTimeout.current = window.setTimeout(() => {
+      setActiveMega(null);
+      setStudioMenuOpen(false);
+    }, 160);
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -354,10 +367,10 @@ export function Navbar() {
       className="sticky top-0 z-50 bg-white/98 backdrop-blur-md shadow-[0_2px_14px_rgba(34,38,55,0.04)]"
       onMouseLeave={handleMegaLeave}
     >
-      {/* 1. Slim Top Utility Bar (Festive Deep Evergreen Holiday Tone) */}
+      {/* 1. Slim Top Utility Bar (Clean, Zero Duplicates) */}
       <div className="hidden lg:block relative z-30 bg-[#163128] text-[11px] text-white/90">
         <div className="mx-auto flex h-8 max-w-[1440px] items-center justify-between px-8">
-          {/* Left: Brand Story, FitClub, Styling, Closet, Seller Center */}
+          {/* Left: Brand Story, FitClub, Shipping & Policy, Seller Center */}
           <div className="flex items-center divide-x divide-white/25">
             <Link
               to="/about"
@@ -369,42 +382,18 @@ export function Navbar() {
             </Link>
             <button
               type="button"
-              onClick={() => (user ? navigate('/account') : openAuthModal('register'))}
+              onClick={() => (user ? navigate('/account?tab=fitclub') : openAuthModal('register'))}
               className="px-3 font-medium tracking-wide transition hover:text-white cursor-pointer"
             >
               FITCLUB
             </button>
             <Link
-              to="/stylist"
+              to="/stores"
               className={`px-3 font-medium tracking-wide transition hover:text-white ${
-                pathname === '/stylist' ? 'text-white font-semibold' : ''
+                pathname === '/stores' ? 'text-white font-semibold' : ''
               }`}
             >
-              {vi ? 'PHỐI ĐỒ' : 'STYLING'}
-            </Link>
-            <Link
-              to="/closet"
-              className={`px-3 font-medium tracking-wide transition hover:text-white ${
-                pathname === '/closet' ? 'text-white font-semibold' : ''
-              }`}
-            >
-              {vi ? 'TỦ ĐỒ' : 'CLOSET'}
-            </Link>
-            <Link
-              to="/trip-packer"
-              className={`px-3 font-medium tracking-wide transition hover:text-white ${
-                pathname === '/trip-packer' ? 'text-white font-semibold' : ''
-              }`}
-            >
-              {vi ? 'XẾP VALI' : 'TRIP PACKER'}
-            </Link>
-            <Link
-              to="/poll"
-              className={`px-3 font-medium tracking-wide transition hover:text-white ${
-                pathname.startsWith('/poll') ? 'text-white font-semibold' : ''
-              }`}
-            >
-              {vi ? 'BÌNH CHỌN QR' : 'LIVE POLL'}
+              {vi ? 'GIAO NHẬN & ĐỔI TRẢ 15 NGÀY' : 'SHIPPING & 15-DAY EXCHANGE'}
             </Link>
             {(user?.role === 'admin' || user?.role === 'staff') && (
               <Link
@@ -416,7 +405,7 @@ export function Navbar() {
             )}
           </div>
 
-          {/* Right: Tuyết rơi | Xếp Vali | Tra cứu đơn | VN */}
+          {/* Right: Snow Toggle | Track Order (/orders) | VN/EN */}
           <div className="flex items-center divide-x divide-white/25">
             <button
               type="button"
@@ -431,15 +420,10 @@ export function Navbar() {
             </button>
 
             <Link
-              to="/trip-packer"
-              className="px-3 font-medium transition hover:text-white"
-            >
-              {vi ? 'Xếp Vali Du Lịch' : 'Trip Packer'}
-            </Link>
-
-            <Link
               to="/orders"
-              className="px-3 font-medium transition hover:text-white"
+              className={`px-3 font-medium transition hover:text-white ${
+                pathname === '/orders' ? 'text-white font-semibold' : ''
+              }`}
             >
               {vi ? 'Tra cứu đơn' : 'Track Order'}
             </Link>
@@ -546,35 +530,90 @@ export function Navbar() {
               );
             })}
 
-            <Link
-              to="/stylist"
-              onMouseEnter={() => setActiveMega(null)}
-              className={`relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-bold tracking-wide transition ${
-                pathname.startsWith('/stylist') ? 'text-[#2F45C5]' : 'text-[#141722] hover:text-[#2F45C5]'
-              }`}
-            >
-              <span>{vi ? 'PHỐI ĐỒ' : 'STYLING'}</span>
-              {pathname.startsWith('/stylist') && (
-                <span className="absolute inset-x-2 bottom-0 h-[2px] bg-[#141722]" />
-              )}
-            </Link>
+            <div className="relative" onMouseEnter={handleStudioEnter}>
+              <button
+                type="button"
+                onClick={() => {
+                  setStudioMenuOpen(false);
+                  navigate('/studio');
+                }}
+                aria-expanded={studioMenuOpen}
+                className={`relative flex h-[68px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-[13.5px] font-heading font-bold tracking-wide transition cursor-pointer ${
+                  studioMenuOpen || isStudioRoute(pathname)
+                    ? 'text-[#2F45C5]'
+                    : 'text-[#141722] hover:text-[#2F45C5]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#2F45C5]" />
+                <span>{vi ? 'FITMATE STUDIO' : 'FITMATE STUDIO'}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${studioMenuOpen ? 'rotate-180' : ''}`}
+                />
+                {(studioMenuOpen || isStudioRoute(pathname)) && (
+                  <span className="absolute inset-x-2 bottom-0 h-[2px] bg-[#141722]" />
+                )}
+              </button>
 
-            <Link
-              to="/fitting-room?mode=ai-photo"
-              onMouseEnter={() => setActiveMega(null)}
-              className={`relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-bold tracking-wide transition ${
-                pathname.startsWith('/fitting-room') ? 'text-[#2F45C5]' : 'text-[#141722] hover:text-[#2F45C5]'
-              }`}
-            >
-              <span>{vi ? 'THỬ ĐỒ' : 'TRY-ON'}</span>
-              {pathname.startsWith('/fitting-room') && (
-                <span className="absolute inset-x-2 bottom-0 h-[2px] bg-[#141722]" />
+              {studioMenuOpen && (
+                <div
+                  onMouseEnter={handleStudioEnter}
+                  className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-[560px] rounded-b-2xl border border-t-0 border-[#DCE5FF] bg-white p-4 shadow-[0_24px_48px_-16px_rgba(20,23,34,0.18)]"
+                >
+                  <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-[#EEF0F6]">
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#596070]">
+                      {vi
+                        ? 'Tất cả 6 công cụ thông minh tập trung tại 1 chỗ'
+                        : 'All 6 Smart Styling & Wardrobe Tools in 1 Hub'}
+                    </p>
+                    <Link
+                      to="/studio"
+                      onClick={() => setStudioMenuOpen(false)}
+                      className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2F45C5] hover:underline"
+                    >
+                      <span>{vi ? 'Mở Studio' : 'Open Studio'}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {STUDIO_PRIMARY_TABS.map((tool) => {
+                      const Icon = tool.icon;
+                      const active = tool.match(pathname);
+                      return (
+                        <Link
+                          key={tool.key}
+                          to={tool.to}
+                          onClick={() => setStudioMenuOpen(false)}
+                          className={`group flex items-start gap-3 rounded-xl border p-3 transition ${
+                            active
+                              ? 'border-[#141722] bg-[#F8F9FB]'
+                              : 'border-transparent hover:border-[#DCE5FF] hover:bg-[#F7F9FF]'
+                          }`}
+                        >
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#141722] text-white group-hover:bg-[#2F45C5] transition">
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-heading text-[13.5px] font-extrabold text-[#141722]">
+                              {vi ? tool.labelVi : tool.labelEn}
+                            </p>
+                            <p className="mt-0.5 text-[12px] leading-snug text-[#596070] line-clamp-2 whitespace-normal">
+                              {vi ? tool.descVi : tool.descEn}
+                            </p>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
-            </Link>
+            </div>
 
             <Link
               to="/shop?promo=true"
-              onMouseEnter={() => setActiveMega(null)}
+              onMouseEnter={() => {
+                setActiveMega(null);
+                setStudioMenuOpen(false);
+              }}
               className="relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-extrabold tracking-wide text-[#B91C1C] hover:opacity-80 transition"
             >
               <span className="relative inline-flex items-center gap-1">
@@ -777,12 +816,28 @@ export function Navbar() {
                     </p>
                   </div>
                   <Link
-                    to="/account"
+                    to="/account?tab=fitclub"
                     onClick={() => setAccountMenuOpen(false)}
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-bold text-[#141722] hover:bg-[#F4F5F7]"
                   >
                     <User className="h-4 w-4 text-[#2F45C5]" />
-                    {vi ? 'Trang Tài khoản & Đổi quà' : 'My Account & Rewards'}
+                    {vi ? 'Tài khoản, FitClub & Đổi quà' : 'My Account & FitClub'}
+                  </Link>
+                  <Link
+                    to="/orders"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#222637] hover:bg-[#F4F7FF]"
+                  >
+                    <Package className="h-4 w-4 text-[#4658CF]" />
+                    {vi ? 'Đơn hàng & Đổi size 15 ngày' : 'Orders & 15-Day Exchange'}
+                  </Link>
+                  <Link
+                    to="/studio"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#222637] hover:bg-[#F4F7FF]"
+                  >
+                    <Sparkles className="h-4 w-4 text-[#4658CF]" />
+                    {vi ? 'FitMate Studio (Phối & Tủ đồ)' : 'FitMate Studio'}
                   </Link>
                   <button
                     type="button"
@@ -793,22 +848,8 @@ export function Navbar() {
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#141722] hover:bg-[#F4F5F7] cursor-pointer"
                   >
                     <Sliders className="h-4 w-4 text-[#141722]" />
-                    {vi ? 'Hạng thẻ FitClub & Ví Voucher' : 'FitClub Tier & Vouchers'}
+                    {vi ? 'Sửa nhanh số đo & Gu mặc' : 'Quick Fit & Style Profile'}
                   </button>
-                  <Link
-                    to="/closet"
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#222637] hover:bg-[#F4F7FF]"
-                  >
-                    <Shirt className="h-4 w-4 text-[#4658CF]" />
-                    {vi ? 'Tủ đồ cá nhân của tôi' : 'My Personal Closet'}
-                  </Link>
-                  <Link
-                    to="/checkout"
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#222637] hover:bg-[#F4F7FF]"
-                  >
-                    <Package className="h-4 w-4 text-[#4658CF]" />
-                    {vi ? 'Đơn hàng & đổi size' : 'Orders & Size Exchange'}
-                  </Link>
                   <div className="my-1 rounded-xl border border-dashed border-[#4658CF]/40 bg-[#FFF4F0] px-3 py-2 text-[12px]">
                     <span className="flex items-center gap-1.5 font-bold text-[#222637]">
                       <Ticket className="h-3.5 w-3.5 text-[#4658CF]" />
@@ -1003,14 +1044,14 @@ export function Navbar() {
       {mobileOpen && (
         <div className="max-h-[80vh] overflow-y-auto border-b border-[#E4E7F1] bg-white px-4 py-4 lg:hidden space-y-4 shadow-xl">
           {/* Mobile Language Switcher + Top Utility Links */}
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#545863] px-3 py-2 text-[12px] font-semibold text-white">
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#163128] px-3 py-2 text-[12px] font-semibold text-white">
             <div className="flex items-center gap-3">
-              <Link to="/trip-packer" onClick={() => setMobileOpen(false)} className="hover:underline">
-                {vi ? 'Xếp Vali' : 'Trip Packer'}
+              <Link to="/orders" onClick={() => setMobileOpen(false)} className="hover:underline">
+                {vi ? 'Tra cứu đơn' : 'Track Order'}
               </Link>
               <span className="text-white/35">|</span>
-              <Link to="/poll" onClick={() => setMobileOpen(false)} className="hover:underline">
-                {vi ? 'Bình chọn QR' : 'QR Poll'}
+              <Link to="/stores" onClick={() => setMobileOpen(false)} className="hover:underline">
+                {vi ? 'Đổi trả 15 ngày' : '15-Day Swap'}
               </Link>
               <span className="text-white/35">|</span>
               <Link to="/about" onClick={() => setMobileOpen(false)} className="hover:underline">
@@ -1023,7 +1064,7 @@ export function Navbar() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 font-bold cursor-pointer"
             >
               {vi ? <VietnamFlagIcon className="h-4 w-4" /> : <EnglishFlagIcon className="h-4 w-4" />}
-              <span>{vi ? 'Việt Nam' : 'English'}</span>
+              <span>{vi ? 'VN' : 'EN'}</span>
             </button>
           </div>
 
@@ -1073,27 +1114,46 @@ export function Navbar() {
             })}
           </div>
 
-          {/* Core AI & Store Links */}
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { to: '/fitting-room?mode=ai-photo', label: vi ? 'Phòng thử đồ trực tuyến' : 'Virtual Fitting Room' },
-              { to: '/stylist', label: vi ? 'Gợi ý phối đồ' : 'Personal Stylist' },
-              { to: '/closet', label: vi ? 'Tủ đồ cá nhân' : 'My Wardrobe' },
-              { to: '/capsule', label: vi ? 'Tủ đồ tinh gọn' : 'Mix & Match Sets' },
-              { to: '/look-finder', label: vi ? 'Tìm trang phục qua ảnh' : 'Shop by Photo' },
-              { to: '/outfit-value', label: vi ? 'So sánh độ dễ phối' : 'Compare Versatility' },
-              { to: '/checkout', label: vi ? 'Tra cứu đơn hàng' : 'Track Orders' },
-              ...(user?.role === 'admin' ? [{ to: '/admin', label: 'Seller Center (Admin)' }] : []),
-            ].map((item) => (
+          {/* Unified FitMate Studio Block on Mobile */}
+          <div className="rounded-2xl border border-[#E4E7F1] bg-[#FAFAFC] p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 font-heading text-[12.5px] font-extrabold uppercase tracking-wider text-[#141722]">
+                <Sparkles className="h-3.5 w-3.5 text-[#2F45C5]" />
+                FITMATE STUDIO
+              </span>
               <Link
-                key={item.to}
-                to={item.to}
+                to="/studio"
                 onClick={() => setMobileOpen(false)}
-                className="flex min-h-[42px] items-center rounded-xl border border-[#E4E7F1] bg-white px-3 text-[13px] font-semibold text-[#222637]"
+                className="text-[12px] font-bold text-[#2F45C5]"
               >
-                {item.label}
+                {vi ? 'Mở tất cả →' : 'Open all →'}
               </Link>
-            ))}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {STUDIO_PRIMARY_TABS.map((tool) => {
+                const Icon = tool.icon;
+                return (
+                  <Link
+                    key={tool.key}
+                    to={tool.to}
+                    onClick={() => setMobileOpen(false)}
+                    className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E4E7F1] bg-white px-3 text-[12.5px] font-semibold text-[#141722]"
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-[#2F45C5]" />
+                    <span className="truncate">{vi ? tool.labelVi : tool.labelEn}</span>
+                  </Link>
+                );
+              })}
+            </div>
+            {(user?.role === 'admin' || user?.role === 'staff') && (
+              <Link
+                to="/admin"
+                onClick={() => setMobileOpen(false)}
+                className="flex min-h-[42px] items-center justify-center rounded-xl bg-[#141722] px-3 text-[13px] font-bold text-white"
+              >
+                {user.role === 'admin' ? 'Seller Center (Admin)' : 'Vận hành Kho Online (Staff)'}
+              </Link>
+            )}
           </div>
 
           {/* Auth CTA on Mobile */}

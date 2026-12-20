@@ -37,7 +37,7 @@ const STYLES = [
 
 const BUDGET_PRESETS = [
   { value: 500000, label: '≤ 500K' },
-  { value: 800000, label: '≤ 800K' },
+  { value: 900000, label: '≤ 900K' },
   { value: 1200000, label: '≤ 1,2Tr' },
   { value: 2000000, label: '≤ 2Tr' },
 ];
@@ -89,7 +89,7 @@ export function AiStylistPage() {
   const [genderPref, setGenderPref] = useState<'all' | 'nam' | 'nu'>('all');
   const [occasion, setOccasion] = useState('di-hoc');
   const [style, setStyle] = useState('minimalist');
-  const [budget, setBudget] = useState(500000);
+  const [budget, setBudget] = useState(900000);
   const [prompt, setPrompt] = useState('');
   const [selectedClosetIds, setSelectedClosetIds] = useState<string[]>([]);
   const [closetOpen, setClosetOpen] = useState(false);

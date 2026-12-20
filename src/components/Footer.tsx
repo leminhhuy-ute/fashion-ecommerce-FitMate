@@ -108,25 +108,26 @@ export function Footer() {
 
             <div>
               <h4 className="font-heading text-[12.5px] font-extrabold uppercase tracking-wider text-white">
-                {vi ? 'DỊCH VỤ KHÁCH HÀNG' : 'CUSTOMER CARE'}
+                {vi ? 'FITMATE STUDIO (6 IN 1)' : 'FITMATE STUDIO'}
               </h4>
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
-                <li><Link to="/about#policy" className="hover:text-white transition">{vi ? 'Chính sách đổi trả 15 ngày' : '15-Day Return Policy'}</Link></li>
-                <li><Link to="/checkout" className="hover:text-white transition">{vi ? 'Tra cứu đơn hàng' : 'Order Lookup'}</Link></li>
+                <li><Link to="/stylist" className="hover:text-white transition">{vi ? 'Phối đồ AI theo dịp & ngân sách' : 'AI Outfit Stylist'}</Link></li>
                 <li><Link to="/fitting-room?mode=ai-photo" className="hover:text-white transition">{vi ? 'Phòng thử đồ trực tuyến' : 'Virtual Fitting Room'}</Link></li>
-                <li><Link to="/stylist" className="hover:text-white transition">{vi ? 'Tư vấn chọn size & phối đồ' : 'Size & Styling Guide'}</Link></li>
-                <li><Link to="/closet" className="hover:text-white transition">{vi ? 'Tủ đồ thành viên FitClub' : 'FitClub Digital Closet'}</Link></li>
+                <li><Link to="/closet" className="hover:text-white transition">{vi ? 'Tủ đồ cá nhân & Capsule' : 'Digital Closet & Capsule'}</Link></li>
+                <li><Link to="/trip-packer" className="hover:text-white transition">{vi ? 'Xếp Vali Du Lịch theo thời tiết' : 'Smart Trip Packer'}</Link></li>
+                <li><Link to="/poll" className="hover:text-white transition">{vi ? 'Bình chọn phối đồ qua QR' : 'Live QR Outfit Poll'}</Link></li>
+                <li><Link to="/look-finder" className="hover:text-white transition">{vi ? 'Tìm trang phục qua ảnh' : 'Shop by Photo'}</Link></li>
               </ul>
             </div>
 
             <div className="col-span-2 sm:col-span-1">
               <h4 className="font-heading text-[12.5px] font-extrabold uppercase tracking-wider text-white">
-                {vi ? 'VỀ FITMATE ONLINE' : 'FITMATE D2C ONLINE'}
+                {vi ? 'HỖ TRỢ & VỀ FITMATE' : 'SUPPORT & ABOUT'}
               </h4>
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
-                <li><Link to="/about" className="hover:text-white transition">{vi ? 'Câu chuyện thương hiệu' : 'Brand Story'}</Link></li>
-                <li><Link to="/trip-packer" className="hover:text-white transition">{vi ? 'Xếp Vali Du Lịch thông minh' : 'Smart Trip Packer'}</Link></li>
-                <li><Link to="/poll" className="hover:text-white transition">{vi ? 'Bình chọn phối đồ qua QR' : 'Live QR Outfit Poll'}</Link></li>
+                <li><Link to="/orders" className="hover:text-white transition">{vi ? 'Tra cứu đơn & Đổi size 15 ngày' : 'Track Orders & 15-Day Swap'}</Link></li>
+                <li><Link to="/stores" className="hover:text-white transition">{vi ? 'Chính sách giao nhận toàn quốc' : 'Nationwide Shipping Policy'}</Link></li>
+                <li><Link to="/about" className="hover:text-white transition">{vi ? 'Câu chuyện FITMATE 101' : 'FITMATE 101 Story'}</Link></li>
                 <li className="pt-1 text-[12.5px] leading-relaxed text-white/65">
                   <MapPin className="inline h-3.5 w-3.5 mr-1 text-[#C5D5FF]" />
                   {vi

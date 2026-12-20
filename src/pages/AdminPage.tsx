@@ -362,23 +362,49 @@ export default function AdminPage() {
   };
 
   const pendingRmaCount = Number(analytics?.pendingRmaCount || 0);
-  const visibleTabs: Array<{ id: AdminTab; label: string; icon: any }> = isAdmin
+  const tabGroups: Array<{
+    groupLabel: string;
+    tabs: Array<{ id: AdminTab; label: string; icon: any }>;
+  }> = isAdmin
     ? [
-        { id: 'economics', label: 'Doanh thu', icon: BarChart3 },
-        { id: 'online_intel', label: 'Lãi ròng & Form/Size', icon: TrendingUp },
-        { id: 'vouchers', label: `KM & Flash Sale`, icon: Ticket },
-        { id: 'customers', label: 'Khách hàng (CRM)', icon: Users },
-        { id: 'inventory', label: `Kho (${products.length})`, icon: Package },
-        { id: 'orders', label: `Đơn hàng (${orders.length})`, icon: ShoppingCart },
-        { id: 'rma', label: `Đổi trả (${pendingRmaCount})`, icon: RotateCcw },
-        { id: 'reviews', label: 'Đánh giá', icon: MessageSquare },
-        { id: 'hybrid_ai', label: 'Hệ thống & Log', icon: Cpu },
+        {
+          groupLabel: 'Phân tích & Lãi ròng',
+          tabs: [
+            { id: 'economics', label: 'Doanh thu', icon: BarChart3 },
+            { id: 'online_intel', label: 'Lãi ròng & Size', icon: TrendingUp },
+          ],
+        },
+        {
+          groupLabel: 'Đơn hàng & Kho Online',
+          tabs: [
+            { id: 'orders', label: `Đơn hàng (${orders.length})`, icon: ShoppingCart },
+            { id: 'rma', label: `Đổi trả (${pendingRmaCount})`, icon: RotateCcw },
+            { id: 'inventory', label: `Kho (${products.length})`, icon: Package },
+          ],
+        },
+        {
+          groupLabel: 'Marketing & Khách hàng',
+          tabs: [
+            { id: 'vouchers', label: 'KM & Flash Sale', icon: Ticket },
+            { id: 'customers', label: 'Khách hàng (CRM)', icon: Users },
+            { id: 'reviews', label: 'Đánh giá', icon: MessageSquare },
+          ],
+        },
+        {
+          groupLabel: 'Hệ thống',
+          tabs: [{ id: 'hybrid_ai', label: 'AI & Audit Log', icon: Cpu }],
+        },
       ]
     : [
-        { id: 'orders', label: `Đơn hàng (${orders.length})`, icon: ShoppingCart },
-        { id: 'rma', label: `Đổi trả (${pendingRmaCount})`, icon: RotateCcw },
-        { id: 'inventory', label: `Kho hàng (${products.length})`, icon: Package },
-        { id: 'reviews', label: 'Đánh giá khách', icon: MessageSquare },
+        {
+          groupLabel: 'Vận hành Kho & Đơn hàng',
+          tabs: [
+            { id: 'orders', label: `Đơn hàng (${orders.length})`, icon: ShoppingCart },
+            { id: 'rma', label: `Đổi trả (${pendingRmaCount})`, icon: RotateCcw },
+            { id: 'inventory', label: `Kho hàng (${products.length})`, icon: Package },
+            { id: 'reviews', label: 'Đánh giá khách', icon: MessageSquare },
+          ],
+        },
       ];
 
   return (
@@ -456,19 +482,34 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Row 2: Full-width Clean Horizontal Pill Tab Bar (Zero Clipping!) */}
-        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] p-1.5">
-          {visibleTabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12.5px] font-bold cursor-pointer transition ${
-                tab === t.id ? 'bg-[#141722] text-white shadow-2xs' : 'text-[#596070] hover:bg-white hover:text-[#141722]'
+        {/* Row 2: Grouped Operational Pillars Navigation (4 Clear Business Clusters) */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] p-2">
+          {tabGroups.map((grp, idx) => (
+            <div
+              key={grp.groupLabel}
+              className={`flex flex-wrap items-center gap-1.5 ${
+                idx > 0 ? 'lg:border-l lg:border-[#DCE1EC] lg:pl-3' : ''
               }`}
             >
-              <t.icon className="h-3.5 w-3.5" />
-              {t.label}
-            </button>
+              <span className="hidden xl:inline-block pr-1 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-[#7A8194]">
+                {grp.groupLabel}
+              </span>
+              {grp.tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12.5px] font-bold cursor-pointer transition ${
+                    tab === t.id
+                      ? 'bg-[#141722] text-white shadow-2xs'
+                      : 'bg-white/80 border border-[#E5E7EB] text-[#4B5563] hover:border-[#141722] hover:text-[#141722]'
+                  }`}
+                >
+                  <t.icon className="h-3.5 w-3.5" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       </div>
@@ -527,7 +568,7 @@ export default function AdminPage() {
                     BIỂU ĐỒ DOANH THU 7 NGÀY GẦN NHẤT
                   </span>
                   <h2 className="mt-0.5 font-heading text-[18px] font-extrabold text-[#141722]">
-                    Xu hướng Doanh thu Cửa hàng Sài Gòn &amp; Online
+                    Xu hướng Doanh thu Kênh Online D2C
                   </h2>
                 </div>
                 <span className="rounded-full bg-[#F8F9FB] border border-[#E5E7EB] px-3 py-1 text-[11.5px] font-bold text-[#141722]">
@@ -817,7 +858,7 @@ export default function AdminPage() {
                               : 'bg-[#EEF3FF] text-[#2F45C5]'
                           }`}
                         >
-                          {log.actorRole === 'admin' ? 'Admin' : 'Staff Q.1'}
+                          {log.actorRole === 'admin' ? 'Admin' : 'Staff Kho'}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 font-bold text-[#2F45C5] whitespace-nowrap">{log.action}</td>

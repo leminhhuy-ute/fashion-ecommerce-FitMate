@@ -44,9 +44,11 @@ const TripPackerPage = React.lazy(() =>
   import('./pages/TripPackerPage').then((m) => ({ default: m.TripPackerPage }))
 );
 const CheckoutPage = React.lazy(() => import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
+const OrdersPage = React.lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })));
 const AccountPage = React.lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminPage = React.lazy(() => import('./pages/AdminPage'));
 const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
+import { StudioHubShell } from './components/StudioHubShell';
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -103,16 +105,20 @@ export default function App() {
                 <Route path="/product/:id" element={<ProductDetailPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/stores" element={<StoresPage />} />
-                <Route path="/stylist" element={<AiStylistPage />} />
-                <Route path="/closet" element={<ClosetPage />} />
-                <Route path="/outfit-value" element={<OutfitValuePage />} />
-                <Route path="/capsule" element={<CapsuleWardrobePage />} />
-                <Route path="/look-finder" element={<LookFinderPage />} />
-                <Route path="/fitting-room" element={<VirtualFittingPage />} />
-                <Route path="/poll" element={<OutfitPollPage />} />
-                <Route path="/poll/:id" element={<OutfitPollPage />} />
-                <Route path="/trip-packer" element={<TripPackerPage />} />
+                {/* Unified FitMate Studio Workspace (all 8 smart styling, try-on & wardrobe tools in 1 hub) */}
+                <Route path="/studio" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
+                <Route path="/stylist" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
+                <Route path="/closet" element={<StudioHubShell><ClosetPage /></StudioHubShell>} />
+                <Route path="/outfit-value" element={<StudioHubShell><OutfitValuePage /></StudioHubShell>} />
+                <Route path="/capsule" element={<StudioHubShell><CapsuleWardrobePage /></StudioHubShell>} />
+                <Route path="/look-finder" element={<StudioHubShell><LookFinderPage /></StudioHubShell>} />
+                <Route path="/fitting-room" element={<StudioHubShell><VirtualFittingPage /></StudioHubShell>} />
+                <Route path="/poll" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
+                <Route path="/poll/:id" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
+                <Route path="/trip-packer" element={<StudioHubShell><TripPackerPage /></StudioHubShell>} />
+                {/* Unified Checkout, Order Lookup & Account Hubs */}
                 <Route path="/checkout" element={<CheckoutPage />} />
+                <Route path="/orders" element={<OrdersPage />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/admin" element={<AdminPage />} />
                 <Route path="*" element={<NotFoundPage />} />

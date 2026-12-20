@@ -322,7 +322,7 @@ export function OrderTrackingSection({
                     </span>
                     <p className="text-[12px] text-[#596070]">
                       {formatPaymentMethodLabel(ord.paymentMethod)} ·{' '}
-                      {ord.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Thanh toán khi nhận hàng'}
+                      {ord.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Chờ thu tiền khi giao'}
                     </p>
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <button

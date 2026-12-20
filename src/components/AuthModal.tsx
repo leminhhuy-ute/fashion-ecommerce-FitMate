@@ -284,7 +284,7 @@ export function AuthModal() {
                   onClick={() => handleQuickFillDemo('staff')}
                   className="rounded-lg border border-[#D1D5DB] bg-white px-2.5 py-1 font-bold text-emerald-700 hover:border-emerald-700 cursor-pointer"
                 >
-                  Nhân viên Q.1
+                  Nhân viên Kho
                 </button>
                 <button
                   type="button"

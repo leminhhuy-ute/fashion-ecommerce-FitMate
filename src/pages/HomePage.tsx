@@ -7,6 +7,9 @@ import {
   Luggage,
   QrCode,
   Snowflake,
+  Shirt,
+  ScanSearch,
+  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
@@ -429,58 +432,129 @@ export function HomePage() {
       </section>
 
       {/* =================================================================
-          7. FULL-BLEED 50/50 EXPERIENCE SPLIT (PHÒNG THỬ ĐỒ / PHỐI ĐỒ)
+          7. UNIFIED FITMATE STUDIO SHOWCASE (ALL 6 SMART TOOLS IN 1 PLACE)
       ================================================================= */}
-      <section className="w-full grid grid-cols-1 md:grid-cols-2 gap-0">
-        <Link
-          to="/fitting-room?mode=ai-photo"
-          className="group relative block h-[360px] lg:h-[430px] overflow-hidden bg-[#141722]"
-        >
-          <img
-            src="/images/lookbook-campus.jpg"
-            alt="Phòng Thử Đồ Trực Tuyến FITMATE"
-            loading="lazy"
-            className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
-          <div className="absolute bottom-8 left-8 sm:bottom-10 sm:left-12 text-white">
-            <h3 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight">
-              {vi ? 'Phòng Thử Đồ Trực Tuyến' : 'Virtual Fitting Studio'}
-            </h3>
-            <p className="mt-1 text-[13.5px] text-white/85">
-              {vi ? 'Ướm thử áo & quần trực tiếp trên ảnh cá nhân' : 'Preview fits directly on your photo'}
+      <section className="mx-auto max-w-[1440px] px-4 pt-4 pb-6 sm:px-6 lg:px-10">
+        <div className="flex flex-col justify-between gap-3 border-t border-[#EFEFF2] pt-12 md:flex-row md:items-end mb-6">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.16em] text-[#2F45C5]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>FITMATE STUDIO · 6 CÔNG CỤ TRONG 1</span>
             </p>
-            <span className="mt-3 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[14px] font-semibold">
-              <span>{vi ? 'Thử đồ ngay' : 'Try on now'}</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </span>
+            <h2 className="mt-1 editorial-display text-[26px] sm:text-[34px] font-extrabold text-[#141722]">
+              {vi ? 'Phối Đồ, Thử Đồ & Xếp Tủ Đồ Tại 1 Chỗ' : 'Style, Try On & Pack in One Studio'}
+            </h2>
           </div>
-        </Link>
 
-        <Link
-          to="/stylist"
-          className="group relative block h-[360px] lg:h-[430px] overflow-hidden bg-[#141722]"
-        >
-          <img
-            src="/images/hero-freshblue.jpg"
-            alt="Gợi Ý Phối Đồ Cùng Tủ Đồ FITMATE"
-            loading="lazy"
-            className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
-          <div className="absolute bottom-8 left-8 sm:bottom-10 sm:left-12 text-white">
-            <h3 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight">
-              {vi ? 'Phối Đồ Cùng Tủ Đồ' : 'Smart Wardrobe Styling'}
-            </h3>
-            <p className="mt-1 text-[13.5px] text-white/85">
-              {vi ? 'Chọn đúng món còn thiếu theo dịp & ngân sách' : 'Match new arrivals with pieces you own'}
-            </p>
-            <span className="mt-3 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[14px] font-semibold">
-              <span>{vi ? 'Gợi ý ngay' : 'Style now'}</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </span>
-          </div>
-        </Link>
+          <Link
+            to="/studio"
+            className="inline-flex shrink-0 items-center gap-1.5 text-[13.5px] font-bold text-[#141722] hover:text-[#2F45C5] transition"
+          >
+            <span>{vi ? 'Mở FitMate Studio' : 'Open FitMate Studio'}</span>
+            <ArrowUpRight className="h-4 w-4" />
+          </Link>
+        </div>
+
+        {/* Top 2 Hero Studio Cards: Virtual Try-On + AI Stylist */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Link
+            to="/fitting-room?mode=ai-photo"
+            className="group relative block h-[320px] lg:h-[380px] overflow-hidden rounded-xl bg-[#141722]"
+          >
+            <img
+              src="/images/lookbook-campus.jpg"
+              alt="Phòng Thử Đồ Trực Tuyến FITMATE"
+              loading="lazy"
+              className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/72 via-black/15 to-transparent" />
+            <div className="absolute bottom-7 left-7 sm:bottom-8 sm:left-9 text-white">
+              <h3 className="font-heading text-[24px] sm:text-[30px] font-extrabold tracking-tight">
+                {vi ? 'Phòng Thử Đồ Trực Tuyến' : 'Virtual Fitting Studio'}
+              </h3>
+              <p className="mt-1 text-[13.5px] text-white/85">
+                {vi ? 'Ướm thử áo & quần trực tiếp trên ảnh cá nhân hoặc Camera' : 'Preview fits directly on your photo or camera'}
+              </p>
+              <span className="mt-3 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
+                <span>{vi ? 'Thử đồ ngay' : 'Try on now'}</span>
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </span>
+            </div>
+          </Link>
+
+          <Link
+            to="/stylist"
+            className="group relative block h-[320px] lg:h-[380px] overflow-hidden rounded-xl bg-[#141722]"
+          >
+            <img
+              src="/images/hero-freshblue.jpg"
+              alt="Gợi Ý Phối Đồ Cùng Tủ Đồ FITMATE"
+              loading="lazy"
+              className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/72 via-black/15 to-transparent" />
+            <div className="absolute bottom-7 left-7 sm:bottom-8 sm:left-9 text-white">
+              <h3 className="font-heading text-[24px] sm:text-[30px] font-extrabold tracking-tight">
+                {vi ? 'Phối Đồ AI Cùng Tủ Đồ' : 'Smart Wardrobe Styling'}
+              </h3>
+              <p className="mt-1 text-[13.5px] text-white/85">
+                {vi ? 'Chọn đúng món còn thiếu theo dịp, phong cách & ngân sách' : 'Match new arrivals with pieces you own'}
+              </p>
+              <span className="mt-3 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
+                <span>{vi ? 'Gợi ý phối đồ' : 'Style now'}</span>
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </span>
+            </div>
+          </Link>
+        </div>
+
+        {/* Bottom 4 Compact Studio Utilities (No separate scattered section below!) */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              to: '/closet',
+              icon: Shirt,
+              title: vi ? 'Tủ Đồ & Capsule' : 'Closet & Capsule',
+              desc: vi ? 'Lưu đồ sẵn có, lịch mặc 7 ngày & so sánh độ dễ phối.' : 'Saved closet, 7-day plan & versatility check.',
+            },
+            {
+              to: '/trip-packer',
+              icon: Luggage,
+              title: vi ? 'Xếp Vali Du Lịch' : 'Smart Trip Packer',
+              desc: vi ? 'Lên hành lý theo thời tiết Đà Lạt, Phú Quốc, Hà Nội.' : 'Weather-smart packing list by destination.',
+            },
+            {
+              to: '/poll',
+              icon: QrCode,
+              title: vi ? 'Bình Chọn Qua QR' : 'Live QR Outfit Poll',
+              desc: vi ? 'Phân vân 2 bộ? Tạo mã QR để bạn bè chọn trực tiếp.' : 'Put Look A vs B and vote live via QR.',
+            },
+            {
+              to: '/look-finder',
+              icon: ScanSearch,
+              title: vi ? 'Tìm Đồ Qua Ảnh' : 'Shop by Photo',
+              desc: vi ? 'Tải ảnh outfit yêu thích tìm ngay mẫu tương đồng.' : 'Upload inspiration photo to match items.',
+            },
+          ].map((tool) => (
+            <Link
+              key={tool.to}
+              to={tool.to}
+              className="group flex items-start gap-3.5 rounded-xl border border-[#E6E8EF] bg-[#FAFAFB] p-4 hover:border-[#141722] hover:bg-white transition"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#141722] text-white group-hover:bg-[#2F45C5] transition">
+                <tool.icon className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-heading text-[14.5px] font-extrabold text-[#141722] group-hover:text-[#2F45C5] transition">
+                  {tool.title}
+                </p>
+                <p className="mt-0.5 text-[12.5px] leading-snug text-[#5C6274]">
+                  {tool.desc}
+                </p>
+              </div>
+            </Link>
+          ))}
+        </div>
       </section>
 
       {/* =================================================================
@@ -563,93 +637,28 @@ export function HomePage() {
         </section>
       )}
 
-      {/* =================================================================
-          10. ONLINE-ONLY SMART FEATURES BENTO (TRIP PACKER & LIVE QR POLL)
-      ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-20 sm:px-6 lg:px-10">
-        <div className="flex flex-col justify-between gap-4 border-t border-[#EFEFF2] pt-12 md:flex-row md:items-end mb-7">
-          <div>
-            <h2 className="editorial-display text-[28px] sm:text-[36px] font-extrabold text-[#141722]">
-              {vi ? 'Trải Nghiệm Mua Sắm Trực Tuyến Thông Minh' : 'Online-Exclusive Smart Tools'}
+      {/* Compact Online-Only Trust Footnote Banner (Replaces scattered duplicate feature bento) */}
+      <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-10">
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E8EF] bg-[#FAFAFB] p-6 sm:p-8 md:flex-row md:items-center">
+          <div className="space-y-1">
+            <h2 className="font-heading text-[20px] sm:text-[24px] font-extrabold text-[#141722]">
+              {vi ? '100% Bán Hàng Trực Tuyến · Đổi Size Tận Nhà 15 Ngày' : '100% Online-Only D2C · 15-Day Doorstep Exchange'}
             </h2>
-            <p className="mt-2 text-[14.5px] text-[#5C6274]">
+            <p className="text-[14px] text-[#5C6274]">
               {vi
-                ? '100% bán hàng trực tuyến · Giao toàn quốc & đổi size tận nhà 15 ngày — chọn đồ chuẩn hơn trước khi đặt.'
-                : '100% online D2C — pack smarter for trips and vote on outfits with friends before checkout.'}
+                ? 'Kiểm hàng trước khi thanh toán COD · Giao hỏa tốc 2H TP.HCM · Tra cứu đơn và đổi trả chỉ mất 60 giây.'
+                : 'Inspect on COD arrival · 2H HCMC express · Track orders and request swaps in 60 seconds.'}
             </p>
           </div>
-
-          <Link
-            to="/about"
-            className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-bold text-[#141722] hover:text-[#2F45C5] transition"
-          >
-            <span>{vi ? 'Về mô hình Online D2C' : 'About Online D2C'}</span>
-            <ArrowUpRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-          <Link
-            to="/trip-packer"
-            className="group relative overflow-hidden rounded-xl md:col-span-7 min-h-[300px] lg:min-h-[340px] bg-[#141722] flex flex-col justify-end p-6 sm:p-8"
-          >
-            <img
-              src="/images/banners/banner-autumn.jpg"
-              alt="Trợ lý xếp vali du lịch theo thời tiết FITMATE"
-              loading="lazy"
-              className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-700 group-hover:scale-[1.03]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#11131A]/90 via-[#11131A]/35 to-transparent" />
-            <div className="relative z-10 max-w-lg text-white space-y-2">
-              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.16em] text-white/80">
-                <Luggage className="h-3.5 w-3.5" />
-                {vi ? 'TRỢ LÝ XẾP VALI DU LỊCH' : 'SMART TRIP PACKER'}
-              </span>
-              <h3 className="editorial-display text-[24px] sm:text-[30px] font-extrabold">
-                {vi ? 'Xếp Vali Theo Thời Tiết & Tủ Đồ Sẵn Có' : 'Pack By Weather & Your Own Closet'}
-              </h3>
-              <p className="text-[14px] text-white/80">
-                {vi
-                  ? 'Chọn điểm đến (Đà Lạt, Phú Quốc, Hà Nội...) và số ngày đi — xếp lịch mặc xoay vòng từng ngày, chỉ mua bù đúng 1–2 món còn thiếu.'
-                  : 'Pick destination and duration to rotate existing closet items and buy only the missing pieces.'}
-              </p>
-              <span className="pt-1 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
-                <span>{vi ? 'Lập danh sách hành lý' : 'Build packing list'}</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </span>
-            </div>
-          </Link>
-
-          <Link
-            to="/poll"
-            className="group relative overflow-hidden rounded-xl md:col-span-5 min-h-[300px] lg:min-h-[340px] bg-[#141722] flex flex-col justify-end p-6 sm:p-8"
-          >
-            <img
-              src="/images/lookbook-campus.jpg"
-              alt="Bình chọn phối đồ trực tiếp qua mã QR FITMATE"
-              loading="lazy"
-              className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-700 group-hover:scale-[1.03]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#11131A]/90 via-[#11131A]/40 to-transparent" />
-            <div className="relative z-10 text-white space-y-2">
-              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.16em] text-white/80">
-                <QrCode className="h-3.5 w-3.5" />
-                {vi ? 'HỎI BẠN BÈ TRỰC TIẾP' : 'LIVE QR OUTFIT POLL'}
-              </span>
-              <h3 className="editorial-display text-[24px] sm:text-[28px] font-extrabold">
-                {vi ? 'Phân Vân 2 Bộ? Tạo Mã QR Bình Chọn' : 'Torn Between 2 Looks? Poll Live'}
-              </h3>
-              <p className="text-[14px] text-white/80">
-                {vi
-                  ? 'Đặt Bộ A cạnh Bộ B, quét mã QR để bạn bè bình chọn thời gian thực rồi chốt mua bộ thắng cuộc.'
-                  : 'Put Look A vs Look B, share a scannable QR code, and watch live votes decide.'}
-              </p>
-              <span className="pt-1 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
-                <span>{vi ? 'Mở phòng bình chọn QR' : 'Open QR Poll'}</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </span>
-            </div>
-          </Link>
+          <div className="flex flex-wrap gap-2.5 shrink-0">
+            <Link to="/orders" className="btn-secondary inline-flex items-center gap-1.5 px-5 text-[13.5px]">
+              <span>{vi ? 'Tra cứu đơn hàng' : 'Track Order'}</span>
+            </Link>
+            <Link to="/about" className="btn-primary inline-flex items-center gap-1.5 px-5 text-[13.5px]">
+              <span>{vi ? 'Về FITMATE 101' : 'About FITMATE 101'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
     </div>

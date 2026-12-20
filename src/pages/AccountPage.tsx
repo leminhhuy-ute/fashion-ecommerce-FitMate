@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   User,
   Package,
@@ -17,16 +17,16 @@ import {
   CheckCircle2,
   LogOut,
   ShieldCheck,
-  FileText,
   Bookmark,
   Wand2,
   ShoppingBag,
+  Sparkles,
 } from 'lucide-react';
 import { api, formatVnd, formatDateVi } from '../lib/api';
-import { printFitMateInvoice } from '../lib/invoicePrint';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
-import type { SavedOutfit } from '../types';
+import { OrderTrackingSection } from '../components/checkout/OrderTrackingSection';
+import type { Order, SavedOutfit } from '../types';
 
 const REWARD_ITEMS = [
   {
@@ -54,6 +54,7 @@ const REWARD_ITEMS = [
 
 export function AccountPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     user,
     profile,
@@ -69,12 +70,52 @@ export function AccountPage() {
     addManyToCart,
     loadOutfitIntoFitting,
     refreshAll,
+    refreshProductsAndCloset,
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<'profile' | 'orders' | 'addresses' | 'fitclub' | 'saved'>('fitclub');
+  const validTabs = ['profile', 'orders', 'addresses', 'fitclub', 'saved'] as const;
+  type AccountTab = (typeof validTabs)[number];
+  const initialTabParam = searchParams.get('tab') as AccountTab | null;
+  const [tab, setTab] = useState<AccountTab>(
+    initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : 'fitclub'
+  );
+  const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
   const [pointsHistory, setPointsHistory] = useState<any[]>([]);
   const [savedOutfits, setSavedOutfits] = useState<SavedOutfit[]>([]);
+
+  useEffect(() => {
+    const param = searchParams.get('tab') as AccountTab | null;
+    if (param && validTabs.includes(param) && param !== tab) {
+      setTab(param);
+    }
+  }, [searchParams, tab]);
+
+  const handleTabChange = (next: AccountTab) => {
+    setTab(next);
+    setSearchParams({ tab: next }, { replace: true });
+  };
+
+  const handleAddOrderToCloset = async (orderId: string) => {
+    await api.addOrderToCloset(orderId);
+    await refreshProductsAndCloset();
+    if (placedOrder?.id === orderId) {
+      setPlacedOrder((prev) => (prev ? { ...prev, addedToCloset: true } : prev));
+    }
+    notify('Đã lưu các món đã mua vào Tủ đồ của bạn!');
+  };
+
+  const handleFitFeedback = async (orderId: string, fit: 'tight' | 'perfect' | 'loose') => {
+    await api.updateOrder(orderId, {
+      fitFeedback: {
+        rating: 5,
+        fit,
+        comment: fit === 'perfect' ? 'Vừa chuẩn theo bảng size.' : fit === 'tight' ? 'Hơi ôm.' : 'Rộng thoải mái.',
+      },
+    });
+    await refreshProductsAndCloset();
+    notify('Đã ghi nhận phản hồi kích cỡ!');
+  };
 
   // Profile & Change Password state
   const [displayName, setDisplayName] = useState(user?.name || profile?.name || '');
@@ -199,7 +240,7 @@ export function AccountPage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id as any)}
+                onClick={() => handleTabChange(item.id as AccountTab)}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-[13.5px] font-bold transition cursor-pointer ${
                   tab === item.id
                     ? 'bg-[#141722] text-white'
@@ -211,13 +252,21 @@ export function AccountPage() {
               </button>
             ))}
 
+            <Link
+              to="/studio"
+              className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13.5px] font-bold text-[#141722] hover:bg-[#F4F5F7]"
+            >
+              <Sparkles className="h-4 w-4 shrink-0 text-[#2F45C5]" />
+              <span>Mở FitMate Studio (Tủ đồ &amp; Phối)</span>
+            </Link>
+
             {(user.role === 'admin' || user.role === 'staff') && (
               <Link
                 to="/admin"
                 className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13.5px] font-bold text-[#2F45C5] hover:bg-[#EEF3FF]"
               >
                 <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>{user.role === 'admin' ? 'Seller Center (Admin)' : 'Khu vực Nhân viên Q.1'}</span>
+                <span>{user.role === 'admin' ? 'Seller Center (Admin)' : 'Vận hành Kho Online (Staff)'}</span>
               </Link>
             )}
 
@@ -379,56 +428,19 @@ export function AccountPage() {
             </div>
           )}
 
-          {/* TAB 2: MY ORDERS */}
+          {/* TAB 2: MY ORDERS — FULL TRACKING, INVOICE, CANCEL & 15-DAY RMA IN ONE PLACE */}
           {tab === 'orders' && (
-            <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="font-heading text-[20px] font-extrabold text-[#141722]">
-                  Đơn hàng của tôi ({orders.length})
-                </h2>
-                <Link to="/checkout" className="inline-flex items-center gap-1 text-[13px] font-bold text-[#2F45C5] hover:underline">
-                  <span>Xem timeline &amp; In hóa đơn</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </div>
-              <div className="space-y-3">
-                {orders.length === 0 ? (
-                  <p className="py-6 text-center text-[14px] text-[#596070]">Bạn chưa có đơn hàng nào.</p>
-                ) : (
-                  orders.map((ord) => (
-                    <div key={ord.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] p-4">
-                      <div>
-                        <p className="font-heading text-[15px] font-extrabold text-[#141722]">
-                          {ord.id} · <span className="text-[#2F45C5]">{ord.status}</span>
-                        </p>
-                        <p className="text-[12.5px] text-[#596070]">
-                          {formatDateVi(ord.createdAt)} · {ord.items.length} dòng sản phẩm
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="price-num font-heading text-[16px] font-extrabold text-[#141722]">
-                          {formatVnd(ord.total)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => printFitMateInvoice(ord)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-[#D1D5DB] bg-white px-3 py-1.5 text-[12px] font-bold text-[#141722] hover:border-[#2F45C5] hover:text-[#2F45C5] cursor-pointer"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          <span>In PDF</span>
-                        </button>
-                        <Link
-                          to="/checkout"
-                          className="rounded-xl border border-[#D1D5DB] bg-white px-3.5 py-1.5 text-[12.5px] font-bold text-[#141722] hover:border-[#141722]"
-                        >
-                          Chi tiết →
-                        </Link>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+            <OrderTrackingSection
+              user={user}
+              orders={orders}
+              placedOrder={placedOrder}
+              setPlacedOrder={setPlacedOrder}
+              openAuthModal={openAuthModal}
+              refreshAll={refreshAll}
+              handleAddOrderToCloset={handleAddOrderToCloset}
+              handleFitFeedback={handleFitFeedback}
+              notify={notify}
+            />
           )}
 
           {/* TAB 3: ADDRESS BOOK */}
