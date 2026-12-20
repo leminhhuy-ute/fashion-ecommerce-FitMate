@@ -5,6 +5,7 @@ import React, { useEffect, Suspense } from 'react';
 import { BrowserRouter, Link, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
+import { HolidaySnowfall } from './components/HolidaySnowfall';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Footer } from './components/Footer';
 import { BundlePicker } from './components/BundlePicker';
@@ -164,6 +165,7 @@ function StorefrontLayout() {
               </Routes>
             </Suspense>
           </main>
+          {!checkout && <HolidaySnowfall />}
           {!checkout && <><Footer /><MobileBottomNav /></>}
           <CartDrawer />
           <BundlePicker />
