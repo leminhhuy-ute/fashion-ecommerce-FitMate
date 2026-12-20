@@ -1,4 +1,28 @@
+import { getStorefrontAttribution } from './attribution';
+import type { CartItem, Product, Voucher } from '../types';
+
 // FitMate 5.0 — Frontend API Client & On-Device Image Analyzer
+
+export interface CheckoutQuote {
+  subtotal: number;
+  discount: number;
+  shippingFee: number;
+  giftFee: number;
+  pointsUsed: number;
+  pointsDiscount: number;
+  maxRedeemablePoints: number;
+  total: number;
+  eligibleVouchers: Voucher[];
+  voucherError: string | null;
+}
+
+export interface CheckoutQuoteInput {
+  items: Pick<CartItem, 'productId' | 'size' | 'quantity' | 'colorSlug' | 'color'>[];
+  promoCode?: string;
+  deliveryMethod?: 'shipping' | 'pickup';
+  usePoints?: number;
+  giftWrap?: boolean;
+}
 
 export function formatVnd(amount: number | null | undefined): string {
   if (amount === null || amount === undefined || Number.isNaN(amount)) return '0đ';
@@ -114,6 +138,10 @@ export const api = {
     }),
 
   getMeta: () => request<any>('/api/meta'),
+  getCartRecommendations: (productIds: string[]) =>
+    request<{ products: Product[] }>('/api/products/recommendations', {
+      method: 'POST', body: JSON.stringify({ productIds }),
+    }),
   getProducts: (outfitValue = true) => request<{ products: any[] }>(`/api/products?outfitValue=${outfitValue}`),
   getProduct: (id: string) => request<any>(`/api/products/${id}`),
   addProductReview: (
@@ -129,7 +157,7 @@ export const api = {
       photos?: string[];
     }
   ) => request<any>(`/api/products/${id}/reviews`, { method: 'POST', body: JSON.stringify(payload) }),
-  registerRestockAlert: (id: string, payload: { size: string; color?: string; contact: string }) =>
+  registerRestockAlert: (id: string, payload: { size: string; color: string; colorSlug?: string }) =>
     request<{ ok: boolean; message: string }>(`/api/products/${id}/restock-alert`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -252,11 +280,17 @@ export const api = {
     geminiModel?: string;
   }) =>
     request<any>('/api/ai/photo-tryon', { method: 'POST', body: JSON.stringify(payload) }),
+  trackStorefront: (event: 'view_product' | 'add_to_cart' | 'begin_checkout', productId?: string) =>
+    request('/api/telemetry', {
+      method: 'POST', body: JSON.stringify({ event, productId, ...getStorefrontAttribution() }),
+    }).catch(() => {}),
   trackTelemetry: (event: string, productId?: string) =>
     request<any>('/api/telemetry', { method: 'POST', body: JSON.stringify({ event, productId }) }).catch(() => {}),
 
   getOrders: () => request<{ orders: any[] }>('/api/orders'),
   lookupOrders: (q: string) => request<{ orders: any[] }>(`/api/orders/lookup?q=${encodeURIComponent(q)}`),
+  getCheckoutQuote: (payload: CheckoutQuoteInput) =>
+    request<CheckoutQuote>('/api/orders/quote', { method: 'POST', body: JSON.stringify(payload) }),
   createOrder: (payload: any) => request<any>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }),
   initSandboxPayment: (payload: { provider: 'VNPAY' | 'MOMO'; amount: number; orderMemo: string }) =>
     request<{
@@ -308,7 +342,7 @@ export const api = {
     }),
   getAdminInventoryLedger: (limit = 50) =>
     request<{ ledger: any[]; storageInfo: any }>(`/api/admin/inventory/ledger?limit=${limit}`),
-  bulkUpdateInventory: (payload: { updates: Array<{ productId: string; size: string; stock: number }>; reason?: string }) =>
+  bulkUpdateInventory: (payload: { updates: Array<{ productId: string; colorSlug?: string; size: string; stock: number }>; reason?: string }) =>
     request<{ ok: boolean; applied: any[]; ledger: any[] }>('/api/admin/inventory/bulk', {
       method: 'PATCH',
       body: JSON.stringify(payload),
