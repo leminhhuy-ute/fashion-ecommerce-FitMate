@@ -15,7 +15,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
 import { FirstOrderOffer } from '../components/home/FirstOrderOffer';
-import { HomeHero } from '../components/home/HomeHero';
+import { HeroBannerCarousel } from '../components/home/HeroBannerCarousel';
 import { api, formatVnd } from '../lib/api';
 import type { FlashSaleConfig } from '../types';
 
@@ -151,7 +151,7 @@ export function HomePage() {
 
   return (
     <div className="bg-white text-[#141722] pb-20">
-      <HomeHero vi={vi} />
+      <HeroBannerCarousel vi={vi} products={products} />
       <nav aria-label={vi ? 'Mua theo nhu cầu' : 'Shop by occasion'}
         className="mx-auto flex max-w-[1440px] flex-wrap gap-2 px-4 pt-4 sm:px-6 lg:px-10">
         {Object.entries(collections).map(([url, collection]) => (
