@@ -63,8 +63,8 @@ export function printFitMateInvoice(order: any) {
       <div>
         <div class="brand">FITMATE</div>
         <div class="sub">
-          Cửa hàng Flagship: 124 Nguyễn Trãi, P. Bến Thành, Q.1, TP. Hồ Chí Minh<br/>
-          Hotline: 1900 27 27 37 · Website: fitmate.vn
+          TMĐT Thời Trang D2C 100% Trực Tuyến · Kho vận Online TP. Hồ Chí Minh<br/>
+          Hotline CSKH: 1900 27 27 37 · Website: fitmate.vn
         </div>
       </div>
       <div class="inv-meta">
@@ -111,7 +111,7 @@ export function printFitMateInvoice(order: any) {
 
     <div class="footer">
       <span>Cảm ơn bạn đã tin chọn thời trang chuẩn phom FITMATE!</span>
-      <span>Đổi size miễn phí trong 15 ngày · 124 Nguyễn Trãi, Q.1</span>
+      <span>Đổi size miễn phí tận nhà trong 15 ngày · TMĐT Online FITMATE</span>
     </div>
 
     <div class="no-print">

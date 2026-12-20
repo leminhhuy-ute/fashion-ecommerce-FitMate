@@ -1,8 +1,5 @@
-import { hasBuyableVariant } from '../lib/variants';
-import { collections } from '../../server/services/catalogPages.mjs';
-import type { Product } from '../types';
-import { useState, useMemo, useEffect } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, RotateCcw, X, Play, LayoutGrid, Columns3, ChevronDown, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
@@ -19,8 +16,6 @@ const FILTER_SESSION_KEY = 'fitmate_shop_filters_v53';
  */
 export function ShopPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { pathname } = useLocation();
-  const collection = Object.hasOwn(collections, pathname) ? collections[pathname] : undefined;
   const { products, wishlistIds, lang, setProfileModalOpen } = useApp();
   const vi = lang === 'vi';
   const [smartMatchIds, setSmartMatchIds] = useState<string[] | null>(null);
@@ -85,7 +80,7 @@ export function ShopPage() {
     }
   }, []);
 
-  const hasUrlFilter = Boolean(collection) ||
+  const hasUrlFilter =
     searchParams.has('gender') ||
     searchParams.has('category') ||
     searchParams.has('sub') ||
@@ -110,7 +105,7 @@ export function ShopPage() {
   const [onlyWishlist, setOnlyWishlist] = useState<boolean>(searchParams.get('wishlist') === 'true');
   const [onlyPromo, setOnlyPromo] = useState<boolean>(searchParams.get('promo') === 'true');
   const [onlyVideo, setOnlyVideo] = useState<boolean>(searchParams.get('hasVideo') === 'true');
-  const [sortBy, setSortBy] = useState<'balanced' | 'personalFit' | 'bestseller' | 'newest' | 'outfitValue' | 'priceAsc' | 'priceDesc'>(
+  const [sortBy, setSortBy] = useState<'balanced' | 'personalFit' | 'bestseller' | 'outfitValue' | 'priceAsc' | 'priceDesc'>(
     (searchParams.get('sort') as any) ?? saved.sortBy ?? 'balanced'
   );
   const [visibleCount, setVisibleCount] = useState<number>(24);
@@ -264,8 +259,6 @@ export function ShopPage() {
     const q = query.trim().toLowerCase();
     const smartRankMap = smartMatchIds ? new Map(smartMatchIds.map((id, idx) => [id, idx])) : null;
     let list = products.filter((p) => {
-      if (collection && (!p.occasions.includes(collection.occasion) || !hasBuyableVariant(p) ||
-          (collection.priceBelow !== undefined && p.price >= collection.priceBelow))) return false;
       if (onlyWishlist && !wishlistIds.includes(p.id)) return false;
       if (onlyPromo && !(p.originalPrice > p.price && p.inStock)) return false;
       if (onlyVideo && !p.reviewVideo) return false;
@@ -328,9 +321,6 @@ export function ShopPage() {
           (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) ||
           (b.outfitValue?.ranking?.S || 0) - (a.outfitValue?.ranking?.S || 0)
       );
-    } else if (sortBy === 'newest') {
-      const catalogDate = (product: Product) => Date.parse(product.releasedAt || '') || Date.parse(product.createdAt || '') || 0;
-      list = [...list].sort((a, b) => catalogDate(b) - catalogDate(a));
     } else if (sortBy === 'bestseller') {
       list = [...list].sort((a, b) => (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) || b.soldCount - a.soldCount);
     } else if (sortBy === 'outfitValue') {
@@ -350,7 +340,6 @@ export function ShopPage() {
     products,
     query,
     smartMatchIds,
-    collection,
     gender,
     category,
     subCategory,
@@ -388,7 +377,6 @@ export function ShopPage() {
   };
 
   const pageHeading = useMemo(() => {
-    if (collection) return vi ? collection.title : collection.titleEn;
     if (onlyWishlist) return vi ? 'Sản phẩm đã lưu yêu thích' : 'Saved Wishlist';
     if (onlyVideo && gender === 'all' && category === 'all') {
       return vi ? 'Góc Mặc Đẹp — Sản Phẩm Có Video Lên Dáng' : 'Style In Motion — Video Lookbooks';
@@ -409,7 +397,7 @@ export function ShopPage() {
       return gender === 'all' ? catLabel : `${gLabel} · ${catLabel}`;
     }
     return gLabel;
-  }, [collection, onlyWishlist, onlyVideo, onlyPromo, gender, subCategory, brand, category, vi]);
+  }, [onlyWishlist, onlyVideo, onlyPromo, gender, subCategory, brand, category, vi]);
 
   const activeChips: Array<{ label: string; onClear: () => void }> = [];
   if (gender !== 'all') activeChips.push({ label: GENDERS.find((g) => g.key === gender)?.label || gender, onClear: () => setGender('all') });
@@ -699,7 +687,7 @@ export function ShopPage() {
             {pageHeading}
           </h1>
           <p className="mt-1 text-[12.5px] sm:text-[13.5px] text-white/80 line-clamp-1">
-            {(vi && collection?.description) || categoryBanner.sub}
+            {categoryBanner.sub}
           </p>
         </div>
       </div>
@@ -811,7 +799,6 @@ export function ShopPage() {
           >
             <option value="balanced">{vi ? 'Đề xuất nổi bật' : 'Featured'}</option>
             <option value="personalFit">{vi ? 'Hợp dáng & tông da tôi nhất' : 'Best Match for My Body'}</option>
-            <option value="newest">{vi ? 'Mới nhất' : 'Newest'}</option>
             <option value="bestseller">{vi ? 'Bán chạy nhất' : 'Best Selling'}</option>
             <option value="outfitValue">{vi ? 'Dễ phối đồ nhất' : 'Most Versatile'}</option>
             <option value="priceAsc">{vi ? 'Giá: Thấp đến Cao' : 'Price: Low to High'}</option>

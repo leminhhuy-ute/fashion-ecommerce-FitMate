@@ -1,26 +1,23 @@
-import { collections } from '../../server/services/catalogPages.mjs';
-import { formatVnd as money } from '../lib/api';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { PhoneCall, Mail, MapPin, ArrowRight, ShieldCheck, RefreshCw, Truck } from 'lucide-react';
 import { FitMateLogo } from './FitMateLogo';
 import { useApp } from '../context/AppContext';
 
 export function Footer() {
-  const { lang, user, notify, meta } = useApp();
+  const { lang, user, notify } = useApp();
   const vi = lang === 'vi';
 
   return (
-    <footer className="mt-20 bg-[#11131A] text-white pb-20 md:pb-0">
+    <footer className="mt-20 bg-[#101A17] text-white pb-20 md:pb-0">
       {/* Top Service Highlights Bar */}
       <div className="border-b border-white/10">
         <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-4 px-4 py-6 sm:grid-cols-3 sm:px-6 lg:px-8">
           {[
             {
               icon: Truck,
-              title: vi ? 'Giao tiêu chuẩn' : 'Standard shipping',
-              sub: meta?.checkoutPolicy
-                ? (vi ? 'Miễn phí từ ' : 'Free from ') + money(meta.checkoutPolicy.freeShippingThreshold)
-                : (vi ? 'Xem phí khi thanh toán' : 'Fees shown at checkout'),
+              title: vi ? 'Miễn phí vận chuyển từ 399K' : 'Free shipping on orders ≥399K',
+              sub: vi ? 'Giao nhanh nội thành 24h – Kiểm hàng trước khi nhận' : '24h metro delivery · Inspect upon arrival',
             },
             {
               icon: RefreshCw,
@@ -101,9 +98,6 @@ export function Footer() {
                 {vi ? 'MUA SẮM' : 'SHOP'}
               </h4>
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
-                {Object.entries(collections).map(([url, collection]) => (
-                  <li key={url}><Link to={url} className="hover:text-white">{vi ? collection.title : collection.titleEn}</Link></li>
-                ))}
                 <li><Link to="/shop?sort=bestseller" className="hover:text-white transition">{vi ? 'Sản phẩm bán chạy' : 'Best Sellers'}</Link></li>
                 <li><Link to="/shop?gender=nam" className="hover:text-white transition">{vi ? 'Thời trang Nam' : 'Menswear'}</Link></li>
                 <li><Link to="/shop?gender=nu" className="hover:text-white transition">{vi ? 'Thời trang Nữ' : 'Womenswear'}</Link></li>
@@ -127,13 +121,23 @@ export function Footer() {
 
             <div className="col-span-2 sm:col-span-1">
               <h4 className="font-heading text-[12.5px] font-extrabold uppercase tracking-wider text-white">
-                {vi ? 'VỀ FITMATE & CỬA HÀNG' : 'STORE & COMPANY'}
+                {vi ? 'VỀ FITMATE ONLINE' : 'FITMATE D2C ONLINE'}
               </h4>
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
                 <li><Link to="/about" className="hover:text-white transition">{vi ? 'Câu chuyện thương hiệu' : 'Brand Story'}</Link></li>
-                {meta?.checkoutPolicy?.pickupAddress && (
-                  <li><Link to="/stores" className="hover:text-white">{meta.checkoutPolicy.pickupAddress}</Link></li>
-                )}
+                <li><Link to="/trip-packer" className="hover:text-white transition">{vi ? 'Xếp Vali Du Lịch thông minh' : 'Smart Trip Packer'}</Link></li>
+                <li><Link to="/poll" className="hover:text-white transition">{vi ? 'Bình chọn phối đồ qua QR' : 'Live QR Outfit Poll'}</Link></li>
+                <li className="pt-1 text-[12.5px] leading-relaxed text-white/65">
+                  <MapPin className="inline h-3.5 w-3.5 mr-1 text-[#C5D5FF]" />
+                  {vi
+                    ? 'Mô hình 100% TMĐT Trực Tuyến · Trung tâm Kho vận Online TP. Hồ Chí Minh'
+                    : '100% Online-Only D2C · HCMC Fulfillment Hub'}
+                </li>
+                <li className="text-[12px] leading-relaxed text-white/50">
+                  {vi
+                    ? 'Chỉ bán online (không mở bán tại tiệm) · Giao nhanh toàn quốc & đổi trả tận nhà 15 ngày'
+                    : 'Online-only store · Nationwide express shipping & 15-day doorstep exchange'}
+                </li>
               </ul>
             </div>
           </div>
@@ -146,13 +150,13 @@ export function Footer() {
               <FitMateLogo />
             </div>
             <div>
-              <p className="font-semibold text-white/85">© 2026 CÔNG TY TNHH THỜI TRANG FITMATE VIỆT NAM</p>
-              <p>Mã số doanh nghiệp: 0318294012 · Cấp tại Sở KH&amp;ĐT TP. Hồ Chí Minh</p>
+              <p className="font-semibold text-white/85">© 2026 CÔNG TY TNHH THỜI TRANG FITMATE VIỆT NAM · Mùa Lễ Hội Giáng Sinh</p>
+              <p>Mã số doanh nghiệp: 0318294012 · Kho vận Online TP. Hồ Chí Minh (100% Bán hàng trực tuyến)</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {['COD', ...(meta?.checkoutPolicy?.sandboxPayments ? ['VNPAY Sandbox', 'MoMo Sandbox'] : [])].map((pm) => (
+            {['COD Kiểm hàng', 'VietQR 24/7', 'VNPay', 'Ví MoMo'].map((pm) => (
               <span
                 key={pm}
                 className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-white/85"

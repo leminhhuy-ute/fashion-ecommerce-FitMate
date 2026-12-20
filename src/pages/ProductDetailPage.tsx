@@ -1,7 +1,3 @@
-import { SizeMeasurements } from '../components/product/SizeMeasurements';
-import { useLocation } from 'react-router-dom';
-import { DEFAULT_SITE_ORIGIN, productMetadata } from '../../server/services/catalogPages.mjs';
-import { initialSize } from '../lib/variants';
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import {
@@ -20,20 +16,25 @@ import {
   Pause,
   Volume2,
   VolumeX,
+  Star,
   CheckCircle2,
   Sparkles,
   Plus,
   Minus,
   RefreshCw,
   ShieldCheck,
+  Truck,
+  Store,
   Award,
   Check,
   ZoomIn,
   X,
   Share2,
   Scale,
+  MapPin,
   Bell,
   Flame,
+  Eye,
 } from 'lucide-react';
 import { api, formatVnd } from '../lib/api';
 import { setPageSeo } from '../lib/seo';
@@ -54,7 +55,6 @@ type MediaSlide =
  */
 export function ProductDetailPage() {
   const { id } = useParams();
-  const { state } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const {
@@ -68,8 +68,8 @@ export function ProductDetailPage() {
     toggleWishlist,
     compareIds,
     toggleCompare,
-    meta,
-    addManyToCart,
+    setAppliedVoucher,
+    setCartOpen,
     recentlyViewedIds,
     recordRecentlyViewed,
     notify,
@@ -80,20 +80,26 @@ export function ProductDetailPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [outfitValue, setOutfitValue] = useState<OutfitValueData | null>(null);
   const [sizeAdvice, setSizeAdvice] = useState<any>(null);
+  const [comparison, setComparison] = useState<any>(null);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [fitBreakdown, setFitBreakdown] = useState<{ tightPct: number; perfectPct: number; loosePct: number }>({
     tightPct: 0,
-    perfectPct: 0,
-    loosePct: 0,
+    perfectPct: 90,
+    loosePct: 10,
   });
   const [mixAndMatch, setMixAndMatch] = useState<Product[]>([]);
+  const [bundleCheckedIds, setBundleCheckedIds] = useState<string[]>([]);
+  const [bundleSizes, setBundleSizes] = useState<Record<string, string>>({});
+  const [storeStockOpen, setStoreStockOpen] = useState(false);
   const [restockSize, setRestockSize] = useState<string | null>(null);
+  const [restockContact, setRestockContact] = useState<string>(user?.phone || user?.email || '');
   const [restockBusy, setRestockBusy] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
   const [sizeError, setSizeError] = useState<string | null>(null);
   const [showAllOutfits, setShowAllOutfits] = useState(false);
+  const [showSizeChart, setShowSizeChart] = useState(false);
   const [fitFinderOpen, setFitFinderOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [zoomHover, setZoomHover] = useState(false);
@@ -110,6 +116,18 @@ export function ProductDetailPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!product) return;
+    const allItems = [product, ...mixAndMatch];
+    setBundleCheckedIds(allItems.map((p) => p.id));
+    const initSizes: Record<string, string> = {};
+    for (const item of allItems) {
+      const firstAvail = item.variants?.find((v) => v.stock > 0)?.size || item.variants?.[0]?.size || 'M';
+      initSizes[item.id] = item.id === product.id && selectedSize ? selectedSize : firstAvail;
+    }
+    setBundleSizes(initSizes);
+  }, [product?.id, mixAndMatch]);
+
   // Native HTML5 video player state (Shopee-style muted autoplay + 1-click unmute/pause)
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -125,9 +143,6 @@ export function ProductDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    let active = true;
-    setSelectedSize('');
-    setRestockSize(null);
     const cached = products.find((p) => p.id === id);
     if (cached) {
       setProduct(cached);
@@ -146,17 +161,20 @@ export function ProductDetailPage() {
     api
       .getProduct(id)
       .then((res) => {
-        if (!active) return;
         const loadedProd: Product = res.product;
         setProduct(loadedProd);
         setOutfitValue(res.outfitValue);
-        setSizeAdvice(user?.id && profile?.measurements ? res.sizeAdvice : null);
+        setSizeAdvice(res.sizeAdvice);
+        setComparison(res.comparison);
         setReviews(res.reviews || []);
         if (res.fitBreakdown) setFitBreakdown(res.fitBreakdown);
         setMixAndMatch(res.mixAndMatch || []);
         recordRecentlyViewed(loadedProd.id);
-        api.trackStorefront('view_product', loadedProd.id);
-        setPageSeo(productMetadata(loadedProd, meta?.siteOrigin || DEFAULT_SITE_ORIGIN, reqColorParam));
+        setPageSeo({
+          title: `${loadedProd.name} (${formatVnd(loadedProd.price)}) | FITMATE`,
+          description: `${loadedProd.name} — ${loadedProd.brand || 'FITMATE'}. ${loadedProd.description || ''}`.slice(0, 165),
+          image: loadedProd.image,
+        });
 
         const opts = loadedProd.colorOptions || [];
         const matchedIdx = reqColorParam
@@ -181,14 +199,13 @@ export function ProductDetailPage() {
           setActiveSlideIdx(0);
         }
 
-        setSelectedSize((current) => {
-          const carry = current || state?.size;
-          return varPool.some((variant) => variant.size === carry && variant.stock > 0) ? carry : initialSize(varPool);
-        });
+        const firstStock =
+          varPool.find((v: any) => v.size === res.sizeAdvice?.recommendedSize && v.stock > 0) ||
+          varPool.find((v: any) => v.stock > 0);
+        setSelectedSize(firstStock?.size || '');
       })
-      .catch(() => { if (active) setProduct(null); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .catch(() => setProduct(null))
+      .finally(() => setLoading(false));
   }, [id]);
 
   // Resolve color options & active color synced with ?color=<slug> (Coolmate UX)
@@ -316,15 +333,24 @@ export function ProductDetailPage() {
     setActiveSlideIdx((prev) => (prev >= mediaSlides.length - 1 ? 0 : prev + 1));
   };
 
+  const recalcSize = async () => {
+    if (!product) return;
+    const res = await api.adviseSize(product.id, { heightCm, weightKg, fitPreference: fitPref });
+    setSizeAdvice(res);
+    if (res.inStock) {
+      setSelectedSize(res.recommendedSize);
+      setSizeError(null);
+    }
+  };
+
   const handleSelectColorOption = (opt: ColorOption) => {
     if (!product) return;
     setSizeError(null);
     setQuantity(1);
-    setRestockSize(null);
 
     // If this color belongs to a linked sibling SKU (e.g. Biti's Hunter Orange / Olive / Black), navigate seamlessly
     if (opt.linkedProductId && opt.linkedProductId !== product.id) {
-      navigate(`/product/${opt.linkedProductId}?color=${encodeURIComponent(opt.slug)}`, { state: { size: selectedSize } });
+      navigate(`/product/${opt.linkedProductId}?color=${encodeURIComponent(opt.slug)}`);
       return;
     }
 
@@ -335,13 +361,16 @@ export function ProductDetailPage() {
     const nextPool = opt.variants?.length ? opt.variants : product.variants;
     const stillValid = nextPool.find((v) => v.size === selectedSize && v.stock > 0);
     if (!stillValid) {
-      setSelectedSize(initialSize(nextPool));
+      const fallbackVar =
+        nextPool.find((v) => v.size === sizeAdvice?.recommendedSize && v.stock > 0) ||
+        nextPool.find((v) => v.stock > 0);
+      setSelectedSize(fallbackVar?.size || '');
     }
   };
 
   const handleAddToCartClick = () => {
     if (!product) return;
-    if (!activeVariants.some((variant) => variant.size === selectedSize && variant.stock > 0)) {
+    if (!selectedSize) {
       setSizeError(
         vi ? 'Vui lòng chọn kích cỡ trước khi thêm vào giỏ hàng.' : 'Please select a size before adding to cart.'
       );
@@ -381,7 +410,7 @@ export function ProductDetailPage() {
 
   const activeVariant = activeVariants.find((v) => v.size === selectedSize);
   const activeColorTotalStock = activeVariants.reduce((sum, v) => sum + (v.stock || 0), 0);
-  const outOfStock = activeColorTotalStock <= 0;
+  const outOfStock = activeColorTotalStock <= 0 && !product.inStock;
   const maxSelectableQty = Math.max(1, activeVariant?.stock || 10);
   const wished = wishlistIds.includes(product.id);
   const rv = product.reviewVideo;
@@ -404,7 +433,7 @@ export function ProductDetailPage() {
       ? product.highlights
       : [
           `Chất liệu ${product.material} chọn lọc từ ${product.brand || 'FitMate'}, thoáng mát và giữ phom bền bỉ.`,
-          `Thiết kế ${product.subCategory.toLowerCase()} chuẩn ${(product.fitLabel || '').toLowerCase()}, dễ phối đi học, đi làm & dạo phố.`,
+          `Thiết kế ${product.subCategory.toLowerCase()} chuẩn ${product.fitLabel.toLowerCase()}, dễ phối đi học, đi làm & dạo phố.`,
           'Hỗ trợ tư vấn kích cỡ theo chiều cao, cân nặng và ướm thử trực tuyến trước khi đặt mua.',
         ];
 
@@ -734,12 +763,11 @@ export function ProductDetailPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const url = new URL('/product/' + encodeURIComponent(product.id), window.location.origin);
-                      if (activeColorOpt && product.colorOptions?.length) url.searchParams.set('color', activeColorOpt.slug);
+                      const url = window.location.href;
                       if (navigator.share) {
-                        navigator.share({ title: product.name, url: url.href }).catch(() => {});
+                        navigator.share({ title: product.name, url }).catch(() => {});
                       } else {
-                        navigator.clipboard?.writeText(url.href).catch(() => {});
+                        navigator.clipboard?.writeText(url).catch(() => {});
                         notify(vi ? 'Đã sao chép đường dẫn sản phẩm!' : 'Product link copied!');
                       }
                     }}
@@ -766,7 +794,8 @@ export function ProductDetailPage() {
               </div>
 
               <p className="mt-2.5 text-[14px] font-medium text-[#5A6075]">
-                {vi ? 'Chất liệu' : 'Material'}: <strong className="text-[#222637]">{product.material}</strong>
+                {vi ? 'Chất liệu' : 'Material'}: <strong className="text-[#222637]">{product.material}</strong> ·{' '}
+                {vi ? 'Phom dáng' : 'Fit'}: <strong className="text-[#222637]">{product.fitLabel}</strong>
               </p>
             </div>
 
@@ -854,7 +883,14 @@ export function ProductDetailPage() {
                     className="inline-flex items-center gap-1 rounded-full bg-[#EEF3FF] px-3 py-1 text-[12.5px] font-bold text-[#2F45C5] hover:bg-[#DCE5FF] transition cursor-pointer"
                   >
                     <Ruler className="h-3.5 w-3.5" />
-                    <span>{vi ? 'Gợi ý size' : 'Find My Size'}</span>
+                    <span>{vi ? 'Tìm size chuẩn trong 5s' : 'Find My Size'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSizeChart((v) => !v)}
+                    className="text-[12.5px] font-semibold text-[#596070] hover:text-[#141722] underline cursor-pointer"
+                  >
+                    {vi ? 'Bảng số đo' : 'Size Chart'}
                   </button>
                 </div>
               </div>
@@ -867,7 +903,6 @@ export function ProductDetailPage() {
                     <button
                       key={v.size}
                       type="button"
-                      aria-pressed={disabled ? restockSize === v.size : active}
                       onClick={() => {
                         if (disabled) {
                           setRestockSize((prev) => (prev === v.size ? null : v.size));
@@ -899,44 +934,72 @@ export function ProductDetailPage() {
                 })}
               </div>
 
-              <div className="mt-3 space-y-2">
-                <SizeMeasurements product={product} vi={vi} />
-                {sizeAdvice && (
-                  <p className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-2.5 text-sm">
-                    {vi ? 'Gợi ý theo số đo' : 'Suggested size'} {heightCm} cm · {weightKg} kg
-                    <strong className="ml-2">Size {sizeAdvice.recommendedSize}</strong>
-                  </p>
-                )}
-              </div>
+              {/* Admin Closed-Loop Fit Advisory Banner (Driven by Real Fit-Twin Reviews & RMA Data) */}
+              {product.fitAdvisory?.label && (
+                <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[#C7D4FF] bg-[#F5F8FF] px-3.5 py-2.5 text-[12.5px] text-[#1E3A8A]">
+                  <Ruler className="mt-0.5 h-4 w-4 shrink-0 text-[#2F45C5]" />
+                  <div>
+                    <span className="font-extrabold">Lưu ý chọn size từ FITMATE: </span>
+                    <span className="font-medium">{product.fitAdvisory.label}</span>
+                  </div>
+                </div>
+              )}
 
-              {restockSize && (
-                <div className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-                  <p className="text-sm font-bold">{vi ? 'Báo hàng về' : 'Back in stock'} · {activeColorLabel} · {restockSize}</p>
-                  {user ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm">Bạn nhận thông báo trong FitMate.</span>
-                      <button type="button" disabled={restockBusy} className="btn-primary"
-                        onClick={async () => {
-                          setRestockBusy(true);
-                          try {
-                            const result = await api.registerRestockAlert(product.id, {
-                              size: restockSize, color: activeColorLabel,
-                              colorSlug: product.colorOptions?.length ? activeColorOpt?.slug : undefined,
-                            });
-                            notify(result.message);
-                            setRestockSize(null);
-                          } catch (error) {
-                            notify(error instanceof Error ? error.message : 'Không thể lưu yêu cầu.', 'warning');
-                          } finally {
-                            setRestockBusy(false);
-                          }
-                        }}>{restockBusy ? 'Đang lưu…' : 'Đăng ký báo hàng'}</button>
-                    </div>
-                  ) : (
-                    <p className="text-sm">
-                      <button type="button" onClick={() => openAuthModal('login')} className="underline">Đăng nhập để nhận báo hàng trong FitMate</button>
-                    </p>
-                  )}
+              {/* Inline Back-in-Stock Notification Box */}
+              {(restockSize || outOfStock) && (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-bold text-amber-950">
+                      <Bell className="h-4 w-4 text-amber-600 shrink-0" />
+                      {vi
+                        ? `Báo tôi ngay khi Kho Online nhập lại ${restockSize ? `Size ${restockSize}` : 'mẫu này'}`
+                        : `Notify me when ${restockSize ? `Size ${restockSize}` : 'this item'} is back in stock`}
+                    </span>
+                    {restockSize && (
+                      <button
+                        type="button"
+                        onClick={() => setRestockSize(null)}
+                        className="text-[11.5px] font-semibold text-amber-900 hover:underline cursor-pointer"
+                      >
+                        Đóng
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      value={restockContact}
+                      onChange={(e) => setRestockContact(e.target.value)}
+                      placeholder={vi ? 'Nhập SĐT hoặc Email nhận thông báo...' : 'Enter phone or email...'}
+                      className="h-10 flex-1 min-w-[200px] rounded-xl border border-amber-300 bg-white px-3 text-[13px] text-[#141722]"
+                    />
+                    <button
+                      type="button"
+                      disabled={restockBusy}
+                      onClick={async () => {
+                        if (restockContact.trim().length < 6) {
+                          notify('Vui lòng nhập SĐT hoặc Email hợp lệ.', 'warning');
+                          return;
+                        }
+                        setRestockBusy(true);
+                        try {
+                          const res = await api.registerRestockAlert(product.id, {
+                            size: restockSize || activeVariants[0]?.size || 'M',
+                            color: activeColorLabel,
+                            contact: restockContact.trim(),
+                          });
+                          notify(res.message);
+                          setRestockSize(null);
+                        } catch (err: any) {
+                          notify(err.message || 'Không thể đăng ký lúc này.', 'warning');
+                        } finally {
+                          setRestockBusy(false);
+                        }
+                      }}
+                      className="btn-primary h-10 px-4 text-[12.5px] cursor-pointer"
+                    >
+                      {restockBusy ? 'Đang gửi...' : vi ? 'Đăng ký báo hàng' : 'Notify Me'}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -962,8 +1025,8 @@ export function ProductDetailPage() {
                         <Flame className="h-4 w-4 shrink-0 text-[#E53935]" />
                         <span>
                           {vi
-                            ? `Sắp hết hàng! Chỉ còn ${activeVariant.stock} chiếc Size ${activeVariant.size} (${activeColorLabel}).`
-                            : `Low stock! Only ${activeVariant.stock} left in Size ${activeVariant.size}.`}
+                            ? `Sắp hết hàng! Chỉ còn ${activeVariant.stock} chiếc Size ${activeVariant.size} (${activeColorLabel}) tại Kho Online.`
+                            : `Low stock! Only ${activeVariant.stock} left in Size ${activeVariant.size} at our District 1 store.`}
                         </span>
                       </div>
                     ) : (
@@ -973,6 +1036,21 @@ export function ProductDetailPage() {
                           : `✓ ${activeVariant.stock} in stock (${activeColorLabel} · Size ${activeVariant.size}) · 15-day exchange`}
                       </p>
                     )}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[#596070]">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#141722]">
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <Eye className="h-3.5 w-3.5 text-[#596070]" />
+                        {vi
+                          ? `${14 + (product.soldCount % 19)} khách đang xem mẫu này`
+                          : `${14 + (product.soldCount % 19)} shoppers viewing now`}
+                      </span>
+                      <span className="text-[#8A90A6]">·</span>
+                      <span>
+                        {vi
+                          ? `${product.soldCount}+ đã bán tuần qua · Giao hỏa tốc 2h nội thành TP.HCM`
+                          : `${product.soldCount}+ sold recently · 2h Saigon express delivery`}
+                      </span>
+                    </div>
                   </>
                 ) : (
                   <p className="text-[#5A6075]">
@@ -1035,14 +1113,14 @@ export function ProductDetailPage() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => {
                     loadOutfitIntoFitting([productWithSelectedColor]);
                     navigate('/fitting-room?mode=ai-photo');
                   }}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold underline underline-offset-4 cursor-pointer"
+                  className="btn-secondary flex items-center justify-center gap-2 text-[14.5px] cursor-pointer"
                 >
                   <Wand2 className="h-4 w-4" />
                   <span>
@@ -1055,27 +1133,88 @@ export function ProductDetailPage() {
                     loadOutfitIntoFitting([productWithSelectedColor]);
                     navigate('/fitting-room?mode=camera');
                   }}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold underline underline-offset-4 cursor-pointer"
+                  className="btn-secondary flex items-center justify-center gap-2 text-[14.5px] cursor-pointer"
                 >
                   <Camera className="h-4 w-4" />
                   <span>{vi ? 'Thử qua Camera' : 'Camera Mirror'}</span>
                 </button>
               </div>
 
-              {meta?.checkoutPolicy && (
-                <p className="text-sm text-[#596070]">
-                  {vi ? 'Giao tiêu chuẩn ' : 'Standard shipping '}
-                  {formatVnd(meta.checkoutPolicy.standardShippingFee)}
-                  {vi ? ' · Miễn phí từ ' : ' · Free from '}
-                  {formatVnd(meta.checkoutPolicy.freeShippingThreshold)}
-                </p>
-              )}
+              {/* Online Fulfillment Warehouse Stock Checker (100% E-Commerce) */}
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#FAFAFB] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setStoreStockOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left cursor-pointer hover:bg-[#F3F4F6] transition"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" />
+                    <span className="truncate text-[13px] font-bold text-[#141722]">
+                      {vi
+                        ? 'Kiểm tra sẵn kho & tốc độ giao từ Kho Online TP.HCM'
+                        : 'Check Online Warehouse stock & express ETA'}
+                    </span>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[#2F45C5]">
+                    <span>{storeStockOpen ? (vi ? 'Thu gọn' : 'Hide') : vi ? 'Xem tồn kho' : 'View stock'}</span>
+                    {storeStockOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </span>
+                </button>
 
-              {meta?.checkoutPolicy?.pickupAddress && (
-                <p className="text-sm text-[#596070]">
-                  Nhận tại {meta.checkoutPolicy.pickupAddress}. Chọn phương thức nhận hàng tại checkout.
-                </p>
-              )}
+                {storeStockOpen && (
+                  <div className="border-t border-[#E5E7EB] bg-white p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2 text-[12.5px]">
+                      <div>
+                        <p className="font-heading font-bold text-[#141722] flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-[#2F45C5]" />
+                          Trung tâm Kho vận Online FITMATE — TP. Hồ Chí Minh (100% Bán hàng trực tuyến)
+                        </p>
+                        <p className="mt-0.5 text-[#596070]">
+                          Đóng gói xuất kho ngay · Giao hỏa tốc 2H nội thành TP.HCM · Ship toàn quốc 24–48h
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {activeVariants.map((v) => (
+                        <div
+                          key={`store-${v.size}`}
+                          className={`rounded-lg border px-3 py-1.5 text-[12px] ${
+                            v.stock > 0
+                              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                              : 'border-[#E5E7EB] bg-[#F4F5F7] text-[#9CA3AF]'
+                          }`}
+                        >
+                          <span className="font-bold">Size {v.size}:</span>{' '}
+                          <span>{v.stock > 0 ? `Sẵn ${v.stock} chiếc` : 'Tạm hết'}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {!outOfStock && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetSz =
+                            selectedSize || activeVariants.find((v) => v.stock > 0)?.size || activeVariants[0]?.size;
+                          if (!targetSz) return;
+                          addToCart(product, targetSz, 1, 'express-online', activeColorOpt || undefined);
+                          setCartOpen(false);
+                          navigate('/checkout');
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#141722] bg-[#141722] px-4 py-2.5 text-[13px] font-bold text-white hover:bg-[#24293D] transition cursor-pointer"
+                      >
+                        <Truck className="h-4 w-4" />
+                        <span>
+                          {vi
+                            ? 'Đặt giao tận nơi ngay (Hỏa tốc 2H TP.HCM / Freeship từ 399K)'
+                            : 'Order Express Delivery (2H HCMC / Free ≥399K)'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Coolmate-style Key Highlights ("Đặc điểm nổi bật") */}
@@ -1104,8 +1243,18 @@ export function ProductDetailPage() {
                 },
                 {
                   icon: ShieldCheck,
-                  title: vi ? 'Thanh toán khi nhận hàng' : 'Cash on delivery',
-                  sub: vi ? 'Có thể đặt hàng không cần tài khoản' : 'Guest checkout available',
+                  title: vi ? 'Kiểm hàng khi nhận' : 'Inspect on delivery',
+                  sub: vi ? 'Ưng ý mới thanh toán COD' : 'Risk-free COD check',
+                },
+                {
+                  icon: Truck,
+                  title: vi ? 'Freeship từ 399K' : 'Free shipping ≥399K',
+                  sub: vi ? 'Giao nhanh 24–48h' : 'Fast 24–48h delivery',
+                },
+                {
+                  icon: Store,
+                  title: vi ? '100% Bán hàng Online' : '100% Online D2C',
+                  sub: vi ? 'Không mở tiệm · Tối ưu giá gốc' : 'Online-only factory pricing',
                 },
                 {
                   icon: Sparkles,
@@ -1206,28 +1355,298 @@ export function ProductDetailPage() {
             </div>
           )}
 
+          {/* Size Advisor & Size Chart */}
+          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading text-[18px] font-bold text-[#141722]">
+                {vi ? 'Hướng dẫn chọn kích cỡ' : 'Size & Measurement Guide'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowSizeChart((v) => !v)}
+                className="text-[13px] font-bold text-[#2F45C5] cursor-pointer"
+              >
+                {showSizeChart ? (vi ? 'Thu gọn' : 'Collapse') : vi ? 'Xem bảng số đo' : 'View chart'}
+              </button>
+            </div>
 
+            {sizeAdvice && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F8F9FB] border border-[#E5E7EB] p-3.5 text-[13.5px]">
+                <div>
+                  <p className="font-bold text-[#141722]">
+                    {vi ? 'Gợi ý theo số đo hiện tại' : 'Recommended size'}{' '}
+                    <span className="text-[#596070] font-medium">({heightCm}cm · {weightKg}kg):</span>{' '}
+                    <span className="text-[#2F45C5]">Size {sizeAdvice.recommendedSize}</span>
+                  </p>
+                  <p className="mt-0.5 text-[12.5px] text-[#596070]">
+                    {vi
+                      ? `Phù hợp dáng ${product.fitLabel.toLowerCase()} · Hỗ trợ đổi size miễn phí 15 ngày nếu chưa vừa ý.`
+                      : 'Matches garment fit profile · Free 15-day size exchange.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFitFinderOpen(true)}
+                  className="rounded-full border border-[#D1D5DB] bg-white px-3.5 py-1.5 text-[12px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
+                >
+                  {vi ? 'Đo lại size →' : 'Adjust →'}
+                </button>
+              </div>
+            )}
+
+            {showSizeChart && (
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 items-end">
+                  <div>
+                    <label className="text-[12.5px] text-[#5A6075]">{vi ? 'Chiều cao (cm)' : 'Height (cm)'}</label>
+                    <input
+                      type="number"
+                      value={heightCm}
+                      onChange={(e) => setHeightCm(Number(e.target.value))}
+                      className="mt-1 h-11 w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[15px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[12.5px] text-[#5A6075]">{vi ? 'Cân nặng (kg)' : 'Weight (kg)'}</label>
+                    <input
+                      type="number"
+                      value={weightKg}
+                      onChange={(e) => setWeightKg(Number(e.target.value))}
+                      className="mt-1 h-11 w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[15px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[12.5px] text-[#5A6075]">{vi ? 'Sở thích mặc' : 'Fit preference'}</label>
+                    <select
+                      value={fitPref}
+                      onChange={(e) => setFitPref(e.target.value as any)}
+                      className="mt-1 h-11 w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[14px]"
+                    >
+                      <option value="slim">{vi ? 'Ôm gọn' : 'Slim'}</option>
+                      <option value="regular">{vi ? 'Vừa vặn' : 'Regular'}</option>
+                      <option value="relaxed">{vi ? 'Rộng thoải mái' : 'Relaxed'}</option>
+                    </select>
+                  </div>
+                  <button type="button" onClick={recalcSize} className="btn-secondary text-[13.5px] cursor-pointer">
+                    {vi ? 'Tính lại size' : 'Recalculate'}
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[13.5px]">
+                    <thead>
+                      <tr className="border-b border-[#E4E7F1] text-[12px] uppercase text-[#5A6075]">
+                        <th className="py-2 pr-3">Size</th>
+                        <th className="py-2 px-3">{vi ? 'Chiều cao' : 'Height'}</th>
+                        <th className="py-2 px-3">{vi ? 'Cân nặng' : 'Weight'}</th>
+                        {product.sizeChart[0]?.chest && <th className="py-2 px-3">{vi ? 'Ngực' : 'Chest'}</th>}
+                        {product.sizeChart[0]?.waist && <th className="py-2 px-3">{vi ? 'Eo' : 'Waist'}</th>}
+                        {product.sizeChart[0]?.length && <th className="py-2 px-3">{vi ? 'Dài' : 'Length'}</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E4E7F1]">
+                      {product.sizeChart.map((row) => (
+                        <tr
+                          key={row.size}
+                          className={row.size === sizeAdvice?.recommendedSize ? 'bg-[#EEF3FF] font-bold text-[#4658CF]' : ''}
+                        >
+                          <td className="py-2.5 pr-3">{row.size}</td>
+                          <td className="py-2.5 px-3">{row.minHeight}–{row.maxHeight} cm</td>
+                          <td className="py-2.5 px-3">{row.minWeight}–{row.maxWeight} kg</td>
+                          {row.chest && <td className="py-2.5 px-3">{row.chest} cm</td>}
+                          {row.waist && <td className="py-2.5 px-3">{row.waist} cm</td>}
+                          {row.length && <td className="py-2.5 px-3">{row.length} cm</td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {mixAndMatch.length > 0 && !outOfStock && (
-        <section className="mt-10 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] p-4 sm:p-6">
-          <h2 className="font-heading text-xl font-bold">{vi ? 'Mua theo set' : 'Shop the set'}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            {[productWithSelectedColor, ...mixAndMatch].map((item) => (
-              <div key={item.id} className="flex items-center gap-3">
-                <img src={item.image} alt="" loading="lazy" className="h-14 w-11 rounded object-cover" />
-                <div className="text-sm"><strong>{item.name}</strong><p>{formatVnd(item.price)}</p></div>
+      {/* =====================================================================
+          INTERACTIVE SHOP-THE-LOOK BUNDLE BUILDER ("MUA KÈM CẢ SET · GIẢM 12%")
+      ===================================================================== */}
+      {mixAndMatch.length > 0 && (() => {
+        const allBundleItems = [productWithSelectedColor, ...mixAndMatch];
+        const selectedBundleItems = allBundleItems.filter((it) => bundleCheckedIds.includes(it.id));
+        const rawSum = selectedBundleItems.reduce((s, p) => s + p.price, 0);
+        const hasCombo12 = selectedBundleItems.length >= 2;
+        const discountedSum = hasCombo12 ? Math.round(rawSum * 0.88) : rawSum;
+        const savedVnd = rawSum - discountedSum;
+
+        return (
+          <section className="mt-12 rounded-3xl border border-[#E5E7EB] bg-[#FAFAFB] p-6 sm:p-8">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#141722] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  {vi ? 'MUA KÈM CẢ SET · TIẾT KIỆM 12%' : 'SHOP THE LOOK · SAVE 12%'}
+                </span>
+                <h2 className="mt-2 font-heading text-[22px] font-extrabold text-[#141722] sm:text-[26px]">
+                  {vi ? 'Phối sẵn nguyên bộ chuẩn gu — Chọn lẻ từng size' : 'Complete the Outfit — Pick Your Exact Sizes'}
+                </h2>
+                <p className="mt-0.5 text-[14px] text-[#596070]">
+                  {vi
+                    ? 'Tích chọn từ 2 sản phẩm bất kỳ bên dưới để tự động áp mã OUTFITCOMBO giảm ngay 12% trên tổng đơn.'
+                    : 'Select 2+ pieces below to automatically unlock OUTFITCOMBO for 12% off at checkout.'}
+                </p>
               </div>
-            ))}
-          </div>
-          <button type="button" className="btn-primary mt-4"
-            onClick={() => addManyToCart([product, ...mixAndMatch], 'pdp-bundle',
-              { productId: product.id, colorSlug: activeColorOpt?.slug, size: selectedSize })}>
-            {vi ? 'Chọn món và size' : 'Choose items and sizes'}
-          </button>
-        </section>
-      )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="text-left sm:text-right mr-1">
+                  <span className="text-[12px] font-semibold text-[#596070] block">
+                    {vi
+                      ? `Đã chọn ${selectedBundleItems.length}/${allBundleItems.length} món:`
+                      : `Selected ${selectedBundleItems.length}/${allBundleItems.length} items:`}
+                  </span>
+                  <span className="price-num font-heading text-[22px] font-extrabold text-[#141722]">
+                    {formatVnd(discountedSum)}
+                  </span>
+                  {savedVnd > 0 && (
+                    <>
+                      <span className="price-num ml-2 text-[13px] text-[#8A90A6] line-through">
+                        {formatVnd(rawSum)}
+                      </span>
+                      <span className="ml-2 inline-block rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                        -{formatVnd(savedVnd)}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={selectedBundleItems.length === 0}
+                  onClick={() => {
+                    loadOutfitIntoFitting(selectedBundleItems);
+                    navigate('/fitting-room?mode=ai-photo');
+                  }}
+                  className="btn-secondary inline-flex items-center gap-1.5 px-4 text-[13.5px] cursor-pointer"
+                >
+                  <Wand2 className="h-4 w-4 text-[#141722]" />
+                  <span>{vi ? 'Ướm thử cả set' : 'Try Set On'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={selectedBundleItems.length === 0}
+                  onClick={() => {
+                    for (const item of selectedBundleItems) {
+                      const chosenSz =
+                        bundleSizes[item.id] ||
+                        (item.id === product.id && selectedSize ? selectedSize : '') ||
+                        item.variants?.find((v) => v.stock > 0)?.size ||
+                        item.variants?.[0]?.size ||
+                        'M';
+                      if (item.id === product.id) {
+                        addToCart(product, chosenSz, 1, 'pdp-bundle', activeColorOpt || undefined);
+                      } else {
+                        addToCart(item, chosenSz, 1, 'pdp-bundle');
+                      }
+                    }
+                    if (selectedBundleItems.length >= 2) {
+                      setAppliedVoucher('OUTFITCOMBO');
+                    }
+                    setCartOpen(true);
+                  }}
+                  className="btn-primary inline-flex items-center gap-2 px-5 text-[13.5px] cursor-pointer disabled:opacity-45"
+                >
+                  <ShoppingBag className="h-4 w-4" />
+                  <span>
+                    {hasCombo12
+                      ? vi
+                        ? `Thêm ${selectedBundleItems.length} món (-12%)`
+                        : `Add ${selectedBundleItems.length} Items (-12%)`
+                      : vi
+                      ? 'Thêm món đã chọn'
+                      : 'Add Selected'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+              {allBundleItems.map((item, idx) => {
+                const checked = bundleCheckedIds.includes(item.id);
+                const availSizes = (item.variants || []).filter((v) => v.stock > 0);
+                const currentItemSize =
+                  bundleSizes[item.id] ||
+                  (item.id === product.id && selectedSize ? selectedSize : availSizes[0]?.size || 'M');
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`relative flex items-start gap-3.5 rounded-2xl border p-4 bg-white transition ${
+                      checked ? 'border-2 border-[#141722] shadow-2xs' : 'border-[#E5E7EB] opacity-70'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      aria-label={`Chọn mua kèm ${item.name}`}
+                      onChange={() => {
+                        setBundleCheckedIds((prev) =>
+                          prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id]
+                        );
+                      }}
+                      className="mt-1 h-4 w-4 shrink-0 rounded accent-[#141722] cursor-pointer"
+                    />
+
+                    <Link to={`/product/${item.id}`} className="shrink-0">
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="h-24 w-19 rounded-xl object-cover object-top bg-[#F4F5F7]"
+                      />
+                    </Link>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2F45C5]">
+                        {idx === 0 ? (vi ? 'Sản phẩm đang xem' : 'Current item') : item.brand || 'FitMate'}
+                      </span>
+                      <Link
+                        to={`/product/${item.id}`}
+                        className="block truncate font-heading text-[14px] font-bold text-[#141722] hover:text-[#2F45C5]"
+                      >
+                        {item.name}
+                      </Link>
+                      <p className="price-num font-heading text-[15px] font-extrabold text-[#141722]">
+                        {formatVnd(item.price)}
+                      </p>
+
+                      {availSizes.length > 0 && (
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <span className="text-[11.5px] font-medium text-[#596070]">Size:</span>
+                          <select
+                            value={currentItemSize}
+                            onChange={(e) => {
+                              const sz = e.target.value;
+                              setBundleSizes((prev) => ({ ...prev, [item.id]: sz }));
+                              if (item.id === product.id) setSelectedSize(sz);
+                            }}
+                            aria-label={`Chọn size cho ${item.name}`}
+                            className="h-7 rounded-lg border border-[#D1D5DB] bg-[#FAFAFB] px-2 text-[12px] font-bold text-[#141722] cursor-pointer"
+                          >
+                            {availSizes.map((v) => (
+                              <option key={v.size} value={v.size}>
+                                {v.size}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* =====================================================================
           CUSTOMER FIT REVIEWS (UNIQLO FIT SCALE + STAR BREAKDOWN + SIZE FILTER)
@@ -1238,6 +1657,7 @@ export function ProductDetailPage() {
         reviews={reviews}
         setReviews={setReviews}
         fitBreakdown={fitBreakdown}
+        setFitBreakdown={setFitBreakdown}
         activeVariants={activeVariants}
         selectedSize={selectedSize}
         heightCm={heightCm}
@@ -1398,7 +1818,6 @@ export function ProductDetailPage() {
         initialFit={fitPref}
         onApplySize={(sz, h, w, fp) => {
           setSelectedSize(sz);
-          setSizeAdvice({ recommendedSize: sz });
           setHeightCm(h);
           setWeightKg(w);
           setFitPref(fp);

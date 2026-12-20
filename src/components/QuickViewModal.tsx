@@ -1,6 +1,4 @@
-import { SizeMeasurements } from './product/SizeMeasurements';
-import { initialSize } from '../lib/variants';
-import { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   X,
@@ -67,7 +65,8 @@ export function QuickViewModal() {
     setQty(1);
     const opt = colorOpts[defIdx] || colorOpts[0];
     const pool = opt?.variants?.length ? opt.variants : baseProduct.variants;
-    setSelectedSize(initialSize(pool));
+    const firstAvail = pool.find((v) => v.size === 'M' && v.stock > 0) || pool.find((v) => v.stock > 0);
+    setSelectedSize(firstAvail?.size || '');
   }, [baseProduct, colorOpts]);
 
   if (!baseProduct) return null;
@@ -97,6 +96,7 @@ export function QuickViewModal() {
       : [
           `Chất liệu ${targetProduct.material} thoáng mát, giữ phom bền đẹp.`,
           `Thiết kế ${targetProduct.fitLabel.toLowerCase()} dễ kết hợp đi học, công sở & dạo phố.`,
+          'Miễn phí vận chuyển đơn từ 399K · Đổi size tận nơi trong 15 ngày.',
         ];
 
   const handleSelectColor = (idx: number) => {
@@ -104,15 +104,15 @@ export function QuickViewModal() {
     setPhotoIdx(0);
     const nextOpt = colorOpts[idx];
     const nextPool = nextOpt?.variants?.length ? nextOpt.variants : targetProduct.variants;
-    setQty(1);
-    if (!nextPool.some((variant) => variant.size === selectedSize && variant.stock > 0)) {
-      setSelectedSize(initialSize(nextPool));
+    if (!nextPool.some((v) => v.size === selectedSize && v.stock > 0)) {
+      const fallback = nextPool.find((v) => v.stock > 0);
+      setSelectedSize(fallback?.size || '');
     }
   };
 
   return (
     <>
-      <div role="dialog" aria-modal="true" aria-label={vi ? 'Xem nhanh sản phẩm' : 'Quick view'} className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
         <div
           className="absolute inset-0 bg-[#141722]/55 backdrop-blur-xs"
           onClick={closeQuickView}
@@ -239,7 +239,7 @@ export function QuickViewModal() {
                       className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2F45C5] hover:underline cursor-pointer"
                     >
                       <Ruler className="h-3.5 w-3.5" />
-                      <span>{vi ? 'Gợi ý size' : 'Find my size'}</span>
+                      <span>{vi ? 'Tìm size chuẩn trong 5 giây' : 'Find my size'}</span>
                     </button>
                   </div>
 
@@ -267,10 +267,9 @@ export function QuickViewModal() {
                     })}
                   </div>
 
-                  <div className="mt-2"><SizeMeasurements product={targetProduct} vi={vi} /></div>
                   {activeVariant && activeVariant.stock > 0 && (
                     <p className="mt-1.5 text-[12px] font-medium text-emerald-700">
-                      ✓ Sẵn hàng ({activeVariant.stock} sản phẩm)
+                      ✓ Sẵn hàng ({activeVariant.stock} sản phẩm) · Giao nhanh 24–48h
                     </p>
                   )}
                 </div>
@@ -315,7 +314,7 @@ export function QuickViewModal() {
 
                   <button
                     type="button"
-                    disabled={outOfStock || !activeVariant || activeVariant.stock <= 0}
+                    disabled={outOfStock || !selectedSize}
                     onClick={() => {
                       addToCart(targetProduct, selectedSize, qty, 'quick-view', activeOpt);
                       closeQuickView();

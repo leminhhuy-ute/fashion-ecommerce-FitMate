@@ -140,7 +140,7 @@ export function AdminReviewsTab({
                 <input
                   value={replyDrafts[rv.id] ?? rv.adminReply?.text ?? ''}
                   onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [rv.id]: e.target.value }))}
-                  placeholder="Nhập phản hồi chính thức từ FitMate Store Sài Gòn (hiển thị ngay dưới đánh giá)..."
+                  placeholder="Nhập phản hồi chính thức từ FitMate Online CSKH (hiển thị ngay dưới đánh giá)..."
                   className="h-10 flex-1 rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-[13.5px] text-[#141722] focus:border-[#141722] focus:outline-none"
                 />
                 <button

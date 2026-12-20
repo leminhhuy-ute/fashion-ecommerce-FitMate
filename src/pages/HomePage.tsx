@@ -1,87 +1,21 @@
-import { collections } from '../../server/services/catalogPages.mjs';
-import { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
   Play,
+  Luggage,
+  QrCode,
+  Snowflake,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
+import { HeroBannerCarousel } from '../components/home/HeroBannerCarousel';
 import { api, formatVnd } from '../lib/api';
 import type { FlashSaleConfig } from '../types';
 
-const HERO_SLIDES = [
-  {
-    id: 'outerwear-fitmate',
-    eyebrow: 'FITMATE URBAN · THU ĐÔNG 2026',
-    titleVi: 'Áo Khoác Cản Gió\n& Da Lộn Cao Cấp',
-    titleEn: 'Windproof &\nSuede Outerwear',
-    subtitleVi: 'Chất liệu FitFlex™ cản gió, đứng phom gọn gàng từ công sở đến phố cuối tuần.',
-    subtitleEn: 'FitFlex™ windproof shells and brushed suede tailored for city layers.',
-    ctaVi: 'Khám phá BST Áo Khoác',
-    ctaEn: 'Shop Outerwear',
-    bannerSrc: '/images/banners/banner-outerwear.jpg',
-    to: '/shop?category=outerwear',
-    theme: 'dark' as const,
-  },
-  {
-    id: 'womenswear-atelier',
-    eyebrow: 'FITMATE ATELIER · THIẾT KẾ NỮ',
-    titleVi: 'Thanh Lịch Tối Giản\nChuẩn Phom Tôn Dáng',
-    titleEn: 'Effortless Tailored\nWomenswear',
-    subtitleVi: 'Áo kiểu mềm thoáng, quần âu ống suông và đầm dạo phố thiết kế riêng cho vóc dáng Việt.',
-    subtitleEn: 'Airy blouses and wide-leg tailoring crafted exclusively for modern women.',
-    ctaVi: 'Xem BST Đồ Nữ',
-    ctaEn: 'Explore Atelier',
-    bannerSrc: '/images/banners/banner-womenswear.jpg',
-    to: '/shop?gender=nu',
-    theme: 'light' as const,
-  },
-  {
-    id: 'smart-tailoring',
-    eyebrow: 'FITMATE SMART · CÔNG SỞ HIỆN ĐẠI',
-    titleVi: 'Sơ Mi Chống Nhăn\n& Quần Smart Pants',
-    titleEn: 'Anti-Wrinkle Shirts\n& Smart Pants',
-    subtitleVi: 'Công nghệ vải FitForm™ giữ nếp suốt 12 giờ làm việc, thoáng khí và co giãn nhẹ.',
-    subtitleEn: 'FitForm™ easy-care tailoring that stays crisp from morning to evening.',
-    ctaVi: 'Mua Dòng FitMate Smart',
-    ctaEn: 'Shop FitMate Smart',
-    bannerSrc: '/images/banners/banner-autumn.jpg',
-    to: '/shop?brand=FITMATE%20SMART',
-    theme: 'dark' as const,
-  },
-  {
-    id: 'essentials-daily',
-    eyebrow: 'FITMATE ESSENTIALS · MẶC ĐẸP MỖI NGÀY',
-    titleVi: 'Cotton Compact\nThoáng Mát Bền Phom',
-    titleEn: 'Compact Cotton\nDaily Staples',
-    subtitleVi: 'Áo thun cổ tròn, polo dệt kim mềm mịn — hạn chế xù lông và dễ phối cùng mọi tủ đồ.',
-    subtitleEn: 'Heavyweight tees and knit polos engineered for effortless repeat wear.',
-    ctaVi: 'Khám phá Essentials',
-    ctaEn: 'Shop Essentials',
-    bannerSrc: '/images/banners/banner-newin.jpg',
-    to: '/shop?brand=FITMATE%20ESSENTIALS',
-    theme: 'dark' as const,
-  },
-  {
-    id: 'move-footwear',
-    eyebrow: 'FITMATE MOVE · SNEAKER & NĂNG ĐỘNG',
-    titleVi: 'Êm Ái Mọi Nhịp Bước\nPhố Thị Hằng Ngày',
-    titleEn: 'Featherlight Comfort\nIn Every Step',
-    subtitleVi: 'Sneaker đệm êm AirFlex™ thiết kế tối giản, kết hợp hoàn hảo từ Smart Casual đến Streetwear.',
-    subtitleEn: 'Minimalist AirFlex™ sneakers built for all-day urban movement.',
-    ctaVi: 'Xem Sneaker FitMate',
-    ctaEn: 'Shop FitMate Move',
-    bannerSrc: '/images/banners/banner-fw26.jpg',
-    to: '/shop?brand=FITMATE%20MOVE',
-    theme: 'dark' as const,
-  },
-];
-
 const QUICK_STORY_CIRCLES = [
+  { labelVi: 'Quà Noel', labelEn: 'Xmas Sale', image: '/images/banners/xmas-atelier-split.jpg', to: '/shop?promo=true', holiday: true },
   { labelVi: 'Áo Khoác', labelEn: 'Outerwear', image: '/images/catalog/prod-66-1.jpg', to: '/shop?category=outerwear' },
   { labelVi: 'Sơ Mi', labelEn: 'Shirts', image: '/images/catalog/prod-05-1.jpg', to: '/shop?sub=Áo%20sơ%20mi' },
   { labelVi: 'Áo Thun', labelEn: 'Tees', image: '/images/catalog/prod-25-1.jpg', to: '/shop?sub=Áo%20thun' },
@@ -97,7 +31,7 @@ const FITMATE_COLLECTION_CARDS = [
     line: 'FITMATE ESSENTIALS',
     subtitleVi: 'Cotton Compact · Mặc đẹp mỗi ngày',
     subtitleEn: 'Cotton Compact · Everyday Staples',
-    image: '/images/catalog/prod-23-1.jpg',
+    image: '/images/catalog/prod-23-3.jpg',
   },
   {
     line: 'FITMATE SMART',
@@ -126,10 +60,9 @@ const FITMATE_COLLECTION_CARDS = [
 ];
 
 export function HomePage() {
-  const { products, recentlyViewedIds, lang, meta } = useApp();
+  const { products, recentlyViewedIds, lang } = useApp();
   const vi = lang === 'vi';
 
-  const [slideIdx, setSlideIdx] = useState(0);
   const [newTab, setNewTab] = useState<'all' | 'nam' | 'nu'>('all');
   const [bestTab, setBestTab] = useState<'bestseller' | 'flash' | 'nam' | 'nu'>('bestseller');
   const [flashSaleConfig, setFlashSaleConfig] = useState<FlashSaleConfig | null>(null);
@@ -152,13 +85,6 @@ export function HomePage() {
     return () => {
       active = false;
     };
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 6500);
-    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -221,153 +147,44 @@ export function HomePage() {
     [recentlyViewedIds, products]
   );
 
-  const goPrevSlide = () => setSlideIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
-  const goNextSlide = () => setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
-
   return (
     <div className="bg-white text-[#141722] pb-20">
       {/* =================================================================
-          1. FULL-BLEED BESPOKE FITMATE EDITORIAL HERO BANNER
+          1. MULTI-LAYOUT CHRISTMAS 2026 EDITORIAL HERO CAROUSEL
       ================================================================= */}
-      <section className="relative w-full overflow-hidden bg-[#12151E]">
-        <div className="relative h-[380px] sm:h-[460px] lg:h-[550px] w-full">
-          {HERO_SLIDES.map((slide, idx) => {
-            const isLight = slide.theme === 'light';
-            return (
-              <div
-                key={slide.id}
-                className={`absolute inset-0 transition-opacity duration-700 ${
-                  idx === slideIdx ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
-                }`}
-              >
-                <img
-                  src={slide.bannerSrc}
-                  alt={vi ? slide.titleVi.replace('\n', ' ') : slide.titleEn.replace('\n', ' ')}
-                  className="h-full w-full object-cover object-right lg:object-center"
-                />
-                {/* Mobile legibility scrim only on small viewports */}
-                <div
-                  className={`absolute inset-0 lg:hidden ${
-                    isLight
-                      ? 'bg-gradient-to-r from-[#F1ECE5]/95 via-[#F1ECE5]/80 to-transparent'
-                      : 'bg-gradient-to-r from-[#12151E]/95 via-[#12151E]/80 to-transparent'
-                  }`}
-                />
-
-                {/* Crisp Responsive FITMATE Campaign Typography on Clean Left Canvas */}
-                <div className="absolute inset-0 mx-auto flex max-w-[1440px] items-center px-6 sm:px-10 lg:px-14">
-                  <div className="max-w-[330px] sm:max-w-[440px] lg:max-w-[510px] space-y-4">
-                    <span
-                      className={`inline-block rounded-full px-3.5 py-1 text-[10.5px] sm:text-[11px] font-extrabold uppercase tracking-[0.16em] ${
-                        isLight
-                          ? 'bg-[#141722] text-white'
-                          : 'bg-white/12 text-white/95 backdrop-blur-xs border border-white/15'
-                      }`}
-                    >
-                      {slide.eyebrow}
-                    </span>
-
-                    <h1
-                      className={`font-heading whitespace-pre-line text-[28px] sm:text-[40px] lg:text-[48px] font-extrabold leading-[1.12] tracking-tight ${
-                        isLight ? 'text-[#141722]' : 'text-white'
-                      }`}
-                    >
-                      {vi ? slide.titleVi : slide.titleEn}
-                    </h1>
-
-                    <p
-                      className={`text-[13.5px] sm:text-[15px] leading-relaxed max-w-[430px] ${
-                        isLight ? 'text-[#4B5563]' : 'text-white/75'
-                      }`}
-                    >
-                      {vi ? slide.subtitleVi : slide.subtitleEn}
-                    </p>
-
-                    <div className="pt-1">
-                      <Link
-                        to={slide.to}
-                        className={`inline-flex min-h-[46px] items-center gap-2 rounded-full px-6 text-[13.5px] font-bold transition ${
-                          isLight
-                            ? 'bg-[#141722] text-white hover:bg-[#2F45C5]'
-                            : 'bg-white text-[#141722] hover:bg-white/90'
-                        }`}
-                      >
-                        <span>{vi ? slide.ctaVi : slide.ctaEn}</span>
-                        <ArrowRight className="h-4 w-4" />
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Bottom-Right Minimal Progress Lines + Crisp Square Arrows */}
-          <div className="absolute bottom-5 right-5 sm:bottom-7 sm:right-10 z-20 flex items-center gap-4">
-            <div className="hidden sm:flex items-center gap-2">
-              {HERO_SLIDES.map((s, idx) => {
-                const isLightSlide = HERO_SLIDES[slideIdx]?.theme === 'light';
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSlideIdx(idx)}
-                    aria-label={`Banner ${idx + 1}`}
-                    className={`h-[2.5px] transition-all cursor-pointer ${
-                      idx === slideIdx
-                        ? isLightSlide
-                          ? 'w-10 bg-[#141722]'
-                          : 'w-10 bg-white'
-                        : isLightSlide
-                        ? 'w-6 bg-[#141722]/30 hover:bg-[#141722]/60'
-                        : 'w-6 bg-white/40 hover:bg-white/75'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={goPrevSlide}
-                aria-label="Banner trước"
-                className="flex h-10 w-10 items-center justify-center border border-white/60 bg-black/30 text-white backdrop-blur-xs transition hover:bg-white hover:text-[#141722] cursor-pointer"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={goNextSlide}
-                aria-label="Banner tiếp theo"
-                className="flex h-10 w-10 items-center justify-center border border-white/60 bg-black/30 text-white backdrop-blur-xs transition hover:bg-white hover:text-[#141722] cursor-pointer"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
+      <HeroBannerCarousel vi={vi} />
 
       {/* =================================================================
-          2. AIRY CENTERED QUICK-CATEGORY CIRCLE STRIP (ABOVE THE FOLD)
+          2. QUIET QUICK-CATEGORY STRIP (WITH FESTIVE XMAS LEAD CIRCLE)
       ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10">
-        <div className="flex items-center justify-start sm:justify-center gap-5 sm:gap-7 overflow-x-auto pb-1 no-scrollbar">
-          {QUICK_STORY_CIRCLES.map((item) => (
+      <section className="mx-auto max-w-[1440px] border-b border-[#EFEFF2] px-4 py-7 sm:px-6 lg:px-10">
+        <div className="flex items-center justify-start sm:justify-center gap-5 sm:gap-8 overflow-x-auto pb-1 no-scrollbar">
+          {QUICK_STORY_CIRCLES.map((item: any) => (
             <Link
               key={item.labelVi}
               to={item.to}
               className="group flex shrink-0 flex-col items-center gap-2"
             >
-              <div className="h-16 w-16 rounded-full p-[2.5px] ring-1.5 ring-[#2F45C5]/45 transition group-hover:ring-[#2F45C5] group-hover:scale-105">
+              <div
+                className={`h-16 w-16 rounded-full p-[3px] transition ${
+                  item.holiday
+                    ? 'border-2 border-[#9E1D15] bg-[#FFF5F2]'
+                    : 'border border-[#E2E4EC] group-hover:border-[#141722]'
+                }`}
+              >
                 <img
                   src={item.image}
                   alt={vi ? item.labelVi : item.labelEn}
-                  className="h-full w-full rounded-full object-cover bg-[#F4F4F4]"
+                  className="h-full w-full rounded-full object-cover bg-[#F4F4F2] transition-transform duration-300 group-hover:scale-[1.04]"
                 />
               </div>
-              <span className="text-[12px] font-medium text-[#141722] group-hover:text-[#2F45C5] transition">
+              <span
+                className={`text-[12.5px] transition ${
+                  item.holiday
+                    ? 'font-extrabold text-[#9E1D15]'
+                    : 'font-medium text-[#141722] group-hover:text-[#2F45C5]'
+                }`}
+              >
                 {vi ? item.labelVi : item.labelEn}
               </span>
             </Link>
@@ -378,7 +195,7 @@ export function HomePage() {
       {/* =================================================================
           3. MỚI VỀ — CLEAN 4-COLUMN BORDERLESS PRODUCT ROW
       ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-4 pb-14 sm:px-6 lg:px-10">
+      <section className="mx-auto max-w-[1440px] px-4 pt-12 pb-16 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-baseline justify-between gap-4 mb-6">
           <div className="flex flex-wrap items-baseline gap-6">
             <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
@@ -472,11 +289,11 @@ export function HomePage() {
       </section>
 
       {/* =================================================================
-          5. BỘ SƯU TẬP NỔI BẬT — 5 DÒNG THIẾT KẾ ĐỘC QUYỀN FITMATE
+          5. BỘ SƯU TẬP NỔI BẬT — EDITORIAL ASYMMETRIC RHYTHM OF SIZES
       ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-16 pb-14 sm:px-6 lg:px-10">
-        <div className="flex items-baseline justify-between gap-4 mb-6">
-          <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
+      <section className="mx-auto max-w-[1440px] px-4 pt-20 pb-16 sm:px-6 lg:px-10">
+        <div className="flex items-baseline justify-between gap-4 mb-7">
+          <h2 className="editorial-display text-[26px] sm:text-[34px] font-extrabold text-[#141722]">
             {vi ? 'Bộ sưu tập FITMATE' : 'FITMATE Collections'}
           </h2>
           <Link
@@ -488,34 +305,60 @@ export function HomePage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          {FITMATE_COLLECTION_CARDS.map((col) => (
-            <Link
-              key={col.line}
-              to={`/shop?brand=${encodeURIComponent(col.line)}`}
-              className="group relative aspect-[4/5] overflow-hidden rounded-xl bg-[#F4F4F4]"
-            >
-              <img
-                src={col.image}
-                alt={col.line}
-                loading="lazy"
-                className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-              <div className="absolute inset-x-4 bottom-4 text-white">
-                <h3 className="font-heading text-[15px] sm:text-[16px] font-extrabold tracking-wide">
-                  {col.line}
-                </h3>
-                <p className="mt-0.5 text-[11.5px] text-white/80 line-clamp-1">
-                  {vi ? col.subtitleVi : col.subtitleEn}
-                </p>
-                <span className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold text-white/95">
-                  <span>{vi ? 'Khám phá' : 'Explore'}</span>
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-                </span>
-              </div>
-            </Link>
-          ))}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Lead Collection — Dominant Focal Frame */}
+          {(() => {
+            const lead = FITMATE_COLLECTION_CARDS[0];
+            return (
+              <Link
+                to={`/shop?brand=${encodeURIComponent(lead.line)}`}
+                className="group relative overflow-hidden rounded-xl bg-[#F4F4F2] aspect-[4/5] lg:aspect-auto lg:col-span-5 lg:h-[560px]"
+              >
+                <img
+                  src={lead.image}
+                  alt={lead.line}
+                  loading="lazy"
+                  className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.03]"
+                />
+                <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
+                <div className="absolute inset-x-6 bottom-6 text-white">
+                  <h3 className="editorial-display text-[24px] sm:text-[28px] font-extrabold">
+                    {lead.line}
+                  </h3>
+                  <p className="mt-1.5 text-[14px] text-white/85 max-w-[340px]">
+                    {vi ? lead.subtitleVi : lead.subtitleEn}
+                  </p>
+                </div>
+              </Link>
+            );
+          })()}
+
+          {/* Supporting 4 Collections — Exact 272px + 16px + 272px = 560px Flush Frame */}
+          <div className="grid grid-cols-2 gap-4 lg:col-span-7">
+            {FITMATE_COLLECTION_CARDS.slice(1).map((col) => (
+              <Link
+                key={col.line}
+                to={`/shop?brand=${encodeURIComponent(col.line)}`}
+                className="group relative aspect-[4/5] lg:aspect-auto lg:h-[272px] overflow-hidden rounded-xl bg-[#F4F4F2]"
+              >
+                <img
+                  src={col.image}
+                  alt={col.line}
+                  loading="lazy"
+                  className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.04]"
+                />
+                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                <div className="absolute inset-x-4 bottom-4 text-white">
+                  <h3 className="font-heading text-[15px] sm:text-[17px] font-extrabold tracking-tight">
+                    {col.line}
+                  </h3>
+                  <p className="mt-0.5 text-[12px] text-white/80 line-clamp-1">
+                    {vi ? col.subtitleVi : col.subtitleEn}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -557,10 +400,14 @@ export function HomePage() {
             </div>
 
             {bestTab === 'flash' && (
-              <span className="price-num inline-flex items-center gap-1 rounded bg-[#141722] px-2.5 py-1 text-[12px] font-bold text-white">
-                {String(Math.floor(dealSecondsLeft / 3600)).padStart(2, '0')}:
-                {String(Math.floor((dealSecondsLeft % 3600) / 60)).padStart(2, '0')}:
-                {String(dealSecondsLeft % 60).padStart(2, '0')}
+              <span className="price-num inline-flex items-center gap-1.5 rounded-full bg-[#9E1D15] px-3 py-1 text-[12px] font-bold text-[#FFF8EE]">
+                <Snowflake className="h-3.5 w-3.5 text-[#FDE68A]" />
+                <span>XMAS DEAL</span>
+                <span>
+                  {String(Math.floor(dealSecondsLeft / 3600)).padStart(2, '0')}:
+                  {String(Math.floor((dealSecondsLeft % 3600) / 60)).padStart(2, '0')}:
+                  {String(dealSecondsLeft % 60).padStart(2, '0')}
+                </span>
               </span>
             )}
           </div>
@@ -716,21 +563,95 @@ export function HomePage() {
         </section>
       )}
 
-      <nav aria-label={vi ? 'Mua theo nhu cầu' : 'Shop by occasion'}
-        className="mx-auto flex max-w-[1440px] flex-wrap gap-3 px-4 pt-10 sm:px-6 lg:px-10">
-        {Object.entries(collections).map(([url, collection]) => (
-          <Link key={url} to={url} className="btn-secondary">{vi ? collection.title : collection.titleEn}</Link>
-        ))}
-      </nav>
-      {meta?.checkoutPolicy?.pickupAddress && (
-        <section className="mx-auto max-w-[1440px] px-4 pt-14 sm:px-6 lg:px-10">
-          <h2 className="font-heading text-2xl font-bold">{vi ? 'Nhận tại cửa hàng' : 'Store pickup'}</h2>
-          <p className="mt-2">{meta.checkoutPolicy.pickupAddress}</p>
-          <Link to="/stores" className="mt-2 inline-block font-bold underline">
-            {vi ? 'Thông tin nhận hàng' : 'Pickup details'}
+      {/* =================================================================
+          10. ONLINE-ONLY SMART FEATURES BENTO (TRIP PACKER & LIVE QR POLL)
+      ================================================================= */}
+      <section className="mx-auto max-w-[1440px] px-4 pt-20 sm:px-6 lg:px-10">
+        <div className="flex flex-col justify-between gap-4 border-t border-[#EFEFF2] pt-12 md:flex-row md:items-end mb-7">
+          <div>
+            <h2 className="editorial-display text-[28px] sm:text-[36px] font-extrabold text-[#141722]">
+              {vi ? 'Trải Nghiệm Mua Sắm Trực Tuyến Thông Minh' : 'Online-Exclusive Smart Tools'}
+            </h2>
+            <p className="mt-2 text-[14.5px] text-[#5C6274]">
+              {vi
+                ? '100% bán hàng trực tuyến · Giao toàn quốc & đổi size tận nhà 15 ngày — chọn đồ chuẩn hơn trước khi đặt.'
+                : '100% online D2C — pack smarter for trips and vote on outfits with friends before checkout.'}
+            </p>
+          </div>
+
+          <Link
+            to="/about"
+            className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-bold text-[#141722] hover:text-[#2F45C5] transition"
+          >
+            <span>{vi ? 'Về mô hình Online D2C' : 'About Online D2C'}</span>
+            <ArrowUpRight className="h-4 w-4" />
           </Link>
-        </section>
-      )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+          <Link
+            to="/trip-packer"
+            className="group relative overflow-hidden rounded-xl md:col-span-7 min-h-[300px] lg:min-h-[340px] bg-[#141722] flex flex-col justify-end p-6 sm:p-8"
+          >
+            <img
+              src="/images/banners/banner-autumn.jpg"
+              alt="Trợ lý xếp vali du lịch theo thời tiết FITMATE"
+              loading="lazy"
+              className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-700 group-hover:scale-[1.03]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#11131A]/90 via-[#11131A]/35 to-transparent" />
+            <div className="relative z-10 max-w-lg text-white space-y-2">
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.16em] text-white/80">
+                <Luggage className="h-3.5 w-3.5" />
+                {vi ? 'TRỢ LÝ XẾP VALI DU LỊCH' : 'SMART TRIP PACKER'}
+              </span>
+              <h3 className="editorial-display text-[24px] sm:text-[30px] font-extrabold">
+                {vi ? 'Xếp Vali Theo Thời Tiết & Tủ Đồ Sẵn Có' : 'Pack By Weather & Your Own Closet'}
+              </h3>
+              <p className="text-[14px] text-white/80">
+                {vi
+                  ? 'Chọn điểm đến (Đà Lạt, Phú Quốc, Hà Nội...) và số ngày đi — xếp lịch mặc xoay vòng từng ngày, chỉ mua bù đúng 1–2 món còn thiếu.'
+                  : 'Pick destination and duration to rotate existing closet items and buy only the missing pieces.'}
+              </p>
+              <span className="pt-1 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
+                <span>{vi ? 'Lập danh sách hành lý' : 'Build packing list'}</span>
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </span>
+            </div>
+          </Link>
+
+          <Link
+            to="/poll"
+            className="group relative overflow-hidden rounded-xl md:col-span-5 min-h-[300px] lg:min-h-[340px] bg-[#141722] flex flex-col justify-end p-6 sm:p-8"
+          >
+            <img
+              src="/images/lookbook-campus.jpg"
+              alt="Bình chọn phối đồ trực tiếp qua mã QR FITMATE"
+              loading="lazy"
+              className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-700 group-hover:scale-[1.03]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#11131A]/90 via-[#11131A]/40 to-transparent" />
+            <div className="relative z-10 text-white space-y-2">
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.16em] text-white/80">
+                <QrCode className="h-3.5 w-3.5" />
+                {vi ? 'HỎI BẠN BÈ TRỰC TIẾP' : 'LIVE QR OUTFIT POLL'}
+              </span>
+              <h3 className="editorial-display text-[24px] sm:text-[28px] font-extrabold">
+                {vi ? 'Phân Vân 2 Bộ? Tạo Mã QR Bình Chọn' : 'Torn Between 2 Looks? Poll Live'}
+              </h3>
+              <p className="text-[14px] text-white/80">
+                {vi
+                  ? 'Đặt Bộ A cạnh Bộ B, quét mã QR để bạn bè bình chọn thời gian thực rồi chốt mua bộ thắng cuộc.'
+                  : 'Put Look A vs Look B, share a scannable QR code, and watch live votes decide.'}
+              </p>
+              <span className="pt-1 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
+                <span>{vi ? 'Mở phòng bình chọn QR' : 'Open QR Poll'}</span>
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </span>
+            </div>
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

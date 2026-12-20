@@ -22,10 +22,11 @@ import {
   Search,
   History,
   Zap,
-  Store,
   Database,
   RotateCcw,
   FileText,
+  TrendingUp,
+  PackageCheck,
 } from 'lucide-react';
 import { api, formatVnd, formatDateVi } from '../lib/api';
 import { printFitMateInvoice } from '../lib/invoicePrint';
@@ -35,9 +36,11 @@ import { AdminVouchersTab } from '../components/admin/AdminVouchersTab';
 import { AdminRmaTab } from '../components/admin/AdminRmaTab';
 import { AdminReviewsTab } from '../components/admin/AdminReviewsTab';
 import { AdminPackingSlipModal } from '../components/admin/AdminPackingSlipModal';
+import { AdminOnlineIntelTab } from '../components/admin/AdminOnlineIntelTab';
+import { AdminPickPackModal } from '../components/admin/AdminPickPackModal';
 import type { Product, Order } from '../types';
 
-type AdminTab = 'economics' | 'vouchers' | 'customers' | 'inventory' | 'orders' | 'rma' | 'reviews' | 'hybrid_ai';
+type AdminTab = 'economics' | 'online_intel' | 'vouchers' | 'customers' | 'inventory' | 'orders' | 'rma' | 'reviews' | 'hybrid_ai';
 
 /**
  * FitMate Seller Center & Store Operations Dashboard
@@ -71,9 +74,10 @@ export default function AdminPage() {
   const [editBusy, setEditBusy] = useState(false);
 
   // Orders Filter, Search & Packing Slip
-  const [orderFilter, setOrderFilter] = useState<'all' | 'confirmed' | 'express_2h' | 'pickup' | 'returned' | 'cancelled'>('all');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'confirmed' | 'express_2h' | 'returned' | 'cancelled'>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [packingSlipOrder, setPackingSlipOrder] = useState<Order | null>(null);
+  const [pickPackOrder, setPickPackOrder] = useState<Order | null>(null);
 
   // CRM Customers & Leads
   const [customers, setCustomers] = useState<any[]>([]);
@@ -151,7 +155,6 @@ export default function AdminPage() {
     return orders.filter((ord) => {
       if (orderFilter === 'confirmed' && ord.status !== 'confirmed') return false;
       if (orderFilter === 'express_2h' && ord.shippingSpeed !== 'express_2h') return false;
-      if (orderFilter === 'pickup' && ord.deliveryMethod !== 'pickup') return false;
       if (orderFilter === 'returned' && ord.status !== 'returned' && !ord.exchangeRequest) return false;
       if (orderFilter === 'cancelled' && ord.status !== 'cancelled') return false;
       if (!q) return true;
@@ -215,12 +218,12 @@ export default function AdminPage() {
             {user ? '403 · Giới hạn quyền truy cập' : '401 · Yêu cầu đăng nhập Vận hành'}
           </span>
           <h1 className="font-heading text-[28px] font-extrabold text-[#222637] sm:text-[32px]">
-            Khu vực dành riêng cho Quản trị viên &amp; Nhân viên Quầy Q.1
+            Khu vực dành riêng cho Quản trị viên &amp; Nhân viên Vận hành Kho Online
           </h1>
           <p className="text-[14.5px] leading-relaxed text-[#5A6075]">
             {user
-              ? `Bạn đang đăng nhập bằng tài khoản Thành viên "${user.name}" (${user.tier}). Chỉ Quản trị viên (admin@fitmate.vn) hoặc Nhân viên Cửa hàng Q.1 (staff@fitmate.vn) mới được phép truy cập hệ thống vận hành.`
-              : 'Khách chưa đăng nhập không thể xem bảng điều khiển Seller Center. Vui lòng đăng nhập bằng tài khoản Quản trị viên hoặc Nhân viên Quầy Q.1.'}
+              ? `Bạn đang đăng nhập bằng tài khoản Thành viên "${user.name}" (${user.tier}). Chỉ Quản trị viên (admin@fitmate.vn) hoặc Nhân viên Kho Online (staff@fitmate.vn) mới được phép truy cập hệ thống vận hành.`
+              : 'Khách chưa đăng nhập không thể xem bảng điều khiển Seller Center. Vui lòng đăng nhập bằng tài khoản Quản trị viên hoặc Nhân viên Kho Online.'}
           </p>
         </div>
 
@@ -318,7 +321,7 @@ export default function AdminPage() {
   const handleExportCsvReport = () => {
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows: string[] = [];
-    rows.push(['BAO CAO QUAN TRI FITMATE STORE SAI GON', new Date().toISOString()].map(esc).join(','));
+    rows.push(['BAO CAO QUAN TRI FITMATE ONLINE', new Date().toISOString()].map(esc).join(','));
     rows.push('');
     if (analytics?.kpis) {
       rows.push(['CHI SO TONG QUAN', 'GIA TRI'].map(esc).join(','));
@@ -339,7 +342,7 @@ export default function AdminPage() {
           o.createdAt,
           o.customer.name,
           o.customer.phone,
-          o.deliveryMethod === 'pickup' ? 'Nhan tai cua hang Q.1' : o.shippingSpeed === 'express_2h' ? 'Hoa toc 2h Q.1' : 'Giao tieu chuan',
+          o.shippingSpeed === 'express_2h' ? 'Hoa toc 2h TP.HCM' : 'Giao tieu chuan toan quoc',
           o.paymentMethod,
           o.status,
           o.total,
@@ -362,6 +365,7 @@ export default function AdminPage() {
   const visibleTabs: Array<{ id: AdminTab; label: string; icon: any }> = isAdmin
     ? [
         { id: 'economics', label: 'Doanh thu', icon: BarChart3 },
+        { id: 'online_intel', label: 'Lãi ròng & Form/Size', icon: TrendingUp },
         { id: 'vouchers', label: `KM & Flash Sale`, icon: Ticket },
         { id: 'customers', label: 'Khách hàng (CRM)', icon: Users },
         { id: 'inventory', label: `Kho (${products.length})`, icon: Package },
@@ -389,10 +393,10 @@ export default function AdminPage() {
                   isAdmin ? 'bg-[#141722]' : 'bg-[#2F45C5]'
                 }`}
               >
-                {isAdmin ? 'FITMATE SELLER CENTER · QUẢN TRỊ VIÊN' : 'VẬN HÀNH QUẦY SÀI GÒN Q.1 · NHÂN VIÊN'}
+                {isAdmin ? 'FITMATE SELLER CENTER · QUẢN TRỊ VIÊN' : 'VẬN HÀNH KHO ONLINE · NHÂN VIÊN'}
               </span>
               <span className="text-[12px] font-semibold text-[#596070]">
-                {user?.name} · 124 Nguyễn Trãi, Q.1
+                {user?.name} · Kho vận Online TP.HCM (100% E-Commerce)
               </span>
               {analytics?.storageInfo && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
@@ -403,8 +407,8 @@ export default function AdminPage() {
             </div>
             <h1 className="mt-2 font-heading text-[24px] leading-[32px] font-extrabold text-[#141722] lg:text-[28px] lg:leading-[36px]">
               {isAdmin
-                ? 'Trung Tâm Quản Trị Kinh Doanh, Kho Hàng & Đơn Hàng'
-                : 'Bảng Điều Khiển Xử Lý Đơn Hàng, Tồn Kho & Đánh Giá Q.1'}
+                ? 'Trung Tâm Quản Trị Kinh Doanh, Kho Online & Đơn Hàng'
+                : 'Bảng Điều Khiển Xử Lý Đơn Hàng, Tồn Kho Online & Đánh Giá'}
             </h1>
           </div>
 
@@ -472,22 +476,6 @@ export default function AdminPage() {
       {/* =================================================================
           TAB 1: REVENUE, MARGIN & CASHFLOW (ADMIN ONLY)
       ================================================================= */}
-      {tab === 'economics' && isAdmin && analytics && (
-        <section className="my-4 rounded-xl border border-[#E5E7EB] p-4">
-          <h2 className="font-heading text-lg font-bold">Luồng mua hàng</h2>
-          <dl className="mt-3 grid grid-cols-2 gap-3 text-sm lg:grid-cols-5">
-            {Object.entries({
-              view_product: 'Phiên xem sản phẩm', add_to_cart: 'Phiên thêm giỏ', begin_checkout: 'Phiên bắt đầu checkout',
-              order_created: 'Đơn đã tạo', order_delivered: 'Đơn đã giao',
-            }).map(([event, label]) => (
-              <div key={event}><dt>{label}</dt><dd className="text-xl font-extrabold">{
-                (analytics.storefrontFunnel || []).filter((row: any) => row.event === event)
-                  .reduce((sum: number, row: any) => sum + row.count, 0)
-              }</dd></div>
-            ))}
-          </dl>
-        </section>
-      )}
       {tab === 'economics' && isAdmin && analytics && (
         <div className="space-y-7">
           {/* Live Store KPIs */}
@@ -986,8 +974,7 @@ export default function AdminPage() {
               {[
                 { key: 'all', label: `Tất cả (${orders.length})` },
                 { key: 'confirmed', label: `Chờ xác nhận (${orders.filter((o) => o.status === 'confirmed').length})` },
-                { key: 'express_2h', label: `Hỏa tốc 2h Q.1 (${orders.filter((o) => o.shippingSpeed === 'express_2h').length})` },
-                { key: 'pickup', label: `Nhận tại Q.1 (${orders.filter((o) => o.deliveryMethod === 'pickup').length})` },
+                { key: 'express_2h', label: `Hỏa tốc 2h TP.HCM (${orders.filter((o) => o.shippingSpeed === 'express_2h').length})` },
                 { key: 'returned', label: `Đổi trả 15 ngày (${orders.filter((o) => o.status === 'returned' || o.exchangeRequest).length})` },
                 { key: 'cancelled', label: `Đã hủy (${orders.filter((o) => o.status === 'cancelled').length})` },
               ].map((f) => (
@@ -1034,12 +1021,30 @@ export default function AdminPage() {
                       </span>
                       {ord.shippingSpeed === 'express_2h' && (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-0.5 text-[11.5px] font-extrabold text-amber-900">
-                          <Zap className="h-3 w-3" /> Hỏa tốc 2h Q.1
+                          <Zap className="h-3 w-3" /> Hỏa tốc 2h TP.HCM
                         </span>
                       )}
-                      {ord.deliveryMethod === 'pickup' && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-extrabold text-emerald-700">
-                          <Store className="h-3 w-3" /> Nhận tại Q.1
+                      {(() => {
+                        const risk = ord.codRisk || analytics?.codRiskSummary?.byOrder?.[ord.id];
+                        if (!risk) return null;
+                        return (
+                          <span
+                            title={risk.reason}
+                            className={`rounded-lg px-2.5 py-0.5 text-[11.5px] font-bold ${
+                              risk.level === 'high'
+                                ? 'bg-red-50 text-red-700 border border-red-200'
+                                : risk.level === 'medium'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {risk.label}
+                          </span>
+                        );
+                      })()}
+                      {ord.fulfillment?.trackingCode && (
+                        <span className="rounded-lg bg-[#141722] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                          ✓ {ord.fulfillment.carrier} · {ord.fulfillment.trackingCode}
                         </span>
                       )}
                       <span className="text-[12.5px] text-[#5A6075]">{formatDateVi(ord.createdAt)}</span>
@@ -1053,6 +1058,16 @@ export default function AdminPage() {
                     <span className="price-num font-heading text-[17px] font-extrabold text-[#4658CF]">
                       {formatVnd(ord.total)}
                     </span>
+                    {(ord.status === 'confirmed' || ord.status === 'packing') && (
+                      <button
+                        type="button"
+                        onClick={() => setPickPackOrder(ord)}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#2F45C5] px-3.5 text-[12.5px] font-bold text-white hover:bg-[#141722] transition cursor-pointer"
+                      >
+                        <PackageCheck className="h-3.5 w-3.5" />
+                        <span>Kiểm &amp; Xuất kho</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setPackingSlipOrder(ord)}
@@ -1182,6 +1197,18 @@ export default function AdminPage() {
       )}
 
       {/* =================================================================
+          TAB 1B: TRUE ONLINE P&L, FIT/RMA INTELLIGENCE & BROKEN-SIZE DETECTOR
+      ================================================================= */}
+      {tab === 'online_intel' && isAdmin && analytics && (
+        <AdminOnlineIntelTab
+          analytics={analytics}
+          refreshProductsAndCloset={refreshProductsAndCloset}
+          fetchAnalytics={fetchAnalytics}
+          notify={notify}
+        />
+      )}
+
+      {/* =================================================================
           TAB 5: FLASH SALE CAMPAIGN & DYNAMIC VOUCHER MANAGER (ADMIN ONLY)
       ================================================================= */}
       {tab === 'vouchers' && isAdmin && analytics && (
@@ -1273,7 +1300,7 @@ export default function AdminPage() {
                                   await api.grantCustomerPoints(
                                     c.id,
                                     100,
-                                    'Quà tặng tri ân thành viên FitClub từ Cửa hàng Sài Gòn Q.1'
+                                    'Quà tặng tri ân thành viên FitClub từ FITMATE Online'
                                   );
                                   await fetchCustomers();
                                   await fetchAnalytics();
@@ -1377,7 +1404,7 @@ export default function AdminPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2F45C5]">
-                  {editingProduct.sku} · {isAdmin ? 'CHỈNH SỬA GIÁ & TỒN KHO' : 'CẬP NHẬT TỒN KHO QUẦY Q.1'}
+                  {editingProduct.sku} · {isAdmin ? 'CHỈNH SỬA GIÁ & TỒN KHO' : 'CẬP NHẬT TỒN KHO ONLINE'}
                 </span>
                 <h3 className="mt-0.5 font-heading text-[19px] font-extrabold text-[#141722]">
                   {editingProduct.name}
@@ -1436,12 +1463,12 @@ export default function AdminPage() {
               </div>
             ) : (
               <p className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-[12.5px] text-[#596070]">
-                Tài khoản Nhân viên Quầy Q.1 chỉ có quyền điều chỉnh số lượng tồn kho từng size. Giá bán và nhãn khuyến mãi do Quản trị viên quản lý.
+                Tài khoản Nhân viên Kho Online chỉ có quyền điều chỉnh số lượng tồn kho từng size. Giá bán và nhãn khuyến mãi do Quản trị viên quản lý.
               </p>
             )}
 
             <div className="space-y-2 pt-1">
-              <label className="text-[13px] font-bold text-[#141722]">Tồn kho chi tiết theo Size (Kho 124 Nguyễn Trãi, Q.1)</label>
+              <label className="text-[13px] font-bold text-[#141722]">Tồn kho chi tiết theo Size (Kho vận Online TP.HCM)</label>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {editVariants.map((v, idx) => (
                   <div key={v.size} className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] p-2.5">
@@ -1570,6 +1597,18 @@ export default function AdminPage() {
             </div>
           </form>
         </div>
+      )}
+
+      {pickPackOrder && (
+        <AdminPickPackModal
+          order={pickPackOrder}
+          onClose={() => setPickPackOrder(null)}
+          onCompleted={async () => {
+            await refreshProductsAndCloset();
+            await fetchAnalytics();
+          }}
+          notify={notify}
+        />
       )}
 
       {loading && !analytics && (

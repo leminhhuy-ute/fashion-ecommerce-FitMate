@@ -18,10 +18,10 @@ export function AdminPackingSlipModal({ order, onClose }: AdminPackingSlipModalP
         <div className="flex items-start justify-between border-b-2 border-dashed border-[#141722] pb-4">
           <div>
             <p className="font-heading text-[20px] font-black tracking-tight text-[#141722]">
-              FITMATE STORE SÀI GÒN · PHIẾU ĐÓNG GÓI &amp; VẬN ĐƠN
+              FITMATE ONLINE D2C · PHIẾU ĐÓNG GÓI &amp; VẬN ĐƠN
             </p>
             <p className="text-[12.5px] text-[#596070]">
-              Kho xuất: 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh · Hotline: 1900 8868
+              Trung tâm Kho vận Online TP. Hồ Chí Minh (100% Bán hàng trực tuyến) · Hotline: 1900 27 27 37
             </p>
           </div>
           <button
@@ -47,9 +47,7 @@ export function AdminPackingSlipModal({ order, onClose }: AdminPackingSlipModalP
             <p className="text-[#141722]">
               Hình thức:{' '}
               <strong>
-                {order.deliveryMethod === 'pickup'
-                  ? 'Khách nhận tại Cửa hàng Q.1'
-                  : order.shippingSpeed === 'express_2h'
+                {order.shippingSpeed === 'express_2h'
                   ? 'HỎA TỐC 2H NỘI THÀNH TP.HCM'
                   : 'Giao hàng Tiêu chuẩn Toàn quốc'}
               </strong>

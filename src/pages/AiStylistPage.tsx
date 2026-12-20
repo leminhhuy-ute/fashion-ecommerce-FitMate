@@ -14,6 +14,7 @@ import {
   Shuffle,
   ChevronDown,
   ChevronUp,
+  QrCode,
 } from 'lucide-react';
 import { api, formatVnd } from '../lib/api';
 import { useApp } from '../context/AppContext';
@@ -97,6 +98,38 @@ export function AiStylistPage() {
   const [loading, setLoading] = useState(false);
   const [swapOpenKey, setSwapOpenKey] = useState<string | null>(null);
   const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
+  const [creatingPoll, setCreatingPoll] = useState(false);
+
+  const handleCreatePollFromRecs = async () => {
+    const recs = result?.recommendations || [];
+    if (recs.length < 2) return;
+    const idsA = (recs[0]?.items || []).filter((x: any) => x.source === 'shop' || x.price).map((x: any) => x.id);
+    const idsB = (recs[1]?.items || []).filter((x: any) => x.source === 'shop' || x.price).map((x: any) => x.id);
+    if (!idsA.length || !idsB.length) {
+      notify('Cần ít nhất 2 phương án có sản phẩm FITMATE để tạo bình chọn QR.', 'warning');
+      return;
+    }
+    setCreatingPoll(true);
+    try {
+      const occLabel = OCCASIONS.find((o) => o.key === occasion)?.label || 'Phối đồ';
+      const styleLabel = STYLES.find((s) => s.key === style)?.label || 'Tối giản';
+      const res = await api.createPoll({
+        question: `Dịp ${occLabel} phong cách ${styleLabel} — bạn thấy bộ nào đẹp hơn?`,
+        occasion: occLabel,
+        creatorName: user?.name || 'Thành viên FitMate',
+        optionALabel: recs[0]?.title || 'Bộ A · Phương án 1',
+        optionAItemIds: idsA,
+        optionBLabel: recs[1]?.title || 'Bộ B · Phương án 2',
+        optionBItemIds: idsB,
+      });
+      notify('Đã tạo phòng bình chọn QR cho 2 bộ phối hàng đầu!');
+      navigate(`/poll/${res.poll.id}`);
+    } catch (err: any) {
+      notify(err.message || 'Không thể tạo bình chọn QR.', 'warning');
+    } finally {
+      setCreatingPoll(false);
+    }
+  };
 
   const didInitClosetRef = useRef(false);
   const debounceRef = useRef<number | null>(null);
@@ -300,18 +333,14 @@ export function AiStylistPage() {
   return (
     <div className="bg-white min-h-screen pb-20">
       <div className="mx-auto max-w-[1440px] px-4 pt-8 sm:px-6 lg:px-10 space-y-8">
-        {/* Clean Editorial Header */}
+        {/* Clean Editorial Header (Direct Headline, Zero Clutter Eyebrow) */}
         <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-6 lg:flex-row lg:items-end">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.16em] text-[#2F45C5]">
-              <Sparkles className="h-3.5 w-3.5" />
-              FITMATE SMART STYLING
-            </span>
-            <h1 className="mt-1.5 font-heading text-[28px] sm:text-[36px] font-extrabold tracking-tight text-[#141722]">
-              Phối Đồ Nhanh Theo Gu &amp; Ngân Sách
+            <h1 className="editorial-display text-[30px] sm:text-[38px] font-extrabold text-[#141722]">
+              Phối Đồ Theo Gu &amp; Ngân Sách
             </h1>
-            <p className="mt-1 text-[14.5px] text-[#5C6274]">
-              Chạm chọn dịp mặc, phong cách và mức chi tiêu — gợi ý cập nhật ngay lập tức, chọn size &amp; mặc thử lên người chỉ với 1 chạm.
+            <p className="mt-1.5 max-w-[580px] text-[14.5px] text-[#5C6274]">
+              Chọn dịp mặc, phong cách và mức ngân sách — gợi ý phối cùng tủ đồ sẵn có cập nhật ngay lập tức để bạn chọn size hoặc thử lên dáng.
             </p>
           </div>
 
@@ -340,13 +369,13 @@ export function AiStylistPage() {
                   setBudget(sc.budget);
                   setPrompt('');
                 }}
-                className={`rounded-2xl border p-3.5 text-left transition cursor-pointer ${
+                className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
                   active
                     ? 'border-[#141722] bg-[#141722] text-white'
-                    : 'border-[#E5E7EB] bg-[#F8F9FB] text-[#141722] hover:border-[#141722]'
+                    : 'border-[#E6E8EF] bg-white text-[#141722] hover:border-[#141722]'
                 }`}
               >
-                <p className="font-heading text-[13.5px] font-extrabold">{sc.label}</p>
+                <p className="font-heading text-[13.5px] font-bold">{sc.label}</p>
                 <p className={`mt-0.5 text-[12px] ${active ? 'text-white/75' : 'text-[#5C6274]'}`}>{sc.sub}</p>
               </button>
             );
@@ -555,7 +584,20 @@ export function AiStylistPage() {
                   </>
                 )}
               </span>
-              <span className="text-[12px] font-semibold text-emerald-700">✓ 100% thiết kế FITMATE sẵn kho Q.1</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {result?.recommendations?.length >= 2 && (
+                  <button
+                    type="button"
+                    disabled={creatingPoll}
+                    onClick={handleCreatePollFromRecs}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#2F45C5] bg-white px-3 text-[12px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>{creatingPoll ? 'Đang tạo QR...' : 'Tạo QR hỏi bạn bè (Bộ 1 vs 2)'}</span>
+                  </button>
+                )}
+                <span className="text-[12px] font-semibold text-emerald-700">✓ 100% sẵn kho Online TP.HCM</span>
+              </div>
             </div>
 
             {result?.emptyReason && (

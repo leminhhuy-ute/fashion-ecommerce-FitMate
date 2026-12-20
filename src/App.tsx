@@ -1,13 +1,9 @@
-import { collections, DEFAULT_SITE_ORIGIN, productMetadata } from '../server/services/catalogPages.mjs';
-import { setPageSeo } from './lib/seo';
-import { getStorefrontAttribution } from './lib/attribution';
 import React, { useEffect, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Footer } from './components/Footer';
-import { BundlePicker } from './components/BundlePicker';
 import { CartDrawer } from './components/CartDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { CompareDrawer } from './components/CompareDrawer';
@@ -19,6 +15,7 @@ import { FloatingSupportWidget } from './components/FloatingSupportWidget';
 import { PageSkeleton } from './components/PageSkeleton';
 import { BackToTopButton } from './components/BackToTopButton';
 import { FirstOrderWelcomeModal } from './components/FirstOrderWelcomeModal';
+import { HolidaySnowfall } from './components/HolidaySnowfall';
 import { HomePage } from './pages/HomePage';
 
 // Route-level code splitting keeps initial JS payload light & snappy (< 250 kB)
@@ -40,14 +37,19 @@ const LookFinderPage = React.lazy(() => import('./pages/LookFinderPage').then((m
 const VirtualFittingPage = React.lazy(() =>
   import('./pages/VirtualFittingPage').then((m) => ({ default: m.VirtualFittingPage }))
 );
+const OutfitPollPage = React.lazy(() =>
+  import('./pages/OutfitPollPage').then((m) => ({ default: m.OutfitPollPage }))
+);
+const TripPackerPage = React.lazy(() =>
+  import('./pages/TripPackerPage').then((m) => ({ default: m.TripPackerPage }))
+);
 const CheckoutPage = React.lazy(() => import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
 const AccountPage = React.lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminPage = React.lazy(() => import('./pages/AdminPage'));
 const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
 
 function ScrollToTop() {
-  const { pathname, hash, search } = useLocation();
-  useEffect(() => { getStorefrontAttribution(); }, [pathname, search]);
+  const { pathname, hash } = useLocation();
   useEffect(() => {
     if (hash) {
       const target = document.getElementById(hash.slice(1));
@@ -59,32 +61,6 @@ function ScrollToTop() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [pathname, hash]);
   return null;
-}
-
-function StorefrontMetadata() {
-  const { pathname, search } = useLocation();
-  const { products, meta } = useApp();
-  useEffect(() => {
-    const origin = meta?.siteOrigin || DEFAULT_SITE_ORIGIN;
-    const productPath = pathname.match(/^\/product\/([^/]+)\/?$/);
-    if (productPath) {
-      const product = products.find((entry) => entry.id === productPath[1] || entry.sku === productPath[1]);
-      if (product) setPageSeo(productMetadata(product, origin, new URLSearchParams(search).get('color')));
-      return;
-    }
-    const collection = Object.hasOwn(collections, pathname) ? collections[pathname] : undefined;
-    setPageSeo({
-      title: collection ? collection.title + ' | FitMate' : 'FitMate — Thời trang nam và nữ',
-      description: collection?.description || 'Thời trang FitMate với gợi ý phối đồ và bảng số đo theo sản phẩm.',
-      canonical: new URL(pathname, origin).href,
-    });
-  }, [pathname, search, products, meta?.siteOrigin]);
-  return null;
-}
-
-function HomeWelcome() {
-  const { pathname } = useLocation();
-  return pathname === '/' ? <FirstOrderWelcomeModal /> : null;
 }
 
 function ToastOverlay() {
@@ -116,16 +92,14 @@ export default function App() {
     <BrowserRouter>
       <AppProvider>
         <div className="flex min-h-screen flex-col bg-white text-[#141722]">
+          <HolidaySnowfall />
           <ScrollToTop />
-          <StorefrontMetadata />
           <Navbar />
           <main className="flex-1">
             <Suspense fallback={<PageSkeleton />}>
               <Routes>
                 <Route path="/" element={<HomePage />} />
-                <Route path="/shop" element={<ShopPage key="shop" />} />
-                {Object.keys(collections).map((pathname) =>
-                  <Route key={pathname} path={pathname} element={<ShopPage key={pathname} />} />)}
+                <Route path="/shop" element={<ShopPage />} />
                 <Route path="/product/:id" element={<ProductDetailPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/stores" element={<StoresPage />} />
@@ -135,6 +109,9 @@ export default function App() {
                 <Route path="/capsule" element={<CapsuleWardrobePage />} />
                 <Route path="/look-finder" element={<LookFinderPage />} />
                 <Route path="/fitting-room" element={<VirtualFittingPage />} />
+                <Route path="/poll" element={<OutfitPollPage />} />
+                <Route path="/poll/:id" element={<OutfitPollPage />} />
+                <Route path="/trip-packer" element={<TripPackerPage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/admin" element={<AdminPage />} />
@@ -145,11 +122,10 @@ export default function App() {
           <Footer />
           <MobileBottomNav />
           <CartDrawer />
-          <BundlePicker />
           <WishlistDrawer />
           <CompareDrawer />
           <QuickViewModal />
-          <HomeWelcome />
+          <FirstOrderWelcomeModal />
           <StyleProfileModal />
           <AuthModal />
           <HybridAssistantDrawer />

@@ -253,12 +253,12 @@ export function CompareDrawer() {
                   </tr>
 
                   <tr>
-                    <td className="py-3 pr-4 font-bold text-[#596070]">{vi ? 'Có sẵn tại Sài Gòn' : 'Saigon Store'}</td>
+                    <td className="py-3 pr-4 font-bold text-[#596070]">{vi ? 'Kho vận Online' : 'Online Stock'}</td>
                     {compareProducts.map((p) => (
                       <td key={`${p.id}-st`} className="p-3">
                         <span className="inline-flex items-center gap-1 text-[12.5px] font-medium text-emerald-700">
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          124 Nguyễn Trãi, Q.1
+                          {vi ? 'Kho Online TP.HCM · Ship toàn quốc' : 'HCMC Online Hub · Nationwide'}
                         </span>
                       </td>
                     ))}

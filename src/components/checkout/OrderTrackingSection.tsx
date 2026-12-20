@@ -9,7 +9,6 @@ import {
   RotateCcw,
   Shirt,
   Star,
-  Store,
   Truck,
   X,
 } from 'lucide-react';
@@ -32,7 +31,7 @@ export function formatPaymentMethodLabel(method: string): string {
   return 'Thanh toán khi nhận hàng (COD)';
 }
 
-function OrderTrackingStepper({ status, deliveryMethod }: { status: string; deliveryMethod?: string }) {
+function OrderTrackingStepper({ status }: { status: string; deliveryMethod?: string }) {
   if (status === 'cancelled') {
     return (
       <div className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-[12.5px] font-medium text-red-800">
@@ -46,7 +45,7 @@ function OrderTrackingStepper({ status, deliveryMethod }: { status: string; deli
     return (
       <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[12.5px] font-medium text-amber-950">
         <RotateCcw className="h-4 w-4 shrink-0 text-amber-700" />
-        <span>Đơn hàng đang trong quy trình <strong>Đổi size / Trả hàng 15 ngày</strong> — Bộ phận CSKH Sài Gòn đang hỗ trợ xử lý.</span>
+        <span>Đơn hàng đang trong quy trình <strong>Đổi size / Trả hàng tận nơi 15 ngày</strong> — Shipper sẽ thu hồi &amp; giao size mới tận nhà.</span>
       </div>
     );
   }
@@ -54,11 +53,7 @@ function OrderTrackingStepper({ status, deliveryMethod }: { status: string; deli
   const steps = [
     { key: 'confirmed', label: 'Đã xác nhận', icon: CheckCircle2 },
     { key: 'packing', label: 'Đang đóng gói', icon: Package },
-    {
-      key: 'shipping',
-      label: deliveryMethod === 'pickup' ? 'Sẵn sàng tại quầy' : 'Đang giao hàng',
-      icon: deliveryMethod === 'pickup' ? Store : Truck,
-    },
+    { key: 'shipping', label: 'Đang giao hàng', icon: Truck },
     { key: 'delivered', label: 'Giao hoàn tất', icon: Star },
   ];
 
@@ -224,7 +219,7 @@ export function OrderTrackingSection({
               <Package className="h-5 w-5 text-[#4658CF]" />
               {user
                 ? user.role === 'admin'
-                  ? `Quản lý đơn hàng toàn cửa hàng (${orders.length})`
+                  ? `Quản lý đơn hàng toàn hệ thống (${orders.length})`
                   : `Đơn hàng của ${user.name} (${orders.length})`
                 : 'Tra cứu trạng thái đơn hàng'}
             </h2>
@@ -300,14 +295,19 @@ export function OrderTrackingSection({
                       <span className={`rounded-lg border px-2.5 py-0.5 text-[12px] font-semibold ${st.color}`}>
                         {st.label}
                       </span>
-                      {ord.deliveryMethod === 'pickup' && (
+                      {ord.shippingSpeed === 'express_2h' && (
                         <span className="rounded-lg bg-[#EEF3FF] px-2.5 py-0.5 text-[11.5px] font-bold text-[#4658CF]">
-                          Nhận tại cửa hàng
+                          Giao hỏa tốc 2H
                         </span>
                       )}
                       {ord.transactionRef && (
                         <span className="rounded-lg bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
                           Ref: {ord.transactionRef}
+                        </span>
+                      )}
+                      {ord.fulfillment?.trackingCode && (
+                        <span className="rounded-lg bg-[#141722] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                          ✓ {ord.fulfillment.carrier}: {ord.fulfillment.trackingCode}
                         </span>
                       )}
                     </div>
@@ -563,7 +563,7 @@ export function OrderTrackingSection({
                               >
                                 <option value="Mặc hơi chật, đăng ký đổi lên 1 size">Mặc hơi chật — Đổi lên 1 size</option>
                                 <option value="Mặc hơi rộng, đăng ký đổi xuống 1 size">Mặc hơi rộng — Đổi xuống 1 size</option>
-                                <option value="Đổi màu khác tại cửa hàng Quận 1">Đổi màu khác tại cửa hàng Quận 1</option>
+                                <option value="Đổi màu sắc khác (giao tận nơi 15 ngày)">Đổi màu khác (giao tận nơi)</option>
                                 <option value="Hoàn trả sản phẩm nguyên tem mác (15 ngày)">Hoàn trả sản phẩm nguyên tem mác</option>
                               </select>
                             </div>
@@ -735,7 +735,7 @@ export function OrderTrackingSection({
                   CÔNG TY TNHH THỜI TRANG FITMATE VIỆT NAM · MST: 0318294012
                 </p>
                 <p className="text-[12px] text-[#6B7280]">
-                  Cửa hàng: 124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh · Hotline: 1900 2727 37
+                  TMĐT 100% Trực Tuyến · Kho vận Online TP. Hồ Chí Minh · Hotline: 1900 2727 37
                 </p>
               </div>
               <button
@@ -820,11 +820,9 @@ export function OrderTrackingSection({
               )}
               <div className="flex justify-between text-[#596070]">
                 <span>
-                  {invoiceOrder.deliveryMethod === 'pickup'
-                    ? 'Nhận tại Cửa hàng Quận 1'
-                    : invoiceOrder.shippingSpeed === 'express_2h'
-                    ? 'Giao hỏa tốc'
-                    : 'Phí vận chuyển'}
+                  {invoiceOrder.shippingSpeed === 'express_2h'
+                    ? 'Giao hỏa tốc 2h nội thành TP.HCM'
+                    : 'Phí vận chuyển toàn quốc'}
                 </span>
                 <span className="price-num">{invoiceOrder.shippingFee === 0 ? '0đ' : formatVnd(invoiceOrder.shippingFee)}</span>
               </div>
@@ -836,7 +834,7 @@ export function OrderTrackingSection({
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-4">
               <p className="text-[12px] text-[#6B7280]">
-                Hỗ trợ đổi size/đổi màu 15 ngày miễn phí tại FitMate 124 Nguyễn Trãi, Q.1.
+                Hỗ trợ đổi size/đổi màu tận nơi trong 15 ngày trên toàn quốc · Hotline 1900 2727 37.
               </p>
               <button
                 type="button"

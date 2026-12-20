@@ -150,17 +150,6 @@ function getSqlite() {
       resolved_at TEXT,
       data_json TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS storefront_funnel (
-      event TEXT NOT NULL,
-      event_key TEXT NOT NULL,
-      session_id TEXT,
-      product_id TEXT,
-      utm_source TEXT,
-      utm_medium TEXT,
-      utm_campaign TEXT,
-      created_at TEXT NOT NULL,
-      PRIMARY KEY (event, event_key)
-    );
     CREATE TABLE IF NOT EXISTS rate_limits (
       bucket_key TEXT PRIMARY KEY,
       count INTEGER NOT NULL,
@@ -192,27 +181,216 @@ function getSqlite() {
       actor TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS outfit_polls (
+      id TEXT PRIMARY KEY,
+      creator_name TEXT NOT NULL,
+      user_id TEXT,
+      question TEXT NOT NULL,
+      occasion TEXT,
+      option_a_label TEXT NOT NULL,
+      option_a_item_ids_json TEXT NOT NULL,
+      option_b_label TEXT NOT NULL,
+      option_b_item_ids_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS poll_votes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      poll_id TEXT NOT NULL,
+      voter_key TEXT NOT NULL,
+      voter_name TEXT,
+      choice TEXT NOT NULL,
+      comment TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE(poll_id, voter_key)
+    );
   `);
+  ensureDefaultDemoPoll(conn);
   sqliteConn = conn;
   return conn;
 }
 
+function ensureDefaultDemoPoll(conn) {
+  const existing = conn.prepare('SELECT COUNT(*) AS cnt FROM outfit_polls').get()?.cnt || 0;
+  if (Number(existing) > 0) return;
+
+  // Pick real in-stock men/unisex top/bottom/footwear/outerwear IDs so Bộ A & Bộ B are cohesive
+  const menOrUnisex = (p) => p.gender === 'nam' || p.gender === 'unisex';
+  const tops = INITIAL_PRODUCTS.filter((p) => p.category === 'top' && menOrUnisex(p));
+  const bottoms = INITIAL_PRODUCTS.filter((p) => p.category === 'bottom' && menOrUnisex(p));
+  const outerwears = INITIAL_PRODUCTS.filter((p) => p.category === 'outerwear' && menOrUnisex(p));
+  const shoes = INITIAL_PRODUCTS.filter((p) => p.category === 'footwear' && menOrUnisex(p));
+
+  const optA = [tops[0]?.id, bottoms[0]?.id, shoes[0]?.id].filter(Boolean);
+  const optB = [tops[3]?.id || tops[1]?.id, outerwears[0]?.id, bottoms[2]?.id || bottoms[1]?.id].filter(Boolean);
+
+  const now = new Date().toISOString();
+  conn
+    .prepare(
+      `INSERT OR IGNORE INTO outfit_polls (
+        id, creator_name, user_id, question, occasion,
+        option_a_label, option_a_item_ids_json, option_b_label, option_b_item_ids_json,
+        status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      'POLL-DEMO-01',
+      'Minh Khôi',
+      'usr-demo-01',
+      'Thứ 7 đi cà phê & dạo phố Sài Gòn nên chốt bộ nào chuẩn phom hơn?',
+      'Dạo phố & Cà phê',
+      'Bộ A · Tối giản gọn gàng',
+      JSON.stringify(optA.length ? optA : ['prod-01', 'prod-69', 'prod-106']),
+      'Bộ B · Layering thanh lịch',
+      JSON.stringify(optB.length ? optB : ['prod-02', 'prod-77', 'prod-106']),
+      'open',
+      now
+    );
+
+  const seedVotes = [
+    ['seed-v1', 'Lan Anh', 'A', 'Bộ A sáng mặt mà nhìn thoáng mát hợp đi cà phê ban ngày nè!'],
+    ['seed-v2', 'Tuấn Kiệt', 'B', 'Bộ B phối lớp nhìn có gu hơn hẳn, chụp hình bao nổi.'],
+    ['seed-v3', 'Quốc Bảo', 'A', 'Vote A vì dễ mặc lại đi học hay đi làm đều hợp.'],
+    ['seed-v4', 'Ngọc Hân', 'A', ''],
+    ['seed-v5', 'Gia Huy', 'B', 'Mình thích phom khoác ngoài của Bộ B, nhìn rất Hàn Quốc.'],
+  ];
+  const insVote = conn.prepare(
+    `INSERT OR IGNORE INTO poll_votes (poll_id, voter_key, voter_name, choice, comment, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  );
+  for (const [vk, vn, ch, cm] of seedVotes) {
+    insVote.run('POLL-DEMO-01', vk, vn, ch, cm, now);
+  }
+}
+
+function formatPollRow(conn, row) {
+  if (!row) return null;
+  const counts = conn
+    .prepare(
+      `SELECT
+        SUM(CASE WHEN choice = 'A' THEN 1 ELSE 0 END) AS votes_a,
+        SUM(CASE WHEN choice = 'B' THEN 1 ELSE 0 END) AS votes_b,
+        COUNT(*) AS total_votes
+       FROM poll_votes WHERE poll_id = ?`
+    )
+    .get(row.id);
+
+  const votesA = Number(counts?.votes_a || 0);
+  const votesB = Number(counts?.votes_b || 0);
+  const totalVotes = Number(counts?.total_votes || 0);
+  const pctA = totalVotes > 0 ? Math.round((votesA / totalVotes) * 100) : 50;
+  const pctB = totalVotes > 0 ? 100 - pctA : 50;
+
+  const comments = conn
+    .prepare(
+      `SELECT id, voter_name AS voterName, choice, comment, created_at AS createdAt
+       FROM poll_votes
+       WHERE poll_id = ? AND TRIM(COALESCE(comment, '')) != ''
+       ORDER BY id DESC LIMIT 20`
+    )
+    .all(row.id);
+
+  return {
+    id: row.id,
+    creatorName: row.creator_name,
+    userId: row.user_id || null,
+    question: row.question,
+    occasion: row.occasion || 'Phối đồ hàng ngày',
+    optionALabel: row.option_a_label,
+    optionAItemIds: JSON.parse(row.option_a_item_ids_json || '[]'),
+    optionBLabel: row.option_b_label,
+    optionBItemIds: JSON.parse(row.option_b_item_ids_json || '[]'),
+    status: row.status || 'open',
+    createdAt: row.created_at,
+    votesA,
+    votesB,
+    totalVotes,
+    pctA,
+    pctB,
+    winner: totalVotes === 0 ? null : votesA >= votesB ? 'A' : 'B',
+    comments,
+  };
+}
+
+export function listOutfitPolls(limit = 20) {
+  const conn = getSqlite();
+  ensureDefaultDemoPoll(conn);
+  const rows = conn
+    .prepare('SELECT * FROM outfit_polls ORDER BY created_at DESC LIMIT ?')
+    .all(Math.max(1, Math.min(50, Number(limit) || 20)));
+  return rows.map((r) => formatPollRow(conn, r));
+}
+
+export function getOutfitPollById(pollId) {
+  const conn = getSqlite();
+  ensureDefaultDemoPoll(conn);
+  const row = conn.prepare('SELECT * FROM outfit_polls WHERE id = ?').get(String(pollId || '').trim());
+  return formatPollRow(conn, row);
+}
+
+export function createOutfitPoll({
+  creatorName = 'Thành viên FitMate',
+  userId = null,
+  question,
+  occasion = 'Phối đồ đi chơi',
+  optionALabel = 'Bộ A',
+  optionAItemIds = [],
+  optionBLabel = 'Bộ B',
+  optionBItemIds = [],
+}) {
+  const conn = getSqlite();
+  const id = `POLL-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const createdAt = new Date().toISOString();
+  conn
+    .prepare(
+      `INSERT INTO outfit_polls (
+        id, creator_name, user_id, question, occasion,
+        option_a_label, option_a_item_ids_json, option_b_label, option_b_item_ids_json,
+        status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
+    )
+    .run(
+      id,
+      String(creatorName || 'Thành viên FitMate').trim().slice(0, 60),
+      userId || null,
+      String(question || 'Mình nên chốt bộ phối đồ nào đẹp hơn?').trim().slice(0, 180),
+      String(occasion || 'Phối đồ hàng ngày').trim().slice(0, 60),
+      String(optionALabel || 'Bộ A').trim().slice(0, 60),
+      JSON.stringify(optionAItemIds.slice(0, 6)),
+      String(optionBLabel || 'Bộ B').trim().slice(0, 60),
+      JSON.stringify(optionBItemIds.slice(0, 6)),
+      createdAt
+    );
+  return getOutfitPollById(id);
+}
+
+export function voteOutfitPoll(pollId, { choice, voterKey, voterName = 'Bạn ẩn danh', comment = '' }) {
+  const conn = getSqlite();
+  const poll = conn.prepare('SELECT id FROM outfit_polls WHERE id = ?').get(String(pollId || '').trim());
+  if (!poll) return null;
+  const normalizedChoice = String(choice || '').toUpperCase() === 'B' ? 'B' : 'A';
+  const cleanKey = String(voterKey || `anon-${crypto.randomBytes(4).toString('hex')}`).trim().slice(0, 80);
+  const cleanName = String(voterName || 'Bạn ẩn danh').trim().slice(0, 50) || 'Bạn ẩn danh';
+  const cleanComment = String(comment || '').trim().slice(0, 220);
+  const now = new Date().toISOString();
+
+  conn
+    .prepare(
+      `INSERT INTO poll_votes (poll_id, voter_key, voter_name, choice, comment, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(poll_id, voter_key) DO UPDATE SET
+         choice = excluded.choice,
+         voter_name = excluded.voter_name,
+         comment = CASE WHEN TRIM(excluded.comment) != '' THEN excluded.comment ELSE poll_votes.comment END,
+         created_at = excluded.created_at`
+    )
+    .run(poll.id, cleanKey, cleanName, normalizedChoice, cleanComment, now);
+
+  return getOutfitPollById(poll.id);
+}
+
 export function getRawSqliteConnection() {
   return getSqlite();
-}
-
-export function recordStorefrontEvent({ event, key, sessionId, productId, utm }) {
-  getSqlite().prepare(
-    'INSERT OR IGNORE INTO storefront_funnel VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(event, key, sessionId || null, productId || null, utm?.source || null,
-    utm?.medium || null, utm?.campaign || null, new Date().toISOString());
-}
-
-export function getStorefrontFunnel() {
-  return getSqlite().prepare(
-    'SELECT event, utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS count ' +
-    'FROM storefront_funnel GROUP BY event, utm_source, utm_medium, utm_campaign ORDER BY event, count DESC'
-  ).all();
 }
 
 export function getStorageInfo() {
@@ -240,6 +418,8 @@ export function getStorageInfo() {
       savedOutfits: cnt('saved_outfits'),
       rmaRequests: cnt('rma_requests'),
       emailOutbox: cnt('email_outbox'),
+      outfitPolls: cnt('outfit_polls'),
+      pollVotes: cnt('poll_votes'),
     },
   };
 }
@@ -439,10 +619,10 @@ export const INITIAL_SAVED_ADDRESSES = [
     recipientName: 'Minh Khôi',
     phone: '0908662418',
     province: 'TP. Hồ Chí Minh',
-    district: 'Quận 1',
-    ward: 'Phường Bến Thành',
-    streetLine: '124 Nguyễn Trãi',
-    fullAddress: '124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
+    district: 'Quận 10',
+    ward: 'Phường 12',
+    streetLine: '285 Cách Mạng Tháng 8',
+    fullAddress: '285 Cách Mạng Tháng 8, Phường 12, Quận 10, TP. Hồ Chí Minh',
     isDefault: true,
   },
   {
@@ -465,7 +645,7 @@ export const INITIAL_NOTIFICATIONS = [
     userId: 'usr-demo-01',
     type: 'order',
     title: 'Đơn hàng FM-261130-004 đã được xác nhận',
-    body: 'Cửa hàng 124 Nguyễn Trãi, Q.1 đang giữ sẵn mẫu để bạn ghé thử đồ bất kỳ lúc nào.',
+    body: 'Kho vận Online FITMATE TP.HCM đã đóng gói đơn hàng của bạn và bàn giao đơn vị vận chuyển.',
     link: '/checkout',
     read: false,
     createdAt: '2026-12-01T09:00:00Z',
@@ -495,7 +675,7 @@ export const INITIAL_NOTIFICATIONS = [
 export const INITIAL_FLASH_SALE = {
   enabled: true,
   title: 'Ưu Đãi Giờ Vàng',
-  subtitle: 'Áp dụng số lượng có hạn trong ngày — Giao nhanh từ Cửa hàng Sài Gòn Q.1',
+  subtitle: 'Áp dụng số lượng có hạn trong ngày — Giao nhanh từ Kho vận Online FITMATE TP.HCM',
   endsAt: new Date(Date.now() + 5 * 3600 * 1000).toISOString(),
   productIds: [],
 };
@@ -512,11 +692,11 @@ export const INITIAL_AUDIT_LOGS = [
   },
   {
     id: 'aud-2',
-    actorName: 'Nhân viên Quầy Q.1',
+    actorName: 'Nhân viên Kho Online',
     actorRole: 'staff',
     action: 'Xác nhận đơn hàng',
     target: 'FM-261130-004',
-    detail: 'Kiểm tồn kho tại 124 Nguyễn Trãi, Q.1 và giữ size cho khách',
+    detail: 'Kiểm tồn kho tại Kho vận Online TP.HCM và đóng gói bàn giao vận chuyển',
     createdAt: '2026-12-02T09:15:00Z',
   },
 ];
@@ -655,7 +835,7 @@ function createInitialDb() {
       name: 'Minh Khôi',
       email: 'minhkhoi@fitmate.vn',
       phone: '0908662418',
-      address: '124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
+      address: '285 Cách Mạng Tháng 8, Phường 12, Quận 10, TP. Hồ Chí Minh',
       role: 'member',
       tier: 'FitClub Bạc',
       referralCode: 'REF-MINHKHOI',
@@ -665,13 +845,13 @@ function createInitialDb() {
     },
     {
       id: 'usr-staff-01',
-      name: 'Nhân viên Quầy Q.1',
+      name: 'Nhân viên Kho Online',
       email: 'staff@fitmate.vn',
       phone: '02873002727',
-      address: '124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
+      address: 'Trung tâm Kho vận Online FITMATE, TP. Hồ Chí Minh',
       role: 'staff',
-      tier: 'Nhân viên Sài Gòn Q.1',
-      referralCode: 'REF-STAFFQ1',
+      tier: 'Vận hành Kho Online',
+      referralCode: 'REF-STAFFOPS',
       passwordHash: hashPassword('staff123', 'fitmate_staff_salt_01'),
       vouchers: ['FITMATE10', 'FREESHIP'],
       createdAt: '2026-10-10T08:00:00Z',
@@ -681,7 +861,7 @@ function createInitialDb() {
       name: 'Quản trị FitMate',
       email: 'admin@fitmate.vn',
       phone: '0901000999',
-      address: '124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
+      address: 'Trung tâm Kho vận Online FITMATE, TP. Hồ Chí Minh',
       role: 'admin',
       tier: 'FitClub Admin',
       referralCode: 'REF-FITMATE',
@@ -697,6 +877,18 @@ function createInitialDb() {
     'usr-admin-01': createFreshUserState(users[2]),
   };
 
+  const seededProducts = structuredClone(INITIAL_PRODUCTS);
+  // Seed realistic online-fashion broken-size inventory on 3 secondary SKUs (sold out core M/L, left with S/XL)
+  for (const brokenId of ['prod-09', 'prod-18', 'prod-31']) {
+    const bp = seededProducts.find((p) => p.id === brokenId);
+    if (bp && Array.isArray(bp.variants) && bp.variants.length >= 3) {
+      bp.variants = bp.variants.map((v) => ({
+        ...v,
+        stock: v.size === 'M' || v.size === 'L' ? 0 : Math.max(6, Number(v.stock || 0)),
+      }));
+    }
+  }
+
   return {
     version: '5.6',
     catalogVersion: '5.8',
@@ -708,7 +900,23 @@ function createInitialDb() {
     ],
     flashSaleConfig: structuredClone(INITIAL_FLASH_SALE),
     reviewModeration: { replies: {}, hiddenIds: [] },
-    productReviews: {},
+    productReviews: {
+      'prod-03': [
+        {
+          id: 'rev-seed-fit-01',
+          author: 'Hoàng Nam',
+          rating: 5,
+          fit: 'tight',
+          purchasedSize: 'M',
+          heightCm: 173,
+          weightKg: 67,
+          comment: 'Vải đẹp, đứng phom nhưng phần vai hơi ôm nhẹ — anh em tầm 66-68kg nên chọn size L mặc thoải mái hơn.',
+          photos: [],
+          verifiedPurchase: true,
+          createdAt: '2026-12-01T14:20:00Z',
+        },
+      ],
+    },
     sandboxPayments: {},
     savedOutfits: [
       {
@@ -727,7 +935,7 @@ function createInitialDb() {
     users,
     userStates,
     sessions: {},
-    products: structuredClone(INITIAL_PRODUCTS),
+    products: seededProducts,
     closet: structuredClone(demoState.closet),
     profile: structuredClone(demoState.profile),
     orders: structuredClone(INITIAL_ORDERS),
@@ -870,22 +1078,6 @@ function syncCatalogMetadata(raw) {
   return true;
 }
 
-function normalizeWaffleFits(products) {
-  let changed = false;
-  for (const product of products || []) {
-    if (!['FM-TOP-026', 'FM-TOP-035'].includes(product.sku) ||
-        !/oversize drop shoulder/i.test(product.description || '') ||
-        !/regular/i.test(product.fitLabel || '')) continue;
-    product.fit = 'relaxed';
-    product.fitLabel = 'Oversize · Vai rơi';
-    product.highlights = product.highlights?.map((highlight) => /phom chuẩn \(regular\)/i.test(highlight)
-      ? 'Thân áo rộng, vai rơi và tay dài tạo dáng buông tự nhiên.'
-      : highlight);
-    changed = true;
-  }
-  return changed;
-}
-
 function ensureSchemaMigrations(raw) {
   let migrated = syncCatalogMetadata(raw);
   if (!Array.isArray(raw.vouchers) || raw.vouchers.length === 0) {
@@ -956,13 +1148,13 @@ function ensureSchemaMigrations(raw) {
     if (!raw.users.some((u) => u.email === 'staff@fitmate.vn')) {
       raw.users.splice(1, 0, {
         id: 'usr-staff-01',
-        name: 'Nhân viên Quầy Q.1',
+        name: 'Nhân viên Kho Online',
         email: 'staff@fitmate.vn',
         phone: '02873002727',
-        address: '124 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
+        address: 'Trung tâm Kho vận Online FITMATE, TP. Hồ Chí Minh',
         role: 'staff',
-        tier: 'Nhân viên Sài Gòn Q.1',
-        referralCode: 'REF-STAFFQ1',
+        tier: 'Vận hành Kho Online',
+        referralCode: 'REF-STAFFOPS',
         passwordHash: hashPassword('staff123', 'fitmate_staff_salt_01'),
         vouchers: ['FITMATE10', 'FREESHIP'],
         createdAt: '2026-10-10T08:00:00Z',
@@ -1006,6 +1198,58 @@ function ensureSchemaMigrations(raw) {
   }
   if (!raw.sandboxPayments) {
     raw.sandboxPayments = {};
+    migrated = true;
+  }
+  if (raw.version !== '6.1') {
+    // 1) Ensure Online-Only D2C copy on migrated legacy records
+    if (Array.isArray(raw.users)) {
+      const st = raw.users.find((u) => u.email === 'staff@fitmate.vn');
+      if (st && (st.name?.includes('Quầy Q.1') || st.tier?.includes('Q.1'))) {
+        st.name = 'Nhân viên Kho Online';
+        st.tier = 'Vận hành Kho Online';
+        st.address = 'Trung tâm Kho vận Online FITMATE, TP. Hồ Chí Minh';
+      }
+    }
+    if (raw.flashSaleConfig?.subtitle?.includes('Cửa hàng Sài Gòn Q.1')) {
+      raw.flashSaleConfig.subtitle = 'Áp dụng số lượng có hạn trong ngày — Giao nhanh từ Kho vận Online FITMATE TP.HCM';
+    }
+    // 2) Ensure prod-03 has realistic tight-fit Fit-Twin seed review
+    if (!Array.isArray(raw.productReviews['prod-03']) || raw.productReviews['prod-03'].length === 0) {
+      raw.productReviews['prod-03'] = [
+        {
+          id: 'rev-seed-fit-01',
+          author: 'Hoàng Nam',
+          rating: 5,
+          fit: 'tight',
+          purchasedSize: 'M',
+          heightCm: 173,
+          weightKg: 67,
+          comment:
+            'Vải đẹp, đứng phom nhưng phần vai hơi ôm nhẹ — anh em tầm 66-68kg nên chọn size L mặc thoải mái hơn.',
+          photos: [],
+          verifiedPurchase: true,
+          createdAt: '2026-12-01T14:20:00Z',
+        },
+      ];
+    }
+    // 3) Ensure 3 secondary SKUs reflect realistic broken-size inventory if none currently exist
+    const hasBroken = (raw.products || []).some((p) => {
+      const vars = p.variants || [];
+      const total = vars.reduce((s, v) => s + Number(v.stock || 0), 0);
+      return total > 0 && vars.some((v) => (v.size === 'M' || v.size === 'L') && Number(v.stock || 0) === 0);
+    });
+    if (!hasBroken && Array.isArray(raw.products)) {
+      for (const brokenId of ['prod-09', 'prod-18', 'prod-31']) {
+        const bp = raw.products.find((p) => p.id === brokenId);
+        if (bp && Array.isArray(bp.variants) && bp.variants.length >= 3) {
+          bp.variants = bp.variants.map((v) => ({
+            ...v,
+            stock: v.size === 'M' || v.size === 'L' ? 0 : Math.max(6, Number(v.stock || 0)),
+          }));
+        }
+      }
+    }
+    raw.version = '6.1';
     migrated = true;
   }
   return migrated;
@@ -1180,9 +1424,8 @@ export function loadDb() {
     const relational = hydrateFromRelationalTables(conn);
     if (relational) {
       const migrated = ensureSchemaMigrations(relational);
-      const corrected = normalizeWaffleFits(relational.products);
       cachedDb = relational;
-      if (migrated || corrected) saveDb(relational);
+      if (migrated) saveDb(relational);
       return cachedDb;
     }
 
@@ -1196,7 +1439,6 @@ export function loadDb() {
         const raw = JSON.parse(row.value);
         if (raw && raw.version === '5.6') {
           ensureSchemaMigrations(raw);
-          normalizeWaffleFits(raw.products);
           cachedDb = raw;
           saveDb(raw);
           return cachedDb;
@@ -1209,7 +1451,6 @@ export function loadDb() {
       const raw = JSON.parse(fs.readFileSync(LEGACY_JSON_PATH, 'utf-8'));
       if (raw && raw.version === '5.6') {
         ensureSchemaMigrations(raw);
-        normalizeWaffleFits(raw.products);
         cachedDb = raw;
         saveDb(raw);
         return cachedDb;
@@ -1219,12 +1460,11 @@ export function loadDb() {
     console.error('Initializing fresh normalized FitMate SQLite store:', err);
   }
   cachedDb = createInitialDb();
-  normalizeWaffleFits(cachedDb.products);
   saveDb(cachedDb);
   return cachedDb;
 }
 
-export function saveDb(db, storefrontEvent) {
+export function saveDb(db) {
   cachedDb = db;
   const conn = getSqlite();
   const now = new Date().toISOString();
@@ -1470,7 +1710,6 @@ export function saveDb(db, storefrontEvent) {
       }
     }
 
-    if (storefrontEvent) recordStorefrontEvent(storefrontEvent);
     conn.exec('COMMIT;');
   } catch (err) {
     try {
@@ -1495,15 +1734,16 @@ export function withDbTransaction(mutator) {
 
 export function resetDb() {
   const fresh = createInitialDb();
-  normalizeWaffleFits(fresh.products);
   const conn = getSqlite();
   conn.exec('DELETE FROM inventory_ledger;');
   conn.exec('DELETE FROM email_outbox;');
   conn.exec('DELETE FROM rate_limits;');
-  conn.exec('DELETE FROM storefront_funnel;');
   conn.exec('DELETE FROM orders;');
   conn.exec('DELETE FROM order_items;');
   conn.exec('DELETE FROM user_states;');
+  conn.exec('DELETE FROM poll_votes;');
+  conn.exec('DELETE FROM outfit_polls;');
+  ensureDefaultDemoPoll(conn);
   saveDb(fresh);
   return fresh;
 }

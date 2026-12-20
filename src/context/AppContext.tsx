@@ -1,4 +1,3 @@
-import { initialSize } from '../lib/variants';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { api, setStoredAuthToken } from '../lib/api';
 import { getInitialLang, saveLang, type AppLang } from '../lib/i18n';
@@ -8,12 +7,6 @@ interface ToastMessage {
   id: string;
   text: string;
   type?: 'success' | 'info' | 'warning';
-}
-
-export interface BundleSelection {
-  products: Product[];
-  source: string;
-  anchor?: { productId: string; colorSlug?: string; size?: string };
 }
 
 interface AppContextValue {
@@ -64,10 +57,7 @@ interface AppContextValue {
   setFittingSelection: React.Dispatch<React.SetStateAction<FittingSelection>>;
   loadOutfitIntoFitting: (items: Array<Product | ClosetItem>) => void;
   addToCart: (product: Product, size?: string, quantity?: number, source?: string, colorOption?: ColorOption) => void;
-  addManyToCart: (items: Product[], source?: string, anchor?: BundleSelection['anchor']) => void;
-  addConfirmedBundle: (items: CartItem[], voucher?: string) => void;
-  bundleSelection: BundleSelection | null;
-  closeBundle: () => void;
+  addManyToCart: (items: Product[], source?: string) => void;
   updateCartQty: (productId: string, size: string, delta: number, colorToken?: string) => void;
   changeCartItemSize: (productId: string, oldSize: string, newSize: string, colorToken?: string) => void;
   removeFromCart: (productId: string, size: string, colorToken?: string) => void;
@@ -98,7 +88,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'register'>('login');
   const [cartOpen, setCartOpen] = useState(false);
-  const [bundleSelection, setBundleSelection] = useState<BundleSelection | null>(null);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -306,12 +295,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         undefined;
       const variantPool = localOpt?.variants?.length ? localOpt.variants : product.variants;
 
-      const size = requestedSize || initialSize(variantPool);
-      if (!size && variantPool.some((variant) => variant.stock > 0)) {
-        setBundleSelection({ products: [product], source, anchor: { productId: product.id, colorSlug: localOpt?.slug } });
-        return;
-      }
-      const availableVariant = variantPool.find((variant) => variant.size === size && variant.stock > 0);
+      const availableVariant =
+        (requestedSize && variantPool.find((v) => v.size === requestedSize && v.stock > 0)) ||
+        variantPool.find((v) => v.size === 'M' && v.stock > 0) ||
+        variantPool.find((v) => v.stock > 0);
 
       if (!availableVariant) {
         notify(`${product.name} hiện đã hết hàng ở màu này.`, 'warning');
@@ -320,7 +307,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const resolvedColor = localOpt?.label || availableVariant.color || product.colorLabel;
       const resolvedHex = localOpt?.hex || availableVariant.colorHex || product.colorHex;
-      const resolvedSlug = (localOpt?.slug === 'mac-dinh' && !product.colorOptions?.length) ? undefined : localOpt?.slug;
+      const resolvedSlug = localOpt?.slug;
       const resolvedImage = localOpt?.image || product.image;
       const matchToken = resolvedSlug || resolvedColor;
 
@@ -360,7 +347,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ];
       });
 
-      api.trackStorefront('add_to_cart', product.id);
       if (source === 'ai-stylist') {
         api.trackTelemetry('stylist_add_to_cart', product.id);
       }
@@ -379,29 +365,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addManyToCart = useCallback(
-    (items: Product[], source = 'ai-stylist', anchor?: BundleSelection['anchor']) => {
-      if (items.length) setBundleSelection({ products: items, source, anchor });
-    }, []
-  );
+    (items: Product[], source = 'ai-stylist') => {
+      const validPairs = items
+        .map((product) => {
+          const localOpt = (product.colorOptions || []).find(
+            (o) => (!o.linkedProductId || o.linkedProductId === product.id) && o.label === product.colorLabel
+          ) || (product.colorOptions || []).find((o) => !o.linkedProductId || o.linkedProductId === product.id);
+          const pool = localOpt?.variants?.length ? localOpt.variants : product.variants;
+          const v = pool?.find((x) => x.size === 'M' && x.stock > 0) || pool?.find((x) => x.stock > 0);
+          return v ? { product, v, localOpt } : null;
+        })
+        .filter(
+          (x): x is { product: Product; v: Product['variants'][number]; localOpt: ColorOption | undefined } =>
+            Boolean(x)
+        );
 
-  const addConfirmedBundle = useCallback((items: CartItem[], voucher?: string) => {
-    setCart((previous) => {
-      const next = [...previous];
-      for (const item of items) {
-        const index = next.findIndex((line) => line.productId === item.productId &&
-          line.size === item.size && (line.colorSlug || line.color) === (item.colorSlug || item.color));
-        if (index === -1) next.push(item);
-        else next[index] = { ...next[index], quantity: next[index].quantity + item.quantity };
+      if (validPairs.length === 0) {
+        notify('Không có sản phẩm còn hàng để thêm vào giỏ.', 'warning');
+        return;
       }
-      return next;
-    });
-    if (voucher) setAppliedVoucher(voucher);
-    api.trackStorefront('add_to_cart', items[0]?.productId);
-    if (items.some((item) => item.source === 'ai-stylist')) api.trackTelemetry('stylist_add_to_cart');
-    setBundleSelection(null);
-    setCartOpen(true);
-    notify('Đã thêm các món đã chọn vào giỏ.');
-  }, [notify]);
+
+      setCart((prev) => {
+        const copy = [...prev];
+        for (const { product, v, localOpt } of validPairs) {
+          const resolvedColor = localOpt?.label || product.colorLabel || v.color;
+          const resolvedSlug = localOpt?.slug;
+          const matchToken = resolvedSlug || resolvedColor;
+          const idx = copy.findIndex(
+            (c) => c.productId === product.id && c.size === v.size && (c.colorSlug || c.color) === matchToken
+          );
+          if (idx >= 0) {
+            copy[idx] = { ...copy[idx], quantity: Math.min(v.stock, copy[idx].quantity + 1) };
+          } else {
+            copy.push({
+              productId: product.id,
+              sku: product.sku,
+              name: product.name,
+              size: v.size,
+              color: resolvedColor,
+              colorHex: localOpt?.hex || product.colorHex || v.colorHex,
+              colorSlug: resolvedSlug,
+              price: product.price,
+              quantity: 1,
+              image: localOpt?.image || product.image,
+              source,
+            });
+          }
+        }
+        return copy;
+      });
+
+      if (source === 'ai-stylist') api.trackTelemetry('stylist_add_to_cart');
+      notify(`Đã thêm ${validPairs.length} sản phẩm vào giỏ hàng`);
+      setCartOpen(true);
+    },
+    [notify]
+  );
 
   const updateCartQty = useCallback(
     (productId: string, size: string, delta: number, colorToken?: string) => {
@@ -631,9 +650,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loadOutfitIntoFitting,
         addToCart,
         addManyToCart,
-        addConfirmedBundle,
-        bundleSelection,
-        closeBundle: () => setBundleSelection(null),
         updateCartQty,
         changeCartItemSize,
         removeFromCart,

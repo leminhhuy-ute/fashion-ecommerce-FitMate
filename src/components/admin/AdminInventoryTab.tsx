@@ -35,7 +35,6 @@ export function AdminInventoryTab({
   const [page, setPage] = useState(1);
   const [quickStockDrafts, setQuickStockDrafts] = useState<Record<string, number>>({});
   const [quickStockBusy, setQuickStockBusy] = useState(false);
-  const [restockDraft, setRestockDraft] = useState<Record<string, string>>({});
 
   const matrixProducts = useMemo(() => {
     const q = skuSearch.trim().toLowerCase();
@@ -214,17 +213,13 @@ export function AdminInventoryTab({
             </h2>
           </div>
           <span className="text-[12px] font-medium text-amber-900">
-            Bấm “Gửi báo hàng” để cộng tồn kho và gửi thông báo tự động
+            Bấm “Nhập +10 &amp; Báo khách” để cộng tồn kho và gửi thông báo tự động
           </span>
         </div>
 
         {(analytics.restockAlerts || []).length > 0 ? (
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {(analytics.restockAlerts || []).map((al: any) => {
-              const product = products.find((item) => item.id === al.productId);
-              const color = product?.colorOptions?.find((option) => option.slug === al.colorSlug);
-              const stock = (color?.variants || product?.variants)?.find((variant) => variant.size === al.size)?.stock || 0;
-              return (
+            {(analytics.restockAlerts || []).map((al: any) => (
               <div
                 key={al.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-white px-4 py-3"
@@ -234,42 +229,11 @@ export function AdminInventoryTab({
                     {al.productName} · Size {al.size}
                   </p>
                   <p className="text-[12px] text-[#596070]">
-                    Liên hệ: <strong className="text-[#141722]">{al.userId ? 'Thông báo FitMate' : 'Yêu cầu cũ chưa có tài khoản'}</strong> · {al.color || 'Tiêu chuẩn'}
+                    Liên hệ: <strong className="text-[#141722]">{al.contact}</strong> · {al.color || 'Tiêu chuẩn'}
                   </p>
                 </div>
-                {al.userId && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="text-xs">
-                      Tồn thực tế
-                      <input type="number" min="0" max="9999" step="1" value={restockDraft[al.id] ?? stock}
-                        onChange={(event) => setRestockDraft((current) => ({ ...current, [al.id]: event.target.value }))}
-                        className="ml-1 w-16 rounded border border-gray-300 px-1 py-1" />
-                    </label>
-                    <button type="button" className="btn-secondary"
-                      disabled={restockDraft[al.id] === undefined || restockDraft[al.id] === ''}
-                      onClick={async () => {
-                        try {
-                          const result = await api.bulkUpdateInventory({ updates: [{
-                            productId: al.productId, colorSlug: al.colorSlug || undefined,
-                            size: al.size, stock: Number(restockDraft[al.id]),
-                          }], reason: 'Kiểm kho cho yêu cầu báo hàng' });
-                          if (!result.applied.length) { notify('Tồn kho chưa thay đổi.', 'info'); return; }
-                          setRestockDraft((current) => {
-                            const next = { ...current };
-                            delete next[al.id];
-                            return next;
-                          });
-                          await refreshProductsAndCloset();
-                          await fetchAnalytics();
-                        } catch (error) {
-                          notify(error instanceof Error ? error.message : 'Không thể lưu tồn kho.', 'warning');
-                        }
-                      }}>Lưu tồn</button>
-                  </div>
-                )}
                 <button
                   type="button"
-                  disabled={!al.userId || stock === 0}
                   onClick={async () => {
                     try {
                       const res = await api.fulfillRestockAlert(al.id);
@@ -280,13 +244,12 @@ export function AdminInventoryTab({
                       notify(err.message || 'Không thể xử lý yêu cầu.', 'warning');
                     }
                   }}
-                  className="rounded-xl bg-[#141722] px-3.5 py-2 text-[12px] font-bold text-white hover:bg-[#2F45C5] cursor-pointer transition disabled:opacity-50"
+                  className="rounded-xl bg-[#141722] px-3.5 py-2 text-[12px] font-bold text-white hover:bg-[#2F45C5] cursor-pointer transition"
                 >
-                  Gửi báo hàng
+                  Nhập +10 &amp; Báo khách
                 </button>
               </div>
-              );
-            })}
+            ))}
           </div>
         ) : (
           <p className="text-[13px] text-amber-900/80">

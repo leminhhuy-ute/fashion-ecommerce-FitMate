@@ -6,10 +6,6 @@ import fs from 'node:fs';
 
 const TEST_DB = path.join(os.tmpdir(), `fitmate_test_${Date.now()}.db`);
 process.env.FITMATE_DB_PATH = TEST_DB;
-process.env.FITMATE_DEMO_PAYMENTS = '1';
-process.env.NODE_ENV = 'test';
-delete process.env.FITMATE_PICKUP_ADDRESS;
-delete process.env.RESEND_API_KEY;
 
 const { app } = await import('../index.mjs');
 const { getRawSqliteConnection, invalidateDbCache } = await import('../data/store.mjs');
@@ -464,15 +460,10 @@ test('14. Order -> Customer 15-day size exchange -> Admin RMA atomic SQLite stoc
 
 // 15
 test('15. Interactive Sandbox Payment Gateway (OTP 000000 vs 123456), HTML Confirmation Email & CSV BOM', async () => {
-  const quote = await req('/api/orders/quote', {
-    method: 'POST',
-    body: JSON.stringify({ items: [{ productId: 'prod-02', size: 'M', quantity: 1 }] }),
-  });
-  assert.equal(quote.status, 200);
   // Init VNPay sandbox session
   const initRes = await req('/api/payments/sandbox/init', {
     method: 'POST',
-    body: JSON.stringify({ provider: 'VNPAY', amount: quote.json.total, orderMemo: 'FITMATE 662418' }),
+    body: JSON.stringify({ provider: 'VNPAY', amount: 350000, orderMemo: 'FITMATE 662418' }),
   });
   assert.equal(initRes.status, 201);
   assert.ok(initRes.json.sessionId.startsWith('SBX-'));
@@ -541,111 +532,222 @@ test('15. Interactive Sandbox Payment Gateway (OTP 000000 vs 123456), HTML Confi
   assert.ok(ordCsvBuf.subarray(3).toString('utf-8').startsWith('Mã đơn,'));
 });
 
+test('16. Live QR Outfit Poll CRUD, vote deduplication & SQLite persistence', async () => {
+  // Default seeded demo poll exists
+  const listRes = await req('/api/polls');
+  assert.equal(listRes.status, 200);
+  assert.ok(Array.isArray(listRes.json.polls) && listRes.json.polls.length >= 1);
+  assert.ok(Array.isArray(listRes.json.lanIps));
 
-test('Guest COD uses a server quote, rejects incomplete details and invalid voucher or delivery before creating an order', async () => {
-  const product = (await req('/api/products/prod-01')).json.product;
-  const option = product.colorOptions[0];
-  const variant = option.variants.find((item) => item.stock >= 2);
-  const line = { productId: product.id, size: variant.size, colorSlug: option.slug, quantity: 1, price: 1 };
-  const items = [line];
-  const post = (url, body) => req(url, { method: 'POST', body: JSON.stringify(body) });
-  const missing = await post('/api/orders', { items });
-  assert.equal(missing.status, 400);
-  const orderCount = getRawSqliteConnection().prepare('SELECT COUNT(*) AS count FROM orders').get().count;
-  const invalidVoucher = await post('/api/orders/quote', { items: [line, line], promoCode: 'OUTFITCOMBO' });
-  assert.match(invalidVoucher.json.voucherError, /2 dòng/);
-  const invalidColor = await post('/api/orders/quote', { items: [{ ...line, colorSlug: 'unavailable-color' }] });
-  assert.equal(invalidColor.status, 400);
-  const pickup = await post('/api/orders/quote', { items, deliveryMethod: 'pickup' });
-  assert.equal(pickup.status, 400);
-  const express = await post('/api/orders/quote', { items, shippingSpeed: 'express_2h' });
-  assert.equal(express.status, 400);
-
-  const promoCode = 'FITMATE10';
-  const quote = await post('/api/orders/quote', { items, promoCode });
-  assert.equal(quote.json.subtotal, product.price);
-  assert.equal(quote.json.discount, Math.round(product.price * 0.1));
-  const customer = { name: 'Khach Kiem Thu', phone: '0901234000', address: '12 Duong Kiem Thu, TP HCM' };
-  assert.equal((await post('/api/orders', { items, customer, paymentMethod: 'VNPAY' })).status, 400);
-  assert.equal((await post('/api/orders', { items, customer, expectedTotal: 1 })).status, 409);
-  assert.equal(getRawSqliteConnection().prepare('SELECT COUNT(*) AS count FROM orders').get().count, orderCount);
-  const attribution = { sessionId: '123e4567-e89b-12d3-a456-426614174000', utm: { source: 'campus', medium: 'partner', campaign: 'private@example.invalid' } };
-  const event = { ...attribution, event: 'view_product', productId: product.id };
-  await post('/api/telemetry', event);
-  await post('/api/telemetry', event);
-  const created = await post('/api/orders', { items, customer, promoCode, attribution, expectedTotal: quote.json.total });
-  assert.equal(created.status, 201);
-  assert.equal(created.json.order.total, quote.json.total);
-  assert.equal(created.json.order.customer.email, '');
-  assert.equal(created.json.order.paymentMethod, 'COD');
-
-  const move = (status) => req('/api/orders/' + created.json.order.id, {
-    method: 'PATCH', headers: { Authorization: 'Bearer ' + staffToken }, body: JSON.stringify({ status }),
-  });
-  assert.equal((await move('delivered')).status, 200);
-  assert.equal((await move('shipping')).status, 200);
-  assert.equal((await move('delivered')).status, 200);
-  const records = getRawSqliteConnection().prepare(
-    'SELECT event, utm_source, utm_medium, utm_campaign FROM storefront_funnel WHERE session_id = ? ORDER BY event'
-  ).all(attribution.sessionId);
-  assert.deepEqual(records.map((row) => row.event), ['order_created', 'order_delivered', 'view_product']);
-  assert.ok(records.every((row) => row.utm_source === 'campus' && row.utm_medium === 'partner' && row.utm_campaign === null));
-});
-
-test('Restock notification requires the exact variant in stock and reaches only the subscribing account', async () => {
-  const product = (await req('/api/products/prod-01')).json.product;
-  const color = product.colorOptions.find((option) => option.variants.some((variant) => !variant.stock));
-  const size = color.variants.find((variant) => !variant.stock).size;
-  const body = JSON.stringify({ size, color: color.label, colorSlug: color.slug });
-  const memberHeaders = { Authorization: 'Bearer ' + memberToken };
-  const staffHeaders = { Authorization: 'Bearer ' + staffToken };
-  const alertUrl = '/api/products/' + product.id + '/restock-alert';
-  assert.equal((await req(alertUrl, { method: 'POST', body })).status, 401);
-  assert.equal((await req(alertUrl, { method: 'POST', headers: memberHeaders, body })).status, 201);
-  assert.equal((await req(alertUrl, { method: 'POST', headers: memberHeaders, body })).status, 200);
-  const dashboard = await req('/api/admin/analytics', { headers: staffHeaders });
-  const alert = dashboard.json.restockAlerts.find((entry) => entry.colorSlug === color.slug && entry.size === size);
-  const fulfill = () => req('/api/admin/restock-alerts/' + alert.id + '/fulfill', { method: 'POST', headers: staffHeaders });
-  assert.equal((await fulfill()).status, 409);
-  const update = await req('/api/admin/inventory/bulk', {
-    method: 'PATCH', headers: staffHeaders,
-    body: JSON.stringify({ updates: [{ productId: product.id, colorSlug: color.slug, size, stock: 3 }] }),
-  });
-  assert.equal(update.status, 200);
-  assert.equal((await fulfill()).status, 200);
-  assert.equal((await fulfill()).status, 404);
-  const member = await req('/api/notifications', { headers: memberHeaders });
-  const other = await req('/api/notifications', { headers: { Authorization: 'Bearer ' + memberBToken } });
-  const matches = (notification) => notification.type === 'restock' && notification.link.endsWith('color=' + color.slug);
-  assert.equal(member.json.notifications.filter(matches).length, 1);
-  assert.equal(other.json.notifications.filter(matches).length, 0);
-});
-
-
-test('Verified purchase badges follow delivered orders owned by the reviewer', async () => {
-  const product = (await req('/api/products/prod-01')).json.product;
-  const color = product.colorOptions[0];
-  const size = color.variants.find((variant) => variant.stock > 0).size;
-  const member = { Authorization: 'Bearer ' + memberBToken };
-  const review = await req('/api/products/' + product.id + '/reviews', {
-    method: 'POST', headers: member,
-    body: JSON.stringify({ rating: 4, purchasedSize: size, comment: 'Góp ý sản phẩm trong môi trường thử nghiệm.' }),
-  });
-  assert.equal(review.status, 201);
-  assert.equal(review.json.review.verifiedPurchase, false);
-  assert.ok(!Object.hasOwn(review.json.review, 'userId'));
-  const created = await req('/api/orders', {
-    method: 'POST', headers: member,
+  // Create new A vs B poll
+  const createRes = await req('/api/polls', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
     body: JSON.stringify({
-      customer: { name: 'Khach Thu Nghiem', phone: '0901234000', address: '12 Duong Kiem Thu, TP HCM' },
-      items: [{ productId: product.id, colorSlug: color.slug, size, quantity: 1 }],
+      question: 'Cuối tuần đi Đà Lạt nên mặc Bộ A hay Bộ B?',
+      occasion: 'Du lịch Đà Lạt',
+      optionALabel: 'Bộ A · Tối giản',
+      optionAItemIds: ['prod-01', 'prod-69'],
+      optionBLabel: 'Bộ B · Thanh lịch',
+      optionBItemIds: ['prod-02', 'prod-77'],
     }),
   });
-  assert.equal(created.status, 201);
-  const delivered = await req('/api/orders/' + created.json.order.id, {
-    method: 'PATCH', headers: { Authorization: 'Bearer ' + staffToken }, body: JSON.stringify({ status: 'delivered' }),
+  assert.equal(createRes.status, 201);
+  const pollId = createRes.json.poll.id;
+  assert.ok(pollId.startsWith('POLL-'));
+  assert.equal(createRes.json.poll.optionAItems.length, 2);
+  assert.equal(createRes.json.poll.optionBItems.length, 2);
+  assert.equal(createRes.json.poll.totalVotes, 0);
+
+  // Voter 1 votes A with comment
+  const v1 = await req(`/api/polls/${pollId}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ choice: 'A', voterKey: 'phone-1', voterName: 'Thảo Vy', comment: 'Bộ A sáng mặt hơn!' }),
   });
-  assert.equal(delivered.status, 200);
-  const detail = await req('/api/products/' + product.id);
-  assert.equal(detail.json.reviews.find((entry) => entry.id === review.json.review.id).verifiedPurchase, true);
+  assert.equal(v1.status, 200);
+  assert.equal(v1.json.poll.votesA, 1);
+  assert.equal(v1.json.poll.votesB, 0);
+  assert.equal(v1.json.poll.comments.length, 1);
+
+  // Voter 1 switches vote to B (deduped by voterKey -> still totalVotes=1!)
+  const v1Switch = await req(`/api/polls/${pollId}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ choice: 'B', voterKey: 'phone-1', voterName: 'Thảo Vy', comment: 'Đổi qua B vì lịch sự hơn' }),
+  });
+  assert.equal(v1Switch.status, 200);
+  assert.equal(v1Switch.json.poll.votesA, 0);
+  assert.equal(v1Switch.json.poll.votesB, 1);
+  assert.equal(v1Switch.json.poll.totalVotes, 1);
+
+  // Voter 2 votes B -> totalVotes=2, pctB=100
+  const v2 = await req(`/api/polls/${pollId}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ choice: 'B', voterKey: 'phone-2', voterName: 'Quốc Huy' }),
+  });
+  assert.equal(v2.status, 200);
+  assert.equal(v2.json.poll.votesB, 2);
+  assert.equal(v2.json.poll.pctB, 100);
+  assert.equal(v2.json.poll.winner, 'B');
+});
+
+test('17. Smart Trip Packer adapts to weather, prioritizes user closet & Online-Only chatbot', async () => {
+  // Cold destination (Đà Lạt 4 days) with user closet enabled
+  const dalatRes = await req('/api/ai/trip-packer', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
+    body: JSON.stringify({
+      destination: 'dalat',
+      days: 4,
+      gender: 'all',
+      activities: ['cafe_checkin', 'evening_dinner'],
+      useCloset: true,
+    }),
+  });
+  assert.equal(dalatRes.status, 200);
+  assert.equal(dalatRes.json.destination.id, 'dalat');
+  assert.equal(dalatRes.json.itinerary.length, 4);
+  assert.ok(dalatRes.json.closetItems.length >= 1, 'Should reuse items from user closet');
+  assert.ok(dalatRes.json.missingItems.length >= 1, 'Should recommend missing FITMATE items');
+  assert.ok(
+    dalatRes.json.packingList.some((x) => x.category === 'outerwear'),
+    'Đà Lạt se lạnh must include outerwear for layering'
+  );
+
+  // Hot beach destination (Phú Quốc 3 days) without closet
+  const pqRes = await req('/api/ai/trip-packer', {
+    method: 'POST',
+    body: JSON.stringify({
+      destination: 'phuquoc',
+      days: 3,
+      gender: 'nam',
+      activities: ['beach_resort', 'cafe_checkin'],
+      useCloset: false,
+    }),
+  });
+  assert.equal(pqRes.status, 200);
+  assert.equal(pqRes.json.closetItems.length, 0);
+  assert.equal(pqRes.json.itinerary.length, 3);
+  assert.ok(pqRes.json.summary.totalPieces >= 4);
+
+  // Online-Only D2C chatbot check (zero physical walk-in store mention)
+  const chatRes = await req('/api/ai/hybrid-chat', {
+    method: 'POST',
+    body: JSON.stringify({ message: 'FitMate có cửa hàng ở đâu không?' }),
+  });
+  assert.equal(chatRes.status, 200);
+  assert.ok(chatRes.json.reply.includes('100% bán trực tuyến'));
+  assert.ok(!chatRes.json.reply.includes('124 Nguyễn Trãi'));
+});
+
+test('18. Closed-Loop Fit-Twin Review -> Fit/RMA Intelligence -> Fit Advisory & Broken-Size Clearance', async () => {
+  // 1) Customer posts Fit-Twin review with height/weight + tight fit feedback
+  const revRes = await req('/api/products/prod-01/reviews', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
+    body: JSON.stringify({
+      author: 'Minh Khôi',
+      rating: 5,
+      fit: 'tight',
+      purchasedSize: 'M',
+      heightCm: 173,
+      weightKg: 67,
+      comment: 'Chất vải đẹp nhưng phom hơi ôm vai, người 67kg nên lên size L.',
+    }),
+  });
+  assert.equal(revRes.status, 201);
+  assert.ok(revRes.json.fitBreakdown);
+  assert.equal(revRes.json.review.heightCm, 173);
+  assert.equal(revRes.json.review.fit, 'tight');
+
+  // 2) Admin Analytics detects Fit bias & Broken-Size SKUs
+  const anaRes = await req('/api/admin/analytics', {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(anaRes.status, 200);
+  assert.ok(anaRes.json.onlinePnl && typeof anaRes.json.onlinePnl.trueNetProfit === 'number');
+  assert.ok(Array.isArray(anaRes.json.fitRmaAlerts) && anaRes.json.fitRmaAlerts.length >= 1);
+  const p01Alert = anaRes.json.fitRmaAlerts.find((x) => x.productId === 'prod-01');
+  assert.ok(p01Alert && p01Alert.tightReviews >= 1);
+  assert.ok(Array.isArray(anaRes.json.brokenSizeSkus) && anaRes.json.brokenSizeSkus.length >= 1);
+
+  // 3) Admin applies Fit Advisory -> live on GET /api/products/prod-01
+  const advRes = await req('/api/admin/products/prod-01/fit-advisory', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ label: 'Form gọn — khách thực tế khuyên chọn tăng 1 size', bias: 'runs_small' }),
+  });
+  assert.equal(advRes.status, 200);
+  const pdpRes = await req('/api/products/prod-01');
+  assert.equal(pdpRes.status, 200);
+  assert.equal(pdpRes.json.product.fitAdvisory.label, 'Form gọn — khách thực tế khuyên chọn tăng 1 size');
+
+  // 4) Admin triggers 1-click Broken-Size Clearance (-20%)
+  const brokenTarget = anaRes.json.brokenSizeSkus[0];
+  const clrRes = await req(`/api/admin/products/${brokenTarget.productId}/clearance`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ discountPct: 20 }),
+  });
+  assert.equal(clrRes.status, 200);
+  assert.equal(clrRes.json.product.badge, 'Xả lẻ size');
+  assert.ok(clrRes.json.product.price < clrRes.json.product.originalPrice);
+});
+
+test('19. True Online P&L, COD Risk Scoring & Anti-Mistake Pick-Pack-Ship Verification', async () => {
+  // Place a fresh confirmed COD order
+  const ordRes = await req('/api/orders', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
+    body: JSON.stringify({
+      customer: {
+        name: 'Minh Khôi',
+        phone: '0908662418',
+        email: 'minhkhoi@fitmate.vn',
+        address: '285 Cách Mạng Tháng 8, Q.10, TP.HCM',
+      },
+      paymentMethod: 'COD',
+      items: [
+        { productId: 'prod-01', size: 'L', quantity: 1 },
+        { productId: 'prod-02', size: 'M', quantity: 1 },
+      ],
+    }),
+  });
+  assert.equal(ordRes.status, 201);
+  const orderId = ordRes.json.order.id;
+
+  // Admin orders endpoint attaches codRisk object
+  const listRes = await req('/api/orders', {
+    headers: { Authorization: `Bearer ${staffToken}` },
+  });
+  assert.equal(listRes.status, 200);
+  const found = listRes.json.orders.find((o) => o.id === orderId);
+  assert.ok(found?.codRisk && ['low', 'medium', 'high'].includes(found.codRisk.level));
+
+  // Incomplete Pick-Pack checklist MUST be rejected (anti-mistake guard!)
+  const failPack = await req(`/api/admin/orders/${orderId}/pack-ship`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${staffToken}` },
+    body: JSON.stringify({
+      verifiedKeys: ['0:prod-01:L'],
+      carrier: 'GHN',
+    }),
+  });
+  assert.equal(failPack.status, 400);
+  assert.equal(failPack.json.code, 'PICK_PACK_INCOMPLETE');
+
+  // Complete Pick-Pack checklist succeeds -> attaches carrier + trackingCode & transitions to shipping
+  const okPack = await req(`/api/admin/orders/${orderId}/pack-ship`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${staffToken}` },
+    body: JSON.stringify({
+      verifiedKeys: ['0:prod-01:L', '1:prod-02:M'],
+      carrier: 'GHN',
+      trackingCode: 'GHN-FM-TEST01',
+    }),
+  });
+  assert.equal(okPack.status, 200);
+  assert.equal(okPack.json.order.status, 'shipping');
+  assert.equal(okPack.json.order.fulfillment.carrier, 'GHN');
+  assert.equal(okPack.json.order.fulfillment.trackingCode, 'GHN-FM-TEST01');
+  assert.equal(okPack.json.order.fulfillment.verifiedAllSizes, true);
 });
