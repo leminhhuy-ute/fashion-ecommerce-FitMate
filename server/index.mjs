@@ -1,3 +1,4 @@
+import { collections, DEFAULT_SITE_ORIGIN, ownColorOptions, productMetadata } from './services/catalogPages.mjs';
 import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
@@ -16,6 +17,8 @@ import {
   getUserState,
   getScopedDbForUser,
   checkSqliteRateLimit,
+  recordStorefrontEvent,
+  getStorefrontFunnel,
   getEmailsFromOutbox,
   listOutfitPolls,
   getOutfitPollById,
@@ -25,7 +28,7 @@ import {
   verifyPassword,
 } from './data/store.mjs';
 import { sendOrderConfirmationEmail } from './services/mailer.mjs';
-import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET } from './data/seedData.mjs';
+import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS } from './data/seedData.mjs';
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
 import { getActiveGeminiConfig, saveGeminiConfig, probeGeminiKeyLive } from './ai/geminiTryOn.mjs';
 import {
@@ -92,12 +95,21 @@ app.use('/api/auth', createRateLimiter({ max: 60, windowMs: 60_000, keyPrefix: '
 app.use('/api/ai', createRateLimiter({ max: 90, windowMs: 60_000, keyPrefix: 'ai' }));
 app.use('/api/orders', createRateLimiter({ max: 80, windowMs: 60_000, keyPrefix: 'orders' }));
 
+const siteOrigin = new URL(process.env.FITMATE_SITE_URL || DEFAULT_SITE_ORIGIN).origin;
+const checkoutPolicy = {
+  freeShippingThreshold: 399000,
+  standardShippingFee: 25000,
+  sandboxPayments: process.env.FITMATE_DEMO_PAYMENTS === '1' && process.env.NODE_ENV !== 'production',
+};
+
 app.get('/api/meta', (req, res) => {
   const db = loadDb();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   res.json({
     brand: 'FitMate',
+    checkoutPolicy,
+    siteOrigin,
     sloganVi: 'Phối đúng gu – Đẹp theo cách bạn.',
     sloganEn: 'Find your fit. Feel your style.',
     colors: COLOR_PALETTE,
@@ -410,6 +422,7 @@ app.get('/api/products', (req, res) => {
   const includeOutfitValue = req.query.outfitValue !== 'false';
   const enriched = db.products.map((p) => ({
     ...p,
+    ...ratingFromReviews(publicProductReviews(db, p.id)),
     totalStock: getTotalStock(p),
     inStock: isInStock(p),
     personalFit: computePersonalFitScore(p, udb.profile),
@@ -427,6 +440,7 @@ app.get('/api/products/smart-search', (req, res) => {
   const result = runSmartNaturalSearch(q, db.products, udb.profile);
   const enriched = result.products.map((p) => ({
     ...p,
+    ...ratingFromReviews(publicProductReviews(db, p.id)),
     totalStock: getTotalStock(p),
     inStock: isInStock(p),
     personalFit: computePersonalFitScore(p, udb.profile),
@@ -440,92 +454,92 @@ app.get('/api/products/smart-search', (req, res) => {
   });
 });
 
-function buildSeededReviewsForProduct(product) {
-  const numHash = Array.from(String(product.id || 'p1')).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const isFemale = product.gender === 'nu';
-  const isShoe = product.category === 'footwear';
-  const isAcc = product.category === 'accessory';
-  const availSizes = (product.variants || []).map((v) => v.size);
-  const pickSize = (idx) => availSizes[idx % Math.max(1, availSizes.length)] || 'M';
+const seededOrderIds = new Set(INITIAL_ORDERS.map((order) => order.id));
 
-  const matClean = String(product.material || 'mềm thoáng').replace(/^vải\s+/i, '');
-  const malePool = [
-    { author: 'Tuấn Kiệt', heightCm: 173, weightKg: 65, sizeIdx: 1, fit: 'perfect', rating: 5, comment: `Vải ${matClean}, đứng phom đẹp đúng như ảnh shop chụp. Mặc đi học hay đi làm đều hợp.` },
-    { author: 'Hoàng Nam', heightCm: 177, weightKg: 72, sizeIdx: 2, fit: 'perfect', rating: 5, comment: 'Đường may chắc chắn, màu thực tế ngoài đời rất ưng. Đã thử ghép đồ trực tuyến trước khi đặt nên chọn đúng phom luôn.' },
-    { author: 'Đức Minh', heightCm: 168, weightKg: 60, sizeIdx: 0, fit: 'relaxed' === product.fit ? 'loose' : 'perfect', rating: 5, comment: 'Giao hàng nhanh, đóng gói hộp chỉn chu. Tư vấn size theo chiều cao cân nặng rất chuẩn.' },
-    { author: 'Gia Huy', heightCm: 175, weightKg: 70, sizeIdx: 2, fit: 'perfect', rating: 4, comment: 'Chất lượng vượt tầm giá so với mấy chỗ từng mua, giặt máy không bị nhăn hay xù lông.' },
-  ];
-  const femalePool = [
-    { author: 'Thảo Vy', heightCm: 162, weightKg: 49, sizeIdx: 0, fit: 'perfect', rating: 5, comment: `Phom lên dáng cực xinh, chất ${matClean} mặc cả ngày không bí. Rất đáng tiền!` },
-    { author: 'Khánh Linh', heightCm: 165, weightKg: 53, sizeIdx: 1, fit: 'perfect', rating: 5, comment: 'Màu sắc nhã nhặn tôn da, dễ phối với quần ống suông hoặc chân váy có sẵn trong tủ đồ.' },
-    { author: 'Ngọc Ánh', heightCm: 158, weightKg: 46, sizeIdx: 0, fit: 'loose', rating: 5, comment: 'Shop đóng gói thơm tho sạch sẽ, mặc thử trên phòng thử đồ AI thấy hợp nên chốt luôn không thất vọng.' },
-    { author: 'Bảo Trân', heightCm: 167, weightKg: 55, sizeIdx: 1, fit: 'perfect', rating: 4, comment: 'Đường kim mũi chỉ tỉ mỉ, cúc áo và cổ may rất khéo. Sẽ ủng hộ FitMate thêm.' },
-  ];
-
-  const pool = isFemale ? femalePool : malePool;
-  const start = numHash % pool.length;
-  const realPhoto = (Array.isArray(product.images) && product.images[1]) || product.image || null;
-  return [0, 1, 2].map((offset) => {
-    const t = pool[(start + offset) % pool.length];
-    const dayOffset = (offset + 1) * 4 + (numHash % 5);
-    return {
-      id: `seed-rev-${product.id}-${offset}`,
-      author: t.author,
-      rating: t.rating,
-      fit: t.fit === 'loose' ? 'loose' : 'perfect',
-      purchasedSize: pickSize(t.sizeIdx),
-      heightCm: isAcc ? undefined : t.heightCm,
-      weightKg: isAcc ? undefined : t.weightKg,
-      comment: isShoe
-        ? 'Đế êm chân, đi cả ngày không mỏi. Chọn đúng bảng quy đổi cm bàn chân của FitMate là vừa khít.'
-        : t.comment,
-      photos: offset === 0 && realPhoto ? [realPhoto] : [],
-      verifiedPurchase: true,
-      createdAt: new Date(Date.now() - dayOffset * 86400000).toISOString(),
-    };
-  });
+function hasDeliveredPurchase(db, userId, productId) {
+  return Boolean(userId && (db.orders || []).some((order) =>
+    order.userId === userId && order.status === 'delivered' && !seededOrderIds.has(order.id) &&
+    !String(order.paymentMethod).startsWith('SANDBOX_') &&
+    (order.items || []).some((item) => item.productId === productId)));
 }
 
-function buildMixAndMatchSet(product, allProducts) {
-  const sameGenderOk = (cand) => {
-    if (product.gender === 'nam') return cand.gender !== 'nu';
-    if (product.gender === 'nu') return cand.gender !== 'nam';
-    return true;
-  };
-  const scoreCandidate = (cand) => {
-    let sc = 0;
-    const sharedStyles = (cand.styles || []).filter((s) => (product.styles || []).includes(s)).length;
-    const sharedOcc = (cand.occasions || []).filter((o) => (product.occasions || []).includes(o)).length;
-    sc += sharedStyles * 3 + sharedOcc * 2;
-    if (['black', 'white', 'beige', 'cream', 'indigo', 'charcoal'].includes(cand.color)) sc += 2;
-    if (cand.color !== product.color) sc += 1.5;
-    return sc;
-  };
+function publicProductReviews(db, productId) {
+  const moderation = db.reviewModeration || {};
+  const hidden = new Set(moderation.hiddenIds || []);
+  return (db.productReviews?.[productId] || []).filter((review) => !hidden.has(review.id))
+    .map(({ userId, ...review }) => ({
+      ...review,
+      verifiedPurchase: hasDeliveredPurchase(db, userId, productId),
+      adminReply: moderation.replies?.[review.id] || null,
+    }));
+}
 
-  const neededCats =
-    product.category === 'bottom'
-      ? ['top', 'footwear', 'accessory']
-      : product.category === 'footwear'
-      ? ['top', 'bottom', 'accessory']
-      : product.category === 'accessory'
-      ? ['top', 'bottom', 'footwear']
-      : ['bottom', 'footwear', 'accessory'];
+function summarizeReviewFit(reviews) {
+  if (!reviews.length) return { tightPct: 0, perfectPct: 0, loosePct: 0 };
+  const percent = (fit) => Math.round(100 * reviews.filter((review) => review.fit === fit).length / reviews.length);
+  const tightPct = percent('tight');
+  const perfectPct = percent('perfect');
+  return { tightPct, perfectPct, loosePct: Math.max(0, 100 - tightPct - perfectPct) };
+}
 
-  const picked = [];
-  for (const cat of neededCats) {
-    const cands = allProducts
-      .filter((p) => p.id !== product.id && p.category === cat && isInStock(p) && sameGenderOk(p))
-      .sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
-    if (cands[0]) {
-      picked.push({
-        ...cands[0],
-        totalStock: getTotalStock(cands[0]),
-        inStock: true,
-      });
-    }
+function ratingFromReviews(reviews) {
+  const reviewCount = reviews.length;
+  const rating = reviewCount ? Number((reviews.reduce((sum, review) => sum + review.rating, 0) / reviewCount).toFixed(1)) : 0;
+  return { reviewCount, rating };
+}
+
+function buildMixAndMatchSet(product, allProducts, excludedIds = new Set([product.id])) {
+  const complementary = {
+    top: ['bottom', 'accessory', 'footwear'],
+    outerwear: ['top', 'bottom', 'accessory'],
+    bottom: ['top', 'footwear', 'accessory'],
+    footwear: ['top', 'bottom', 'accessory'],
+    accessory: ['top', 'bottom', 'footwear'],
+  }[product.category] || [];
+  const neutralColors = ['black', 'white', 'beige', 'cream', 'indigo', 'charcoal'];
+  const budget = Math.max(product.price * 1.5, product.price + 100000);
+  const ranked = [];
+
+  for (const candidate of allProducts) {
+    if (excludedIds.has(candidate.id) || !complementary.includes(candidate.category) || candidate.price > budget ||
+        !buyableColorVariants(candidate).some((variant) => variant.stock > 0)) continue;
+    if ((product.gender === 'nam' && candidate.gender === 'nu') ||
+        (product.gender === 'nu' && candidate.gender === 'nam')) continue;
+
+    const sharedOccasions = (candidate.occasions || []).filter((occasion) => product.occasions?.includes(occasion)).length;
+    const sharedStyles = (candidate.styles || []).filter((style) => product.styles?.includes(style)).length;
+    if (!sharedOccasions && !sharedStyles) continue;
+    const score = sharedOccasions * 5 + sharedStyles * 3 +
+      (neutralColors.includes(candidate.color) ? 2 : 0) +
+      (candidate.price <= product.price ? 2 : 0) - complementary.indexOf(candidate.category);
+    ranked.push({ candidate, score });
   }
-  return picked.slice(0, 2);
+
+  ranked.sort((a, b) => b.score - a.score || a.candidate.price - b.candidate.price);
+  const recommendations = [];
+  const categories = new Set();
+  for (const { candidate } of ranked) {
+    if (categories.has(candidate.category)) continue;
+    categories.add(candidate.category);
+    recommendations.push({ ...candidate, totalStock: getTotalStock(candidate), inStock: true });
+    if (recommendations.length === 2) break;
+  }
+  return recommendations;
 }
+
+function buyableColorVariants(product) {
+  const colors = localColorOptions(product);
+  return colors.length ? colors.flatMap((color) => color.variants?.length ? color.variants : product.variants) : product.variants;
+}
+
+app.post('/api/products/recommendations', (req, res) => {
+  const db = loadDb();
+  const ids = Array.isArray(req.body?.productIds) ? new Set(req.body.productIds.slice(0, 30)) : new Set();
+  const anchors = db.products.filter((product) => ids.has(product.id));
+  const recommendations = anchors.flatMap((product) => buildMixAndMatchSet(product, db.products, ids));
+  const products = [...new Map(recommendations.map((product) => [product.id, product])).values()].slice(0, 3);
+  res.json({ products });
+});
 
 app.get('/api/products/:id', (req, res) => {
   const db = loadDb();
@@ -547,30 +561,14 @@ app.get('/api/products/:id', (req, res) => {
 
   const comparison = compareCandidate ? compareOutfitValue(product, compareCandidate, udb.closet, udb.profile) : null;
 
-  const customReviews = (db.productReviews && db.productReviews[product.id]) || [];
-  const mod = db.reviewModeration || { replies: {}, hiddenIds: [] };
-  const hiddenSet = new Set(mod.hiddenIds || []);
-  const reviews = [...customReviews, ...buildSeededReviewsForProduct(product)]
-    .filter((r) => !hiddenSet.has(r.id))
-    .map((r) => ({
-      ...r,
-      adminReply: mod.replies?.[r.id] || null,
-    }));
-  const totalRevs = Math.max(1, reviews.length);
-  const fitCounts = { tight: 0, perfect: 0, loose: 0 };
-  for (const r of reviews) {
-    fitCounts[r.fit === 'tight' ? 'tight' : r.fit === 'loose' ? 'loose' : 'perfect'] += 1;
-  }
-  const fitBreakdown = {
-    tightPct: Math.round((fitCounts.tight / totalRevs) * 100),
-    perfectPct: Math.round((fitCounts.perfect / totalRevs) * 100),
-    loosePct: Math.max(0, 100 - Math.round((fitCounts.tight / totalRevs) * 100) - Math.round((fitCounts.perfect / totalRevs) * 100)),
-  };
+  const reviews = publicProductReviews(db, product.id);
+  const fitBreakdown = summarizeReviewFit(reviews);
   const mixAndMatch = buildMixAndMatchSet(product, db.products);
 
   res.json({
     product: {
       ...product,
+      ...ratingFromReviews(reviews),
       totalStock: getTotalStock(product),
       inStock: isInStock(product),
       personalFit: computePersonalFitScore(product, udb.profile),
@@ -606,12 +604,11 @@ app.post('/api/products/:id/reviews', (req, res) => {
   db.productReviews = db.productReviews || {};
   db.productReviews[req.params.id] = db.productReviews[req.params.id] || [];
 
-  const hasPurchased = (db.orders || []).some((o) =>
-    (o.items || []).some((it) => it.productId === req.params.id)
-  );
+  const hasPurchased = hasDeliveredPurchase(db, authUser.id, req.params.id);
 
   const newReview = {
     id: `rev-${Date.now().toString(36)}`,
+    userId: authUser.id,
     author: cleanAuthor,
     rating: numRating,
     fit: cleanFit,
@@ -626,27 +623,13 @@ app.post('/api/products/:id/reviews', (req, res) => {
 
   db.productReviews[req.params.id].unshift(newReview);
   const prod = db.products[idx];
-  const prevCount = prod.reviewCount || 3;
-  const prevRating = prod.rating || 4.9;
-  prod.reviewCount = prevCount + 1;
-  prod.rating = Number((((prevRating * prevCount) + numRating) / prod.reviewCount).toFixed(1));
+  const allReviews = publicProductReviews(db, prod.id);
+  Object.assign(prod, ratingFromReviews(allReviews));
   saveDb(db);
 
-  const allReviews = [...db.productReviews[req.params.id], ...buildSeededReviewsForProduct(prod)];
-  const totalRevs = Math.max(1, allReviews.length);
-  const fitCounts = { tight: 0, perfect: 0, loose: 0 };
-  for (const r of allReviews) {
-    fitCounts[r.fit === 'tight' ? 'tight' : r.fit === 'loose' ? 'loose' : 'perfect'] += 1;
-  }
-  const tightPct = Math.round((fitCounts.tight / totalRevs) * 100);
-  const perfectPct = Math.round((fitCounts.perfect / totalRevs) * 100);
-  const fitBreakdown = {
-    tightPct,
-    perfectPct,
-    loosePct: Math.max(0, 100 - tightPct - perfectPct),
-  };
+  const fitBreakdown = summarizeReviewFit(allReviews);
   return res.status(201).json({
-    review: newReview,
+    review: allReviews[0],
     reviews: allReviews,
     fitBreakdown,
     rating: prod.rating,
@@ -654,31 +637,39 @@ app.post('/api/products/:id/reviews', (req, res) => {
   });
 });
 
+function findRestockVariant(product, request) {
+  const colors = localColorOptions(product);
+  const option = resolveProductColorOption(product, request);
+  if (!option && (colors.length || request.colorSlug || request.color !== product.colorLabel)) return null;
+  const pool = option?.variants?.length ? option.variants : product.variants;
+  const variant = pool.find((item) => item.size === request.size);
+  return variant ? { variant, option } : null;
+}
+
 app.post('/api/products/:id/restock-alert', (req, res) => {
   const db = loadDb();
-  const prod = db.products.find((p) => p.id === req.params.id);
-  if (!prod) return res.status(404).json({ error: 'Không tìm thấy sản phẩm' });
-  const { size, color, contact } = req.body || {};
-  const cleanContact = String(contact || '').trim();
-  if (cleanContact.length < 6) {
-    return res.status(400).json({ error: 'Vui lòng nhập SĐT hoặc Email hợp lệ để nhận thông báo.' });
+  const user = requireAuth(req, res, db, 'Đăng nhập để nhận báo hàng trong FitMate.');
+  if (!user) return;
+  const product = db.products.find((item) => item.id === req.params.id);
+  if (!product) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+  const { size, color, colorSlug } = req.body || {};
+  const selected = findRestockVariant(product, { size, color, colorSlug });
+  if (!selected || selected.variant.stock > 0) {
+    return res.status(400).json({ error: 'Biến thể không hợp lệ hoặc hiện đang còn hàng.' });
   }
-  db.restockAlerts = db.restockAlerts || [];
-  db.restockAlerts.unshift({
-    id: `rst-${Date.now().toString(36)}`,
-    productId: prod.id,
-    sku: prod.sku,
-    productName: prod.name,
-    size: String(size || 'M'),
-    color: String(color || prod.colorLabel || ''),
-    contact: cleanContact,
-    createdAt: new Date().toISOString(),
-  });
-  saveDb(db);
-  return res.status(201).json({
-    ok: true,
-    message: `Đã đăng ký báo hàng cho ${prod.name} (Size ${size || 'M'}) qua ${cleanContact}!`,
-  });
+  const key = selected.option?.slug || null;
+  const duplicate = (db.restockAlerts || []).some((alert) =>
+    alert.productId === product.id && alert.size === size && alert.colorSlug === key && alert.userId === user.id);
+  if (!duplicate) {
+    db.restockAlerts ||= [];
+    db.restockAlerts.unshift({
+      id: crypto.randomUUID(), productId: product.id, sku: product.sku, productName: product.name,
+      size, colorSlug: key, color: selected.option?.label || product.colorLabel,
+      userId: user.id, createdAt: new Date().toISOString(),
+    });
+    saveDb(db);
+  }
+  return res.status(duplicate ? 200 : 201).json({ ok: true, message: 'Đã lưu yêu cầu báo hàng trong FitMate.' });
 });
 
 app.post('/api/products', (req, res) => {
@@ -706,6 +697,7 @@ app.post('/api/products', (req, res) => {
   const newProduct = {
     id,
     sku: body.sku || `FM-NEW-${Math.floor(100 + Math.random() * 899)}`,
+    createdAt: new Date().toISOString(),
     name: body.name || 'Sản phẩm mới FitMate',
     subtitle: body.subtitle || 'Thiết kế dễ phối hàng ngày',
     category: cat,
@@ -1333,9 +1325,36 @@ app.post('/api/ai/photo-tryon', async (req, res) => {
   }
 });
 
-app.post('/api/telemetry', (req, res) => {
+const browserFunnelEvents = new Set(['view_product', 'add_to_cart', 'begin_checkout']);
+
+function storefrontAttribution(input) {
+  const sessionId = String(input?.sessionId || '');
+  const clean = (value) => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,49}$/i.test(value) &&
+    !/\d{7}/.test(value) ? value.toLowerCase() : undefined;
+  return {
+    sessionId: /^[a-f0-9-]{36}$/i.test(sessionId) ? sessionId : undefined,
+    utm: {
+      source: clean(input?.utm?.source),
+      medium: clean(input?.utm?.medium),
+      campaign: clean(input?.utm?.campaign),
+    },
+  };
+}
+
+app.post('/api/telemetry', createRateLimiter({ max: 120, keyPrefix: 'telemetry' }), (req, res) => {
   const db = loadDb();
   const { event, productId } = req.body || {};
+  if (browserFunnelEvents.has(event)) {
+    const attribution = storefrontAttribution(req.body);
+    if (!attribution.sessionId || (event === 'view_product' && !db.products.some((product) => product.id === productId))) {
+      return res.status(400).json({ error: 'Sự kiện cửa hàng không hợp lệ.' });
+    }
+    recordStorefrontEvent({
+      ...attribution, event, key: attribution.sessionId,
+      productId: db.products.some((product) => product.id === productId) ? productId : undefined,
+    });
+    return res.json({ ok: true });
+  }
   if (event === 'stylist_add_to_cart') db.telemetry.stylistAddToCart += 1;
   if (event === 'tryon_ai_photo') db.telemetry.aiPhotoTryOnSessions = (db.telemetry.aiPhotoTryOnSessions || 0) + 1;
   if (event === 'tryon_camera') db.telemetry.tryOnCameraSessions += 1;
@@ -1387,6 +1406,7 @@ app.get('/api/orders/lookup', (req, res) => {
 
 // SANDBOX PAYMENT GATEWAY (VNPay / MoMo Interactive Test Card + OTP 123456)
 app.post('/api/payments/sandbox/init', (req, res) => {
+  if (!checkoutPolicy.sandboxPayments) return res.status(404).json({ error: 'Thanh toán thử nghiệm đang tắt.' });
   const db = loadDb();
   const { provider = 'VNPAY', amount = 0, orderMemo = 'FITMATE ORDER' } = req.body || {};
   const cleanProvider = String(provider).toUpperCase() === 'MOMO' ? 'MOMO' : 'VNPAY';
@@ -1418,12 +1438,14 @@ app.post('/api/payments/sandbox/init', (req, res) => {
 });
 
 app.post('/api/payments/sandbox/verify', (req, res) => {
+  if (!checkoutPolicy.sandboxPayments) return res.status(404).json({ error: 'Thanh toán thử nghiệm đang tắt.' });
   const db = loadDb();
   const { sessionId, otp, cardNo } = req.body || {};
   const sess = db.sandboxPayments && sessionId ? db.sandboxPayments[sessionId] : null;
   if (!sess) {
     return res.status(404).json({ error: 'Phiên thanh toán Sandbox không tồn tại hoặc đã hết hạn.' });
   }
+  if (sess.status === 'paid') return res.status(409).json({ error: 'Phiên đã được xác nhận.' });
   if (Date.now() > Number(sess.expiresAt)) {
     return res.status(400).json({ error: 'Phiên giao dịch Sandbox đã hết hạn (5 phút). Vui lòng tạo lại mã mới.' });
   }
@@ -1436,7 +1458,7 @@ app.post('/api/payments/sandbox/verify', (req, res) => {
       error: 'Mã OTP Sandbox không chính xác (Dùng 123456 để xác nhận thanh toán, hoặc 000000 để test giao dịch lỗi).',
     });
   }
-  const transactionRef = `${sess.provider === 'MOMO' ? 'MOMO' : 'VNP'}-${Date.now().toString().slice(-8)}`;
+  const transactionRef = (sess.provider === 'MOMO' ? 'MOMO-' : 'VNP-') + crypto.randomUUID();
   sess.status = 'paid';
   sess.transactionRef = transactionRef;
   sess.paidAt = new Date().toISOString();
@@ -1450,82 +1472,73 @@ app.post('/api/payments/sandbox/verify', (req, res) => {
   });
 });
 
-app.post('/api/orders', async (req, res) => {
-  const db = loadDb();
-  const authUser = getAuthUser(req, db);
+function localColorOptions(product) {
+  return ownColorOptions(product);
+}
+
+function resolveProductColorOption(product, item) {
+  const options = localColorOptions(product);
+  if (item.colorSlug && item.colorSlug !== 'mac-dinh') return options.find((option) => option.slug === item.colorSlug);
+  if (item.color) return options.find((option) => option.label.toLowerCase() === String(item.color).toLowerCase());
+  return options[0];
+}
+
+function checkoutError(message) {
+  return Object.assign(new Error(message), { checkout: true });
+}
+
+function calculateCheckout(db, authUser, payload) {
+  const { items, promoCode, deliveryMethod = 'shipping', shippingSpeed = 'standard', usePoints, giftWrap } = payload;
   const udb = getScopedDbForUser(db, authUser);
-  const {
-    customer,
-    items,
-    paymentMethod,
-    transactionRef = null,
-    promoCode,
-    source,
-    deliveryMethod = 'shipping',
-    shippingSpeed = 'standard',
-    pickupStore = null,
-    usePoints = 0,
-    giftWrap = false,
-    giftMessage = '',
-    vatInvoice = null,
-  } = req.body || {};
-
-  if (!Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: 'Giỏ hàng đang trống. Vui lòng chọn sản phẩm trước khi đặt hàng.' });
+  if (!Array.isArray(items) || !items.length || items.length > 100) {
+    throw checkoutError('Giỏ hàng cần có từ 1 đến 100 dòng sản phẩm.');
   }
-
-  function resolveProductColorOption(product, item) {
-    const localOpts = (product.colorOptions || []).filter(
-      (o) => !o.linkedProductId || o.linkedProductId === product.id
-    );
-    if (localOpts.length === 0) return null;
-    if (item.colorSlug) {
-      const bySlug = localOpts.find((o) => o.slug === item.colorSlug);
-      if (bySlug) return bySlug;
-    }
-    if (item.color) {
-      const byLabel = localOpts.find((o) => o.label.toLowerCase() === String(item.color).toLowerCase());
-      if (byLabel) return byLabel;
-    }
-    return localOpts[0];
+  if (deliveryMethod !== 'shipping' || shippingSpeed !== 'standard') {
+    throw checkoutError('Phương thức nhận hàng này hiện không khả dụng.');
   }
 
   // Aggregate quantities across duplicate productId+color+size lines before stock validation
   const requestedByKey = new Map();
   for (const item of items) {
+    if (!item || typeof item.productId !== 'string' || typeof item.size !== 'string' ||
+        !Number.isSafeInteger(Number(item.quantity ?? 1)) || Number(item.quantity ?? 1) < 1) {
+      throw checkoutError('Sản phẩm, kích cỡ hoặc số lượng không hợp lệ.');
+    }
     const prod = db.products.find((p) => p.id === item.productId);
     const opt = prod ? resolveProductColorOption(prod, item) : null;
-    const colorToken = opt ? opt.slug : item.colorSlug || item.color || 'default';
+    const colorToken = opt?.slug || 'default';
     const key = `${item.productId}::${colorToken}::${item.size}`;
     requestedByKey.set(key, (requestedByKey.get(key) || 0) + Math.max(1, Number(item.quantity) || 1));
   }
 
-  const verifiedItems = [];
+  const lines = new Map();
   for (const item of items) {
     const product = db.products.find((p) => p.id === item.productId);
-    if (!product) return res.status(400).json({ error: `Sản phẩm ${item.name} không tồn tại` });
+    if (!product) throw checkoutError('Sản phẩm trong giỏ không tồn tại.');
     const colorOpt = resolveProductColorOption(product, item);
+    if (!colorOpt && (localColorOptions(product).length || item.colorSlug && item.colorSlug !== 'mac-dinh' && item.colorSlug !== product.color)) {
+      throw checkoutError('Màu sản phẩm trong giỏ không còn khả dụng. Vui lòng chọn lại.');
+    }
     const variantPool = colorOpt?.variants?.length ? colorOpt.variants : product.variants;
     const variant = variantPool.find((v) => v.size === item.size);
     const qty = Math.max(1, Number(item.quantity) || 1);
-    const colorToken = colorOpt ? colorOpt.slug : item.colorSlug || item.color || 'default';
+    const colorToken = colorOpt?.slug || 'default';
     const totalReqForVariant = requestedByKey.get(`${item.productId}::${colorToken}::${item.size}`) || qty;
-    const chosenColorLabel = colorOpt?.label || item.color || variant?.color || product.colorLabel;
+    const chosenColorLabel = colorOpt?.label || variant?.color || product.colorLabel;
     if (!variant || variant.stock < totalReqForVariant) {
-      return res.status(400).json({
-        error: `${product.name} (${chosenColorLabel} · Size ${item.size}) hiện chỉ còn ${variant ? variant.stock : 0} sản phẩm trong kho.`,
-      });
+      throw checkoutError(product.name + ' (' + chosenColorLabel + ', size ' + item.size + ') hiện chỉ còn ' + (variant?.stock || 0) + ' sản phẩm.');
     }
-    verifiedItems.push({
+    const key = [item.productId, colorToken, item.size].join('::');
+    lines.set(key, {
       productId: product.id,
       sku: product.sku,
       name: product.name,
       size: variant.size,
       color: chosenColorLabel,
-      colorSlug: colorOpt?.slug || item.colorSlug || undefined,
+      colorSlug: colorOpt?.slug || undefined,
       price: product.price,
       costPrice: product.costPrice,
-      quantity: qty,
+      quantity: totalReqForVariant,
       image: colorOpt?.image || item.image || product.image,
       category: product.category,
       subCategory: product.subCategory,
@@ -1536,100 +1549,118 @@ app.post('/api/orders', async (req, res) => {
     });
   }
 
-  const code = (promoCode || '').trim().toUpperCase();
-  const activeVouchers = (db.vouchers || []).filter((v) => v.active);
-  const matchedVoucher = code ? activeVouchers.find((v) => v.code === code) : null;
-  const matchedReferrer =
-    code && !matchedVoucher && code.startsWith('REF-')
-      ? (db.users || []).find((u) => u.referralCode === code)
-      : null;
+  const verifiedItems = Array.from(lines.values());
+  const code = String(promoCode || '').trim().toUpperCase();
+  const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const activeVouchers = (db.vouchers || []).filter((voucher) => voucher.active);
+  const matchedVoucher = activeVouchers.find((voucher) => voucher.code === code);
+  const referrer = !matchedVoucher && code.startsWith('REF-')
+    ? (db.users || []).find((user) => user.referralCode === code)
+    : null;
+  const meetsMinimum = (voucher) =>
+    subtotal >= (voucher.minSubtotal || 0) && verifiedItems.length >= (voucher.minItems || 1);
+  const eligibleVouchers = activeVouchers.filter((voucher) => meetsMinimum(voucher) && (!voucher.memberOnly || authUser));
 
-  if (code && !matchedVoucher && !matchedReferrer) {
-    return res.status(400).json({
-      error: `Mã giảm giá "${promoCode}" không hợp lệ hoặc đã hết hạn.`,
-    });
+  let voucherError = null;
+  if (code && !matchedVoucher && !referrer) voucherError = 'Mã giảm giá không hợp lệ hoặc đã hết hạn.';
+  if (matchedVoucher?.memberOnly && !authUser) voucherError = 'Mã này dành cho thành viên FitClub.';
+  else if (matchedVoucher && !meetsMinimum(matchedVoucher)) {
+    voucherError = 'Cần ít nhất ' + (matchedVoucher.minItems || 1) + ' dòng sản phẩm và tổng tiền hàng từ ' +
+      (matchedVoucher.minSubtotal || 0).toLocaleString('vi-VN') + 'đ để dùng mã này.';
   }
-  if (matchedVoucher?.memberOnly && !authUser) {
-    return res.status(401).json({
-      code: 'AUTH_REQUIRED',
-      error: `Mã ${matchedVoucher.code} là đặc quyền dành riêng cho thành viên FitClub. Vui lòng đăng nhập hoặc chọn mã công khai khác.`,
-    });
-  }
-
-  for (const vi of verifiedItems) {
-    const product = db.products.find((p) => p.id === vi.productId);
-    const localOpts = (product.colorOptions || []).filter(
-      (o) => !o.linkedProductId || o.linkedProductId === product.id
-    );
-    const matchedOptIdx = localOpts.findIndex(
-      (o) => (vi.colorSlug && o.slug === vi.colorSlug) || o.label === vi.color
-    );
-    if (matchedOptIdx >= 0 && localOpts[matchedOptIdx].variants) {
-      const optVar = localOpts[matchedOptIdx].variants.find((v) => v.size === vi.size);
-      if (optVar) optVar.stock = Math.max(0, optVar.stock - vi.quantity);
-      if (matchedOptIdx === 0) {
-        const baseVar = product.variants.find((v) => v.size === vi.size);
-        if (baseVar) baseVar.stock = Math.max(0, baseVar.stock - vi.quantity);
-      }
-    } else {
-      const baseVar = product.variants.find((v) => v.size === vi.size);
-      if (baseVar) baseVar.stock = Math.max(0, baseVar.stock - vi.quantity);
-    }
-    product.soldCount = (product.soldCount || 0) + vi.quantity;
-    if (getTotalStock(product) === 0) product.badge = 'Hết hàng';
-  }
-
-  const subtotal = verifiedItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const voucher = !voucherError ? matchedVoucher : null;
   let discount = 0;
-  if (matchedVoucher) {
-    const meetsMinSubtotal = subtotal >= (matchedVoucher.minSubtotal || 0);
-    const meetsMinItems = verifiedItems.length >= (matchedVoucher.minItems || 1);
-    if (meetsMinSubtotal && meetsMinItems) {
-      if (matchedVoucher.type === 'fixed') discount = matchedVoucher.value;
-      else if (matchedVoucher.type === 'percent') discount = Math.round((subtotal * matchedVoucher.value) / 100);
-    }
-  } else if (matchedReferrer) {
-    discount = 50000;
-    const refState = getUserState(db, matchedReferrer);
+  if (voucher?.type === 'fixed') discount = voucher.value;
+  else if (voucher?.type === 'percent') discount = Math.round(subtotal * voucher.value / 100);
+  else if (referrer) discount = 50000;
+  else if (!voucher && verifiedItems.length >= 2) discount = Math.round(subtotal * 0.05);
+
+  const availablePoints = authUser ? Math.max(0, Number(udb.credits?.loyaltyPoints) || 0) : 0;
+  const maxRedeemablePoints = Math.min(availablePoints, Math.floor(subtotal * 0.2 / 100));
+  const pointsUsed = Math.min(maxRedeemablePoints, Math.max(0, Math.floor(Number(usePoints) || 0)));
+  const pointsDiscount = pointsUsed * 100;
+  const shippingFee = voucher?.type === 'freeship' ||
+    subtotal >= checkoutPolicy.freeShippingThreshold ? 0 : checkoutPolicy.standardShippingFee;
+  const giftFee = giftWrap && availablePoints < 250 ? 25000 : 0;
+  const total = Math.max(0, subtotal - discount - pointsDiscount + shippingFee + giftFee);
+  return {
+    verifiedItems, code, referrer, voucherError,
+    summary: { subtotal, discount, maxRedeemablePoints, pointsUsed, pointsDiscount, shippingFee, giftFee, total, eligibleVouchers },
+  };
+}
+
+app.post('/api/orders/quote', (req, res, next) => {
+  const db = loadDb();
+  try {
+    const { summary, voucherError } = calculateCheckout(db, getAuthUser(req, db), req.body || {});
+    res.json({ ...summary, voucherError });
+  } catch (error) {
+    if (!error.checkout) return next(error);
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/orders', async (req, res, next) => {
+  const db = loadDb();
+  const authUser = getAuthUser(req, db);
+  const udb = getScopedDbForUser(db, authUser);
+  const {
+    customer, paymentMethod = 'COD', transactionRef, source,
+    giftWrap = false, giftMessage = '', vatInvoice = null,
+  } = req.body || {};
+  const cleanCustomer = {
+    name: String(customer?.name || '').trim(),
+    phone: String(customer?.phone || '').trim(),
+    email: String(customer?.email || '').trim(),
+    address: String(customer?.address || '').trim(),
+  };
+  if (cleanCustomer.name.length < 2 || !/^\+?\d{9,12}$/.test(cleanCustomer.phone.replace(/\s/g, '')) ||
+      cleanCustomer.address.length < 8 ||
+      (cleanCustomer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanCustomer.email))) {
+    return res.status(400).json({ error: 'Vui lòng kiểm tra họ tên, số điện thoại, địa chỉ nhận hàng và email (nếu có).' });
+  }
+
+  let pricing;
+  try {
+    pricing = calculateCheckout(db, authUser, req.body);
+  } catch (error) {
+    if (!error.checkout) return next(error);
+    return res.status(400).json({ error: error.message });
+  }
+  const { verifiedItems, code, voucherError, referrer, summary } = pricing;
+  const { subtotal, discount, pointsUsed, pointsDiscount, shippingFee, giftFee, total } = summary;
+  if (voucherError) return res.status(400).json({ error: voucherError });
+  if (req.body.expectedTotal !== undefined && req.body.expectedTotal !== total) {
+    return res.status(409).json({ error: 'Tổng tiền đã thay đổi. Vui lòng tải lại giỏ hàng và kiểm tra giá mới.' });
+  }
+
+  const provider = { SANDBOX_VNPAY: 'VNPAY', SANDBOX_MOMO: 'MOMO' }[paymentMethod];
+  const sandboxSession = checkoutPolicy.sandboxPayments && provider && transactionRef &&
+    Object.values(db.sandboxPayments || {}).find((session) =>
+      session.provider === provider && session.status === 'paid' && session.transactionRef === transactionRef &&
+      !session.orderId && session.expiresAt > Date.now() && session.amount === total);
+  if (paymentMethod !== 'COD' && !sandboxSession) {
+    return res.status(400).json({ error: 'Phương thức thanh toán hoặc giao dịch thử nghiệm không hợp lệ.' });
+  }
+  for (const item of verifiedItems) {
+    adjustOrderItemStockInDb(db, item, -1);
+    const product = db.products.find((candidate) => candidate.id === item.productId);
+    product.soldCount = (product.soldCount || 0) + item.quantity;
+  }
+  if (pointsUsed > 0) udb.credits.loyaltyPoints -= pointsUsed;
+  if (referrer) {
+    const refState = getUserState(db, referrer);
     refState.credits.loyaltyPoints = (Number(refState.credits.loyaltyPoints) || 0) + 500;
-    refState.pointsHistory = refState.pointsHistory || [];
+    refState.pointsHistory ||= [];
     refState.pointsHistory.unshift({
-      id: `ph-${Date.now().toString(36)}`,
-      delta: 500,
-      reason: `Thưởng giới thiệu bạn bè (${code})`,
-      createdAt: new Date().toISOString(),
+      id: 'ph-' + Date.now().toString(36), delta: 500,
+      reason: 'Thưởng giới thiệu bạn bè (' + code + ')', createdAt: new Date().toISOString(),
     });
     pushNotification(db, {
-      userId: matchedReferrer.id,
-      type: 'points',
-      title: '+500 FitPoint thưởng giới thiệu bạn bè!',
-      body: `Một người bạn vừa đặt hàng bằng mã ${code} của bạn.`,
-      link: '/account',
+      userId: referrer.id, type: 'points', title: '+500 FitPoint thưởng giới thiệu bạn bè!',
+      body: 'Một người bạn vừa đặt hàng bằng mã ' + code + ' của bạn.', link: '/account',
     });
-  } else if (verifiedItems.length >= 2) {
-    discount = Math.round(subtotal * 0.05);
   }
-
-  // FitPoint Cashback Redemption (1 FitPoint = 100đ, max 20% subtotal) — strictly per user!
-  const availPts = authUser ? Math.max(0, Number(udb.credits?.loyaltyPoints) || 0) : 0;
-  const maxRedeemPts = Math.floor((subtotal * 0.2) / 100);
-  const pointsUsed = authUser && Number(usePoints) > 0 ? Math.min(availPts, maxRedeemPts, Math.floor(Number(usePoints))) : 0;
-  const pointsDiscount = pointsUsed * 100;
-  if (pointsUsed > 0 && udb.credits) {
-    udb.credits.loyaltyPoints = Math.max(0, udb.credits.loyaltyPoints - pointsUsed);
-  }
-
-  const isPickup = deliveryMethod === 'pickup';
-  const isExpress2h = !isPickup && shippingSpeed === 'express_2h';
-  const shippingFee = isPickup
-    ? 0
-    : isExpress2h
-    ? 35000
-    : matchedVoucher?.type === 'freeship' || subtotal >= 399000
-    ? 0
-    : 25000;
-  const giftFee = giftWrap ? (availPts >= 250 ? 0 : 25000) : 0;
-  const total = Math.max(0, subtotal - discount - pointsDiscount + shippingFee + giftFee);
 
   const now = new Date();
   const orderId = `FM-${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(db.orders.length + 1).padStart(3, '0')}`;
@@ -1643,22 +1674,16 @@ app.post('/api/orders', async (req, res) => {
         }
       : null;
 
-  const isOnlineMethod = paymentMethod && paymentMethod !== 'COD';
+  const attribution = storefrontAttribution(req.body.attribution);
   const order = {
     id: orderId,
+    storefrontAttribution: attribution,
     userId: authUser ? authUser.id : null,
     createdAt: now.toISOString(),
-    deliveryMethod: isPickup ? 'pickup' : 'shipping',
-    shippingSpeed: isPickup ? 'standard' : isExpress2h ? 'express_2h' : 'standard',
-    pickupStore: isPickup ? (pickupStore || 'FitMate Store Sài Gòn — 124 Nguyễn Trãi, P. Bến Thành, Quận 1, TP.HCM') : null,
-    customer: {
-      name: customer?.name || udb.profile.name || 'Khách hàng FitMate',
-      phone: customer?.phone || '0909 000 123',
-      email: customer?.email || 'khachhang@fitmate.vn',
-      address: isPickup
-        ? `[Nhận tại cửa hàng] ${pickupStore || 'FitMate Store Sài Gòn — 124 Nguyễn Trãi, P. Bến Thành, Quận 1, TP.HCM'}`
-        : customer?.address || 'TP. Hồ Chí Minh',
-    },
+    deliveryMethod: 'shipping',
+    shippingSpeed: 'standard',
+    pickupStore: null,
+    customer: cleanCustomer,
     items: verifiedItems,
     subtotal,
     discount,
@@ -1671,19 +1696,33 @@ app.post('/api/orders', async (req, res) => {
     vatInvoice: cleanVat,
     shippingFee,
     total,
-    paymentMethod: paymentMethod || 'COD',
-    transactionRef: transactionRef ? String(transactionRef).slice(0, 48) : null,
-    paymentStatus: isOnlineMethod && transactionRef ? 'paid' : isOnlineMethod ? 'paid' : 'pending',
+    paymentMethod,
+    transactionRef: sandboxSession ? transactionRef : null,
+    paymentStatus: sandboxSession ? 'paid' : 'pending',
     status: 'confirmed',
     source: source || 'storefront',
     addedToCloset: false,
     fitFeedback: null,
   };
 
+  if (sandboxSession) sandboxSession.orderId = order.id;
   db.orders.unshift(order);
-  const emailReceipt = await sendOrderConfirmationEmail(order);
-  order.confirmationEmailId = emailReceipt.id;
-  saveDb(db);
+  saveDb(db, { ...attribution, event: 'order_created', key: order.id });
+  let emailReceipt = null;
+  if (cleanCustomer.email) {
+    try {
+      emailReceipt = await sendOrderConfirmationEmail(order);
+      const latestDb = loadDb();
+      const savedOrder = latestDb.orders.find((entry) => entry.id === order.id);
+      if (savedOrder) {
+        savedOrder.confirmationEmailId = emailReceipt.id;
+        saveDb(latestDb);
+      }
+      order.confirmationEmailId = emailReceipt.id;
+    } catch (error) {
+      console.error('Could not save order confirmation', order.id, error.message);
+    }
+  }
   res.status(201).json({ order, credits: udb.credits, emailReceipt });
 });
 
@@ -1756,14 +1795,17 @@ app.patch('/api/orders/:id', (req, res) => {
   const prevStatus = db.orders[idx].status;
   db.orders[idx] = {
     ...db.orders[idx],
-    ...(isUpdatingOperationalStatus ? body : { fitFeedback: body.fitFeedback }),
+    ...(isUpdatingOperationalStatus ? {
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      ...(body.paymentStatus !== undefined ? { paymentStatus: body.paymentStatus } : {}),
+    } : { fitFeedback: body.fitFeedback }),
   };
   const nextStatus = db.orders[idx].status;
 
   if (isUpdatingOperationalStatus && actor) {
     const stLabels = {
       confirmed: 'Đã xác nhận',
-      packing: 'Đang đóng gói tại kho Q.1',
+      packing: 'Đang đóng gói',
       shipping: 'Đang giao hàng',
       delivered: 'Đã giao hoàn tất',
       returned: 'Đổi / Trả hàng 15 ngày',
@@ -1809,7 +1851,9 @@ app.patch('/api/orders/:id', (req, res) => {
     });
   }
 
-  saveDb(db);
+  saveDb(db, prevStatus !== 'delivered' && nextStatus === 'delivered' ? {
+    ...db.orders[idx].storefrontAttribution, event: 'order_delivered', key: db.orders[idx].id,
+  } : undefined);
   const viewer = getAuthUser(req, db);
   res.json({ order: db.orders[idx], credits: getScopedDbForUser(db, viewer).credits });
 });
@@ -2169,30 +2213,27 @@ app.post('/api/admin/restock-alerts/:id/fulfill', (req, res) => {
   const db = loadDb();
   const actor = requireStaffOrAdmin(req, res, db);
   if (!actor) return;
-  const idx = (db.restockAlerts || []).findIndex((a) => a.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Không tìm thấy yêu cầu báo hàng.' });
-  const alert = db.restockAlerts[idx];
-  const prod = db.products.find((p) => p.id === alert.productId);
-  if (prod) {
-    const v = (prod.variants || []).find((x) => x.size === alert.size);
-    if (v) v.stock += 10;
-    if (prod.colorOptions?.[0]?.variants) {
-      const ov = prod.colorOptions[0].variants.find((x) => x.size === alert.size);
-      if (ov) ov.stock += 10;
-    }
-    if (prod.badge === 'Hết hàng') prod.badge = 'Mới nhập kho';
+  const alert = (db.restockAlerts || []).find((entry) => entry.id === req.params.id);
+  if (!alert) return res.status(404).json({ error: 'Không tìm thấy yêu cầu báo hàng.' });
+  const product = db.products.find((entry) => entry.id === alert.productId);
+  const selected = product && findRestockVariant(product, alert);
+  if (!selected || selected.variant.stock <= 0) {
+    return res.status(409).json({ error: 'Đúng màu và size đã đăng ký phải còn hàng trước khi gửi.' });
   }
-  db.restockAlerts.splice(idx, 1);
+  if (!alert.userId || !db.users?.some((user) => user.id === alert.userId)) {
+    return res.status(409).json({ error: 'Yêu cầu cũ chưa liên kết với tài khoản nhận thông báo trong FitMate.' });
+  }
+  const colorSlug = selected.option?.slug;
+  const link = '/product/' + encodeURIComponent(product.id) + (colorSlug ? '?color=' + encodeURIComponent(colorSlug) : '');
   pushNotification(db, {
-    userId: 'all',
-    type: 'restock',
-    title: `Đã nhập lại ${alert.productName} (Size ${alert.size})`,
-    body: `Size ${alert.size} đã có sẵn tại Cửa hàng 124 Nguyễn Trãi, Q.1 — đặt ngay kẻo lỡ!`,
-    link: `/product/${alert.productId}`,
+    userId: alert.userId, type: 'restock', link,
+    title: 'Sản phẩm đã có hàng',
+    body: alert.productName + ' · ' + alert.color + ' · Size ' + alert.size,
   });
-  logAudit(db, actor, 'Nhập kho & Báo khách', `${alert.sku} · Size ${alert.size}`, `Đã cộng +10 tồn kho và gửi thông báo tới ${alert.contact}`);
+  db.restockAlerts = db.restockAlerts.filter((entry) => entry.id !== alert.id);
+  logAudit(db, actor, 'Gửi thông báo báo hàng', alert.sku, alert.color + ' · Size ' + alert.size);
   saveDb(db);
-  res.json({ ok: true, message: `Đã nhập thêm +10 chiếc Size ${alert.size} và gửi thông báo tới ${alert.contact}!` });
+  res.json({ ok: true, message: 'Đã gửi thông báo FitMate cho đúng màu và size.' });
 });
 
 app.get('/api/admin/reviews', (req, res) => {
@@ -2216,16 +2257,7 @@ app.get('/api/admin/reviews', (req, res) => {
   }
   // Include top seeded reviews so Admin/Staff can immediately test replying & moderating
   for (const prod of db.products.slice(0, 6)) {
-    for (const r of buildSeededReviewsForProduct(prod).slice(0, 2)) {
-      list.push({
-        ...r,
-        productId: prod.id,
-        productName: prod.name,
-        productImage: prod.image,
-        adminReply: mod.replies?.[r.id] || null,
-        hidden: hiddenSet.has(r.id),
-      });
-    }
+
   }
   res.json({ reviews: list });
 });
@@ -2283,6 +2315,7 @@ app.get('/api/admin/analytics', (req, res) => {
   const rmaRequests = db.rmaRequests || [];
   res.json({
     ...analytics,
+    storefrontFunnel: getStorefrontFunnel(),
     actorRole: actor.role,
     storageInfo: getStorageInfo(),
     rmaRequests,
@@ -2541,17 +2574,21 @@ app.patch('/api/admin/inventory/bulk', (req, res) => {
   for (const u of updates.slice(0, 60)) {
     const prod = db.products.find((p) => p.id === u.productId);
     if (!prod || !Array.isArray(prod.variants)) continue;
-    const v = prod.variants.find((x) => x.size === String(u.size));
+    const options = localColorOptions(prod);
+    const option = u.colorSlug ? options.find((entry) => entry.slug === u.colorSlug) : options[0];
+    if (u.colorSlug && !option) continue;
+    const primary = !option || option === options[0];
+    const pool = option?.variants?.length ? option.variants : prod.variants;
+    const v = pool.find((entry) => entry.size === String(u.size));
     if (!v) continue;
-    const nextStock = Math.max(0, Math.min(9999, Math.round(Number(u.stock))));
-    if (Number.isNaN(nextStock) || nextStock === v.stock) continue;
+    const nextStock = Number(u.stock);
+    if (!Number.isSafeInteger(nextStock) || nextStock < 0 || nextStock > 9999 || nextStock === v.stock) continue;
+
     const delta = nextStock - v.stock;
     v.stock = nextStock;
-    // Sync primary color option variant if present
-    const firstOpt = prod.colorOptions?.[0];
-    if (firstOpt && (!firstOpt.linkedProductId || firstOpt.linkedProductId === prod.id) && Array.isArray(firstOpt.variants)) {
-      const ov = firstOpt.variants.find((x) => x.size === v.size);
-      if (ov) ov.stock = nextStock;
+    if (primary && pool !== prod.variants) {
+      const base = prod.variants.find((entry) => entry.size === v.size);
+      if (base) base.stock = nextStock;
     }
     if (getTotalStock(prod) === 0) prod.badge = 'Hết hàng';
     else if (prod.badge === 'Hết hàng') prod.badge = 'Mới nhập kho';
@@ -2565,7 +2602,7 @@ app.patch('/api/admin/inventory/bulk', (req, res) => {
       reason: String(reason || (delta > 0 ? 'Nhập thêm tồn kho' : 'Điều chỉnh kiểm kho')).slice(0, 80),
       actor: actor.name,
     });
-    applied.push({ productId: prod.id, size: v.size, delta, stockAfter: nextStock });
+    applied.push({ productId: prod.id, colorSlug: option?.slug, size: v.size, delta, stockAfter: nextStock });
   }
 
   if (applied.length > 0) {
@@ -2889,33 +2926,55 @@ app.post('/api/ai/trip-packer', (req, res) => {
   res.json(plan);
 });
 
-// PRODUCTION STATIC SERVING + DYNAMIC SEO / OPEN GRAPH META FOR /product/:id
-if ((process.env.NODE_ENV === 'production' || process.env.SERVE_DIST === '1') && fs.existsSync(DIST_DIR)) {
-  app.use(express.static(DIST_DIR, { maxAge: '7d' }));
-  app.get(/^\/(?!api\/).*/, (req, res) => {
-    const indexHtmlPath = path.join(DIST_DIR, 'index.html');
-    if (!fs.existsSync(indexHtmlPath)) return res.status(404).send('Build dist/index.html not found.');
-    let html = fs.readFileSync(indexHtmlPath, 'utf-8');
+function escapeHtml(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
-    const prodMatch = req.path.match(/^\/product\/([^/?#]+)/);
-    if (prodMatch) {
-      const db = loadDb();
-      const prod = db.products.find((p) => p.id === prodMatch[1]);
-      if (prod) {
-        const esc = (s) => String(s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-        const title = `${prod.name} (${prod.price.toLocaleString('vi-VN')}đ) | FITMATE`;
-        const desc = `${prod.name} — ${prod.brand || 'FITMATE'}. ${prod.description || 'Thời trang D2C Online chuẩn phom FITMATE, giao toàn quốc & đổi size tận nhà 15 ngày.'}`;
-        const ogTags = [
-          `<meta property="og:type" content="product" />`,
-          `<meta property="og:title" content="${esc(title)}" />`,
-          `<meta property="og:description" content="${esc(desc.slice(0, 180))}" />`,
-          `<meta property="og:image" content="${esc(prod.image)}" />`,
-        ].join('\n    ');
-        html = html.replace(/<title>.*?<\/title>/, `<title>${esc(title)}</title>\n    ${ogTags}`);
-      }
+app.get('/sitemap.xml', (_req, res) => {
+  const paths = ['/', '/shop', ...Object.keys(collections),
+    ...loadDb().products.map((product) => '/product/' + encodeURIComponent(product.id))];
+  const urls = paths.map((pathname) => '<url><loc>' + escapeHtml(new URL(pathname, siteOrigin).href) + '</loc></url>');
+  res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?>' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join('') + '</urlset>');
+});
+
+if ((process.env.NODE_ENV === 'production' || process.env.SERVE_DIST === '1') && fs.existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR, { index: false, maxAge: '7d' }));
+  app.get(/^\/(?!api(?:\/|$)).*/, (req, res) => {
+    let html = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf-8');
+    const pathname = req.path.replace(/\/$/, '') || '/';
+    const productMatch = pathname.match(/^\/product\/([^/]+)$/);
+    let metadata;
+    if (productMatch) {
+      let id;
+      try { id = decodeURIComponent(productMatch[1]); } catch { return res.sendStatus(400); }
+      const product = loadDb().products.find((entry) => entry.id === id || entry.sku === id);
+      if (product) metadata = productMetadata(product, siteOrigin, req.query.color);
+      else res.status(404);
+    } else if (Object.hasOwn(collections, pathname)) {
+      const collection = collections[pathname];
+      metadata = { title: collection.title + ' | FitMate', description: collection.description };
     }
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(html);
+    if (metadata?.title) html = html.replace(/<title>.*?<\/title>/, () => '<title>' + escapeHtml(metadata.title) + '</title>');
+    if (metadata?.description) {
+      html = html.replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/, () =>
+        '<meta name="description" content="' + escapeHtml(metadata.description.slice(0, 180)) + '" />');
+    }
+    const tags = ['<link rel="canonical" href="' + escapeHtml(metadata?.canonical || new URL(pathname, siteOrigin).href) + '" />'];
+    for (const [property, value] of Object.entries({
+      'og:type': productMatch ? 'product' : undefined,
+      'og:title': metadata?.title,
+      'og:description': metadata?.description?.slice(0, 180),
+      'og:image': metadata?.image,
+    })) {
+      if (value) tags.push('<meta property="' + property + '" content="' + escapeHtml(value) + '" />');
+    }
+    if (metadata?.structuredData) {
+      const json = JSON.stringify(metadata.structuredData).replace(/</g, '\\u003c');
+      tags.push('<script id="product-schema" type="application/ld+json">' + json + '</script>');
+    }
+    html = html.replace('</head>', () => tags.join('\n') + '\n</head>');
+    res.set('Cache-Control', 'no-cache').type('html').send(html);
   });
 }
 
@@ -2923,7 +2982,7 @@ export function startServer() {
   return app.listen(PORT, () => {
     loadDb();
     const info = getStorageInfo();
-    console.log(`FitMate 6.0 API Server running at http://localhost:${PORT} [${info.engine}]`);
+    console.log('FitMate API Server running at http://localhost:' + PORT + ' [' + info.engine + ']');
   });
 }
 

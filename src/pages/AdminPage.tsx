@@ -518,6 +518,22 @@ export default function AdminPage() {
           TAB 1: REVENUE, MARGIN & CASHFLOW (ADMIN ONLY)
       ================================================================= */}
       {tab === 'economics' && isAdmin && analytics && (
+        <section className="my-4 rounded-xl border border-[#E5E7EB] p-4">
+          <h2 className="font-heading text-lg font-bold">Luồng mua hàng</h2>
+          <dl className="mt-3 grid grid-cols-2 gap-3 text-sm lg:grid-cols-5">
+            {Object.entries({
+              view_product: 'Phiên xem sản phẩm', add_to_cart: 'Phiên thêm giỏ', begin_checkout: 'Phiên bắt đầu checkout',
+              order_created: 'Đơn đã tạo', order_delivered: 'Đơn đã giao',
+            }).map(([event, label]) => (
+              <div key={event}><dt>{label}</dt><dd className="text-xl font-extrabold">{
+                (analytics.storefrontFunnel || []).filter((row: any) => row.event === event)
+                  .reduce((sum: number, row: any) => sum + row.count, 0)
+              }</dd></div>
+            ))}
+          </dl>
+        </section>
+      )}
+      {tab === 'economics' && isAdmin && analytics && (
         <div className="space-y-7">
           {/* Live Store KPIs */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

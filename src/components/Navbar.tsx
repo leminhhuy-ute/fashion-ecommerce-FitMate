@@ -1,3 +1,4 @@
+import { formatVnd as money } from '../lib/api';
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -13,20 +14,14 @@ import {
   Package,
   Sliders,
   Ticket,
-  Sparkles,
-  Wand2,
   ArrowRight,
   MapPin,
-  Layers,
-  ScanSearch,
-  Scale,
   Check,
-  Snowflake,
+  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FitMateLogo } from './FitMateLogo';
 import { NotificationBell } from './NotificationBell';
-import { getSnowEnabled, toggleSnowEnabled } from './HolidaySnowfall';
 import { STUDIO_PRIMARY_TABS, isStudioRoute } from './StudioHubShell';
 import { formatVnd } from '../lib/api';
 import type { AppLang } from '../lib/i18n';
@@ -265,6 +260,7 @@ export function Navbar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const {
+    meta,
     products,
     recentlyViewedIds,
     cart,
@@ -288,7 +284,7 @@ export function Navbar() {
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
-  const [snowOn, setSnowOn] = useState<boolean>(() => getSnowEnabled());
+  const [utilityVisible, setUtilityVisible] = useState(true);
   const [searchText, setSearchText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileAccordion, setMobileAccordion] = useState<MegaKey | null>('nam');
@@ -360,15 +356,34 @@ export function Navbar() {
     setLangMenuOpen(false);
   };
 
+  useEffect(() => {
+    let lastY = Math.max(0, window.scrollY);
+    setUtilityVisible(true);
+    const onScroll = () => {
+      const y = Math.max(0, window.scrollY);
+      if (y <= 32) {
+        setUtilityVisible(true);
+      } else if (Math.abs(y - lastY) < 8) {
+        return;
+      } else {
+        setUtilityVisible(y < lastY);
+      }
+      lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [pathname]);
+
+  const showUtility = utilityVisible || langMenuOpen;
   const currentMega = activeMega ? MEGA_MENUS[activeMega] : null;
 
   return (
     <header
-      className="sticky top-0 z-50 bg-white/98 backdrop-blur-md shadow-[0_2px_14px_rgba(34,38,55,0.04)]"
+      className={`sticky top-0 z-50 bg-white/98 backdrop-blur-md shadow-[0_2px_14px_rgba(34,38,55,0.04)] motion-safe:transition-[top] motion-safe:duration-200 ${showUtility ? '' : 'lg:-top-8'}`}
       onMouseLeave={handleMegaLeave}
     >
       {/* 1. Slim Top Utility Bar (Clean, Zero Duplicates) */}
-      <div className="hidden lg:block relative z-30 bg-[#163128] text-[11px] text-white/90">
+      <div className="hidden lg:block relative z-30 bg-[#163128] text-[11px] text-white/90" inert={!showUtility}>
         <div className="mx-auto flex h-8 max-w-[1440px] items-center justify-between px-8">
           {/* Left: Brand Story, FitClub, Shipping & Policy, Seller Center */}
           <div className="flex items-center divide-x divide-white/25">
@@ -405,19 +420,8 @@ export function Navbar() {
             )}
           </div>
 
-          {/* Right: Snow Toggle | Track Order (/orders) | VN/EN */}
+          {/* Track order and language */}
           <div className="flex items-center divide-x divide-white/25">
-            <button
-              type="button"
-              onClick={() => setSnowOn(toggleSnowEnabled())}
-              title={vi ? 'Bật hoặc tắt hiệu ứng tuyết rơi Giáng sinh' : 'Toggle holiday snowfall'}
-              className={`pr-3 inline-flex items-center gap-1 font-semibold transition cursor-pointer ${
-                snowOn ? 'text-[#FDE68A] hover:text-white' : 'text-white/60 hover:text-white'
-              }`}
-            >
-              <Snowflake className="h-3 w-3" />
-              <span>{vi ? (snowOn ? 'Tuyết Noel' : 'Bật tuyết') : snowOn ? 'Snow On' : 'Snow Off'}</span>
-            </button>
 
             <Link
               to="/orders"
@@ -498,7 +502,7 @@ export function Navbar() {
           {/* Center: Clean 6-Item Retail Navigation (Coolmate spacing) */}
           <nav className="hidden lg:flex items-center gap-2 xl:gap-6 whitespace-nowrap" aria-label="Danh mục chính">
             <Link
-              to="/shop?sort=bestseller"
+              to="/shop?sort=newest"
               onMouseEnter={() => setActiveMega(null)}
               className="relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-extrabold tracking-wide text-[#2F45C5] hover:opacity-80 transition"
             >
@@ -617,9 +621,7 @@ export function Navbar() {
               className="relative flex h-[68px] shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-heading font-extrabold tracking-wide text-[#B91C1C] hover:opacity-80 transition"
             >
               <span className="relative inline-flex items-center gap-1">
-                <Snowflake className="h-3.5 w-3.5 text-[#B91C1C]" />
-                <span>XMAS SALE</span>
-                <span className="absolute -top-2.5 -right-5 text-[9.5px] font-extrabold text-[#B91C1C]">-45%</span>
+                <span>{vi ? 'ƯU ĐÃI' : 'SALE'}</span>
               </span>
             </Link>
           </nav>
@@ -1027,18 +1029,12 @@ export function Navbar() {
         )}
       </div>
 
-      {/* 4. Festive Christmas Announcement Strip (100% Online E-Commerce) */}
-      <div className="bg-[#9E1D15] px-4 py-1.5 text-center text-[11px] sm:text-[11.5px] font-semibold tracking-wider text-[#FFF8EE] uppercase">
-        <span className="inline-flex items-center justify-center gap-1.5">
-          <Snowflake className="hidden sm:inline-block h-3 w-3 shrink-0 text-[#FDE68A]" />
-          <span>
-            {vi
-              ? 'FITMATE XMAS 2026 · GIẢM ĐẾN 45% · FREESHIP ĐƠN TỪ 399K · GIAO HỎA TỐC 2H TP.HCM · ĐỔI TRẢ TẬN NƠI 15 NGÀY'
-              : 'FITMATE XMAS 2026 · UP TO 45% OFF · FREE SHIPPING ≥399K · 2H HCMC EXPRESS · 15-DAY DOORSTEP EXCHANGE'}
-          </span>
-          <Snowflake className="hidden sm:inline-block h-3 w-3 shrink-0 text-[#FDE68A]" />
-        </span>
-      </div>
+      {meta?.checkoutPolicy && (
+        <div className="bg-[#525252] px-4 py-1.5 text-center text-[11.5px] font-semibold text-white">
+          {vi ? 'Miễn phí giao tiêu chuẩn từ ' : 'Free standard shipping from '}
+          {money(meta.checkoutPolicy.freeShippingThreshold)}
+        </div>
+      )}
 
       {/* 5. Mobile / Tablet Slide-Down Drawer */}
       {mobileOpen && (
@@ -1080,6 +1076,10 @@ export function Navbar() {
               {vi ? 'Tìm' : 'Go'}
             </button>
           </form>
+
+          <Link to="/shop?sort=newest" onClick={() => setMobileOpen(false)} className="block rounded-lg border border-[#E4E7F1] p-3 font-bold">
+            {vi ? 'Hàng mới' : 'New in'}
+          </Link>
 
           {/* Accordion Categories */}
           <div className="divide-y divide-[#E4E7F1] rounded-2xl border border-[#E4E7F1] bg-[#FAFAFC]">

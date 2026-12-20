@@ -28,10 +28,10 @@ export function StoresPage() {
         {[
           {
             icon: Truck,
-            title: vi ? 'Giao hỏa tốc 2H TP.HCM & Toàn quốc' : '2H HCMC Express & Nationwide',
+            title: vi ? 'Giao tiêu chuẩn' : 'Standard shipping',
             desc: vi
-              ? 'Đơn đặt trên fitmate.vn được đóng gói và xuất thẳng từ Trung tâm Kho vận Online TP.HCM. Miễn phí giao toàn quốc từ 399.000đ.'
-              : 'Packed directly at our HCMC Online Fulfillment Hub. Free nationwide shipping on orders from 399K VND.',
+              ? 'Phí giao tiêu chuẩn hiển thị khi thanh toán.'
+              : 'Standard shipping fees appear at checkout.',
           },
           {
             icon: RefreshCw,
@@ -42,10 +42,8 @@ export function StoresPage() {
           },
           {
             icon: ShieldCheck,
-            title: vi ? 'Đồng kiểm trước khi thanh toán COD' : 'Inspect Before Paying COD',
-            desc: vi
-              ? 'Mở gói kiểm tra đúng màu sắc, chất vải và kích cỡ rồi mới thanh toán. Hỗ trợ thêm VNPay & MoMo Sandbox minh bạch.'
-              : 'Check quality, color, and sizing on arrival before paying COD, or check out seamlessly online.',
+            title: vi ? 'Thanh toán khi nhận hàng' : 'Cash on delivery',
+            desc: vi ? 'Có thể đặt hàng trực tuyến mà không cần tài khoản.' : 'Guest checkout is available.',
           },
         ].map((item) => (
           <div key={item.title} className="rounded-2xl border border-[#E6E8EF] bg-white p-6 space-y-3">

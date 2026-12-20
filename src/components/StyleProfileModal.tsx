@@ -380,7 +380,7 @@ export function StyleProfileModal() {
               <div className="flex items-center gap-2 rounded-xl bg-white/8 px-3.5 py-2.5 text-[12px] text-white/85">
                 <MapPin className="h-4 w-4 shrink-0 text-amber-300" />
                 <span>
-                  Đặc quyền Thành viên Online FITMATE: Miễn phí giao hỏa tốc 2H nội thành TP.HCM &amp; shipper đổi size miễn phí tận nhà 15 ngày.
+                  Thành viên FitClub có thể xem ưu đãi đủ điều kiện và dùng điểm khi thanh toán.
                 </span>
               </div>
             </div>
