@@ -1314,7 +1314,10 @@ app.post('/api/ai/photo-tryon', async (req, res) => {
     });
   }
   try {
-    const out = await runPhotoVirtualTryOn(req.body || {}, udb);
+    const reqOrigin = `${req.headers['x-forwarded-proto'] || req.protocol || 'http'}://${
+      req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`
+    }`;
+    const out = await runPhotoVirtualTryOn(req.body || {}, udb, reqOrigin);
     saveDb(db);
     if (!out.ok) {
       return res.status(out.status || 500).json({
@@ -2929,3 +2932,5 @@ export function startServer() {
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isDirectRun) startServer();
+
+export default app;

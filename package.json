@@ -3,6 +3,9 @@
   "private": true,
   "version": "2.0.0",
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "concurrently -k -n API,WEB -c yellow,cyan \"node server/index.mjs\" \"vite\"",
     "dev:api": "node server/index.mjs",

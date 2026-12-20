@@ -5,13 +5,17 @@
 //  - gemini-3-pro-image-preview       (Nano Banana Pro · Chất lượng Lookbook Studio)
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
-const ENV_LOCAL_PATH = path.join(ROOT_DIR, '.env.local');
+const ENV_LOCAL_PATH =
+  process.env.VERCEL === '1'
+    ? path.join(os.tmpdir(), '.fitmate-env.local')
+    : path.join(ROOT_DIR, '.env.local');
 const ENV_PATH = path.join(ROOT_DIR, '.env');
 
 export const GEMINI_IMAGE_MODELS = [
@@ -116,7 +120,11 @@ export function saveGeminiConfig({ apiKey, model }) {
   runtimePreferredModel = nextModel;
   lines.push(`GEMINI_IMAGE_MODEL=${nextModel}`);
 
-  fs.writeFileSync(ENV_LOCAL_PATH, lines.join('\n') + '\n', 'utf-8');
+  try {
+    fs.writeFileSync(ENV_LOCAL_PATH, lines.join('\n') + '\n', 'utf-8');
+  } catch {
+    // On read-only serverless environments, runtimeApiKey remains active in memory
+  }
   return getActiveGeminiConfig();
 }
 

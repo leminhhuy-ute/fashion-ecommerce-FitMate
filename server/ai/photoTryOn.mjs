@@ -23,7 +23,7 @@ const CACHE_TTL_MS = 30 * 60 * 1000;
  * Resolves either a local `/images/...` path or a base64 `data:image/...` URL to a local file path.
  * Returns `{ filePath, hashSeed, cleanup }` where `cleanup()` deletes any temporary file created.
  */
-function resolveImageToLocalFile(src, prefix = 'img') {
+async function resolveImageToLocalFile(src, prefix = 'img', reqOrigin = '') {
   if (!src || typeof src !== 'string') return null;
   const trimmed = src.trim();
 
@@ -31,15 +31,45 @@ function resolveImageToLocalFile(src, prefix = 'img') {
     const cleanRel = trimmed.replace(/^\/+/, '');
     const fullPath = path.resolve(PUBLIC_DIR, cleanRel);
     const imagesRoot = path.resolve(PUBLIC_DIR, 'images');
-    if (!fullPath.startsWith(imagesRoot) || !fs.existsSync(fullPath)) {
-      return null;
+    if (fullPath.startsWith(imagesRoot) && fs.existsSync(fullPath)) {
+      const stat = fs.statSync(fullPath);
+      return {
+        filePath: fullPath,
+        hashSeed: `${fullPath}:${stat.size}:${stat.mtimeMs}`,
+        cleanup: () => {},
+      };
     }
-    const stat = fs.statSync(fullPath);
-    return {
-      filePath: fullPath,
-      hashSeed: `${fullPath}:${stat.size}:${stat.mtimeMs}`,
-      cleanup: () => {},
-    };
+
+    // On Vercel Serverless Functions, public/ static assets are served by Vercel CDN (not bundled in Lambda).
+    // Fetch cleanly from the live deployment origin into /tmp so Gemini HD Photo Try-On works seamlessly!
+    const baseOrigin =
+      reqOrigin ||
+      (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '');
+    if (baseOrigin) {
+      try {
+        const res = await fetch(`${baseOrigin}${trimmed}`, { signal: AbortSignal.timeout(10000) });
+        if (res.ok) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          const ext = path.extname(trimmed) || '.jpg';
+          const tmpFile = path.join(
+            os.tmpdir(),
+            `fitmate_${prefix}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`
+          );
+          fs.writeFileSync(tmpFile, buf);
+          const hashSeed = crypto.createHash('sha256').update(buf).digest('hex');
+          return {
+            filePath: tmpFile,
+            hashSeed,
+            cleanup: () => {
+              try {
+                if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+              } catch {}
+            },
+          };
+        }
+      } catch {}
+    }
+    return null;
   }
 
   const dataUrlMatch = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
@@ -129,7 +159,7 @@ function resolveCutoutIfAvailable(imageSrc) {
   return null;
 }
 
-export async function runPhotoVirtualTryOn(payload, db) {
+export async function runPhotoVirtualTryOn(payload, db, reqOrigin = '') {
   const startedAt = Date.now();
   const {
     personImage,
@@ -140,10 +170,12 @@ export async function runPhotoVirtualTryOn(payload, db) {
     quality = 'balanced',
     geminiModel,
   } = payload || {};
-  const isGeminiMode = quality === 'gemini';
-  const isInstantLocal = quality === 'instant';
+  const isVercelCloud = process.env.VERCEL === '1';
+  const hasGeminiKey = Boolean(getActiveGeminiConfig()?.apiKey);
+  const isGeminiMode = quality === 'gemini' || (isVercelCloud && hasGeminiKey);
+  const isInstantLocal = quality === 'instant' && !isGeminiMode;
 
-  const personResolved = resolveImageToLocalFile(personImage, 'person');
+  const personResolved = await resolveImageToLocalFile(personImage, 'person', reqOrigin);
   if (!personResolved) {
     return {
       ok: false,
@@ -169,7 +201,7 @@ export async function runPhotoVirtualTryOn(payload, db) {
       const chosenName =
         (garmentNameOverrides && typeof garmentNameOverrides[pid] === 'string' && garmentNameOverrides[pid]) ||
         found.name;
-      const gRes = resolveImageToLocalFile(chosenImgSrc, `garment_${found.id}`);
+      const gRes = await resolveImageToLocalFile(chosenImgSrc, `garment_${found.id}`, reqOrigin);
       if (gRes) {
         cleanupList.push(gRes.cleanup);
         garments.push({
@@ -185,7 +217,7 @@ export async function runPhotoVirtualTryOn(payload, db) {
 
     for (const ci of customItems) {
       if (garments.length >= (isGeminiMode ? 5 : 3)) break;
-      const gRes = resolveImageToLocalFile(ci?.image, 'custom_garment');
+      const gRes = await resolveImageToLocalFile(ci?.image, 'custom_garment', reqOrigin);
       if (gRes) {
         cleanupList.push(gRes.cleanup);
         garments.push({
@@ -303,6 +335,16 @@ export async function runPhotoVirtualTryOn(payload, db) {
         garmentsApplied: garments.map((g) => ({ id: g.id, name: g.name, category: g.category })),
         disclaimer:
           'Ảnh mặc thử độ nét cao được dựng bởi Google Gemini Nano Banana. FitMate hỗ trợ đổi size/màu tận nơi trong 15 ngày nếu chưa vừa ý.',
+      };
+    }
+
+    if (isVercelCloud && !isGeminiMode) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'CLOUD_TRYON_NEEDS_GEMINI',
+        error:
+          'Trên môi trường Cloud Vercel, chế độ ghép ảnh HD sử dụng Google Gemini Nano Banana. Bạn hãy chuyển sang tab "Camera Live AR" (chạy tức thì 100% trên trình duyệt, 0đ) hoặc cấu hình GEMINI_API_KEY trong mục Quản trị để bật Ghép ảnh AI HD.',
       };
     }
 

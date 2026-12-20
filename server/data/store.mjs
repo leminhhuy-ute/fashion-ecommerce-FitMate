@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,6 +16,8 @@ const __dirname = path.dirname(__filename);
 const LEGACY_JSON_PATH = path.join(__dirname, 'db.json');
 const SQLITE_PATH = process.env.FITMATE_DB_PATH
   ? path.resolve(process.env.FITMATE_DB_PATH)
+  : process.env.VERCEL === '1'
+  ? path.join(os.tmpdir(), 'fitmate.db')
   : path.join(__dirname, 'fitmate.db');
 
 let sqliteConn = null;
