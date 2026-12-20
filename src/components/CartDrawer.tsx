@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import type { Product } from '../types';
+import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   X,
@@ -7,15 +8,9 @@ import {
   Trash2,
   ShoppingBag,
   ArrowRight,
-  Truck,
-  CheckCircle2,
-  Sparkles,
-  Tag,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { formatVnd } from '../lib/api';
-
-const FREESHIP_THRESHOLD = 399000;
+import { api, formatVnd, type CheckoutQuote } from '../lib/api';
 
 export function CartDrawer() {
   const navigate = useNavigate();
@@ -24,7 +19,10 @@ export function CartDrawer() {
     products,
     cartOpen,
     setCartOpen,
-    addToCart,
+    addManyToCart,
+    appliedVoucher,
+    meta,
+    user,
     updateCartQty,
     changeCartItemSize,
     removeFromCart,
@@ -32,28 +30,35 @@ export function CartDrawer() {
   } = useApp();
   const vi = lang === 'vi';
 
-  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
-  const totalQty = cart.reduce((s, i) => s + i.quantity, 0);
-  const comboUnlocked = cart.length >= 2 || totalQty >= 2;
-  const comboDiscount = cart.length >= 2 ? Math.round(subtotal * 0.05) : 0;
-  const freeShip = subtotal >= FREESHIP_THRESHOLD;
-  const missingForFreeShip = Math.max(0, FREESHIP_THRESHOLD - subtotal);
-  const freeShipPct = Math.min(100, Math.round((subtotal / FREESHIP_THRESHOLD) * 100));
-  const shipping = cart.length === 0 ? 0 : freeShip ? 0 : 25000;
-  const total = Math.max(0, subtotal - comboDiscount + shipping);
-
-  // Smart cross-sell add-ons not yet in cart (preferring easy add-ons 99K–350K to unlock Freeship & Combo!)
-  const upsellItems = useMemo(() => {
-    const inCartIds = new Set(cart.map((c) => c.productId));
-    return products
-      .filter((p) => p.inStock && !inCartIds.has(p.id) && p.price <= 360000)
-      .sort((a, b) => {
-        const aAcc = a.category === 'accessory' ? 0 : 1;
-        const bAcc = b.category === 'accessory' ? 0 : 1;
-        return aAcc - bAcc || a.price - b.price;
-      })
-      .slice(0, 3);
-  }, [products, cart]);
+  const totalQty = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const itemsJson = JSON.stringify(cart.map(({ productId, size, quantity, color, colorSlug }) =>
+    ({ productId, size, quantity, color, colorSlug })));
+  const cartIds = JSON.stringify([...new Set(cart.map((line) => line.productId))]);
+  const quoteKey = JSON.stringify([user?.id, itemsJson, appliedVoucher]);
+  const [recommendations, setRecommendations] = useState<{ key: string; products: Product[] } | null>(null);
+  const [pricing, setPricing] = useState<{ key: string; quote?: CheckoutQuote; error?: string } | null>(null);
+  useEffect(() => {
+    if (!cartOpen || !cart.length) return;
+    let active = true;
+    api.getCheckoutQuote({ items: JSON.parse(itemsJson), promoCode: appliedVoucher }).then(
+      (quote) => { if (active) setPricing({ key: quoteKey, quote }); },
+      (error: Error) => { if (active) setPricing({ key: quoteKey, error: error.message }); }
+    );
+    return () => { active = false; };
+  }, [cartOpen, cart.length, itemsJson, appliedVoucher, quoteKey]);
+  useEffect(() => {
+    if (!cartOpen || cartIds === '[]') return;
+    let active = true;
+    api.getCartRecommendations(JSON.parse(cartIds)).then(({ products }) => {
+      if (active) setRecommendations({ key: cartIds, products });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [cartOpen, cartIds]);
+  const quote = pricing?.key === quoteKey ? pricing.quote : undefined;
+  const quoteError = pricing?.key === quoteKey ? pricing.error : undefined;
+  const upsellItems = recommendations?.key === cartIds ? recommendations.products : [];
+  const threshold = meta?.checkoutPolicy?.freeShippingThreshold;
+  const missing = threshold && quote ? Math.max(0, threshold - quote.subtotal) : 0;
 
   if (!cartOpen) return null;
 
@@ -82,58 +87,13 @@ export function CartDrawer() {
           </button>
         </div>
 
-        {/* Coolmate-style Dynamic Freeship & Combo Progress Bar */}
-        <div className="border-b border-[#E5E7EB] bg-[#F8F9FB] px-5 py-3 space-y-2">
-          <div className="flex items-center justify-between gap-2 text-[12.5px]">
-            {freeShip ? (
-              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                {vi ? 'Đơn hàng đã được Miễn phí vận chuyển!' : 'Free nationwide shipping unlocked!'}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#141722]">
-                <Truck className="h-4 w-4 shrink-0 text-[#2F45C5]" />
-                {vi ? (
-                  <>
-                    Mua thêm <strong className="price-num font-extrabold text-[#2F45C5]">{formatVnd(missingForFreeShip)}</strong> để được{' '}
-                    <strong>Freeship 0đ</strong>
-                  </>
-                ) : (
-                  <>
-                    Add <strong className="price-num font-extrabold text-[#2F45C5]">{formatVnd(missingForFreeShip)}</strong> for{' '}
-                    <strong>Free Shipping</strong>
-                  </>
-                )}
-              </span>
-            )}
-            <span className="price-num text-[11.5px] font-bold text-[#596070]">{freeShipPct}%</span>
-          </div>
-
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                freeShip ? 'bg-emerald-600' : 'bg-[#141722]'
-              }`}
-              style={{ width: `${freeShipPct}%` }}
-            />
-          </div>
-
-          <div className="flex items-center justify-between text-[11.5px]">
-            <span className={comboUnlocked ? 'font-bold text-emerald-700' : 'text-[#596070]'}>
-              {cart.length >= 3 || totalQty >= 3
-                ? vi
-                  ? '✓ Đủ 3 món — Nhập OUTFITCOMBO tại thanh toán để giảm mạnh 12%!'
-                  : '✓ 3+ items — Apply OUTFITCOMBO at checkout for 12% off!'
-                : comboUnlocked
-                ? vi
-                  ? '✓ Đã mở khóa Combo -5% (Thêm 1 món để dùng OUTFITCOMBO -12%)'
-                  : '✓ 5% Bundle active (Add 1 more for OUTFITCOMBO -12%)'
-                : vi
-                ? 'Thêm 1 sản phẩm khác để mở khóa ưu đãi Combo giảm đến 12%'
-                : 'Add 1 more item to unlock up to 12% bundle savings'}
-            </span>
-          </div>
-        </div>
+        {quote && threshold && (
+          <p className="border-b border-[#E5E7EB] bg-[#F8F9FB] px-5 py-3 text-[13px]">
+            {quote.shippingFee === 0
+              ? (vi ? 'Miễn phí giao tiêu chuẩn' : 'Free standard shipping')
+              : (vi ? 'Mua thêm ' : 'Add ') + formatVnd(missing) + (vi ? ' để được miễn phí giao tiêu chuẩn' : ' for free standard shipping')}
+          </p>
+        )}
 
         {/* Cart Items + Cross-sell */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
@@ -278,92 +238,39 @@ export function CartDrawer() {
             </div>
           )}
 
-          {/* Smart In-Cart Cross-Sell Shelf ("Mua kèm ưu đãi / Đủ Freeship") */}
           {upsellItems.length > 0 && (
-            <div className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[12px] font-extrabold uppercase tracking-wide text-[#141722]">
-                  <Sparkles className="h-3.5 w-3.5 text-[#2F45C5]" />
-                  {freeShip
-                    ? vi
-                      ? 'Gợi ý phối kèm giá tốt'
-                      : 'Complete your look'
-                    : vi
-                    ? 'Mua kèm để mở khóa Freeship'
-                    : 'Add to unlock Free Shipping'}
-                </span>
-                <Tag className="h-3.5 w-3.5 text-[#596070]" />
-              </div>
-
-              <div className="space-y-2">
-                {upsellItems.map((up) => (
-                  <div
-                    key={up.id}
-                    className="flex items-center gap-2.5 rounded-lg border border-[#E5E7EB] bg-white p-2"
-                  >
-                    <Link
-                      to={`/product/${up.id}`}
-                      onClick={() => setCartOpen(false)}
-                      className="shrink-0"
-                    >
-                      <img
-                        src={up.image}
-                        alt={up.name}
-                        className="h-12 w-10 rounded object-cover object-top bg-[#F4F5F7]"
-                      />
-                    </Link>
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        to={`/product/${up.id}`}
-                        onClick={() => setCartOpen(false)}
-                        className="block truncate text-[12.5px] font-bold text-[#141722] hover:text-[#2F45C5]"
-                      >
-                        {up.name}
-                      </Link>
-                      <p className="price-num text-[12px] font-extrabold text-[#596070]">
-                        {formatVnd(up.price)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => addToCart(up, undefined, 1, 'cart-upsell')}
-                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-[#141722] px-2.5 text-[11.5px] font-bold text-[#141722] hover:bg-[#141722] hover:text-white transition cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" />
-                      <span>{vi ? 'Thêm' : 'Add'}</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <section className="space-y-3 rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] p-3">
+              <h3 className="text-sm font-bold">{vi ? 'Phối cùng món trong giỏ' : 'Complete your look'}</h3>
+              {upsellItems.map((product) => (
+                <Link key={product.id} to={'/product/' + product.id} onClick={() => setCartOpen(false)}
+                  className="flex items-center gap-2 text-sm">
+                  <img src={product.image} alt="" className="h-12 w-10 rounded object-cover" />
+                  <span><strong>{product.name}</strong><br />{formatVnd(product.price)}</span>
+                </Link>
+              ))}
+              <button type="button" className="btn-secondary w-full" onClick={() => addManyToCart(upsellItems, 'cart-bundle')}>
+                {vi ? 'Chọn món mua kèm' : 'Choose matching items'}
+              </button>
+            </section>
           )}
         </div>
 
         {/* Sticky Checkout Summary Footer */}
         {cart.length > 0 && (
           <div className="border-t border-[#E5E7EB] bg-white px-5 py-4 space-y-3 shadow-[0_-4px_16px_rgba(20,23,34,0.04)]">
-            <div className="space-y-1.5 text-[13.5px]">
-              <div className="flex justify-between text-[#596070]">
-                <span>{vi ? 'Tạm tính' : 'Subtotal'}</span>
-                <span className="price-num font-semibold text-[#141722]">{formatVnd(subtotal)}</span>
-              </div>
-              {comboDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700 font-semibold">
-                  <span>{vi ? 'Ưu đãi Combo (-5%)' : 'Bundle Savings (-5%)'}</span>
-                  <span className="price-num">-{formatVnd(comboDiscount)}</span>
+            {quote && (
+              <dl className="space-y-1 text-sm">
+                <div className="flex justify-between"><dt>{vi ? 'Tiền hàng' : 'Subtotal'}</dt><dd>{formatVnd(quote.subtotal)}</dd></div>
+                {quote.discount > 0 && <div className="flex justify-between text-green-800">
+                  <dt>{vi ? 'Ưu đãi' : 'Discount'}</dt><dd>−{formatVnd(quote.discount)}</dd>
+                </div>}
+                <div className="flex justify-between"><dt>{vi ? 'Phí giao tiêu chuẩn' : 'Standard shipping'}</dt><dd>{formatVnd(quote.shippingFee)}</dd></div>
+                <div className="flex justify-between border-t border-[#E5E7EB] pt-2 font-bold">
+                  <dt>{vi ? 'Tạm tính' : 'Estimated total'}</dt><dd>{formatVnd(quote.total)}</dd>
                 </div>
-              )}
-              <div className="flex justify-between text-[#596070]">
-                <span>{vi ? 'Phí vận chuyển' : 'Shipping'}</span>
-                <span className={`price-num font-semibold ${shipping === 0 ? 'text-emerald-700' : 'text-[#141722]'}`}>
-                  {shipping === 0 ? (vi ? 'Miễn phí' : 'Free') : formatVnd(shipping)}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-[#E5E7EB] pt-2.5 font-heading text-[16px] font-extrabold text-[#141722]">
-                <span>{vi ? 'Tổng thanh toán' : 'Total'}</span>
-                <span className="price-num text-[19px] text-[#2F45C5]">{formatVnd(total)}</span>
-              </div>
-            </div>
+              </dl>
+            )}
+            {quoteError && <p role="alert" className="text-sm text-red-700">{quoteError}</p>}
 
             <button
               type="button"

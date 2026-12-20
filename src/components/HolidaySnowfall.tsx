@@ -51,7 +51,7 @@ export function HolidaySnowfall() {
   if (!enabled) return null;
 
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[35] overflow-hidden select-none">
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[35] overflow-hidden select-none motion-reduce:hidden">
       {FLAKES.map((f) => (
         <span
           key={f.id}

@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { catalogDate, collections } from '../../server/services/catalogPages.mjs';
+import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
+import { FirstOrderOffer } from '../components/home/FirstOrderOffer';
 import { HeroBannerCarousel } from '../components/home/HeroBannerCarousel';
 import { api, formatVnd } from '../lib/api';
 import type { FlashSaleConfig } from '../types';
@@ -69,7 +71,7 @@ export function HomePage() {
   const [newTab, setNewTab] = useState<'all' | 'nam' | 'nu'>('all');
   const [bestTab, setBestTab] = useState<'bestseller' | 'flash' | 'nam' | 'nu'>('bestseller');
   const [flashSaleConfig, setFlashSaleConfig] = useState<FlashSaleConfig | null>(null);
-  const [dealSecondsLeft, setDealSecondsLeft] = useState(4 * 3600 + 38 * 60 + 45);
+  const [dealSecondsLeft, setDealSecondsLeft] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -81,7 +83,7 @@ export function HomePage() {
         setFlashSaleConfig(cfg);
         if (cfg.endsAt) {
           const diff = Math.max(0, Math.floor((new Date(cfg.endsAt).getTime() - Date.now()) / 1000));
-          if (diff > 0) setDealSecondsLeft(diff);
+          setDealSecondsLeft(diff);
         }
       })
       .catch(() => {});
@@ -92,7 +94,7 @@ export function HomePage() {
 
   useEffect(() => {
     const tick = window.setInterval(() => {
-      setDealSecondsLeft((s) => (s > 0 ? s - 1 : 4 * 3600));
+      setDealSecondsLeft((seconds) => Math.max(0, seconds - 1));
     }, 1000);
     return () => window.clearInterval(tick);
   }, []);
@@ -105,36 +107,33 @@ export function HomePage() {
         : newTab === 'nu'
         ? inStock.filter((p) => p.gender === 'nu')
         : inStock;
-    return [...filtered].reverse().slice(0, 4);
+    return [...filtered].sort((a, b) => catalogDate(b) - catalogDate(a)).slice(0, 4);
   }, [products, newTab]);
+
+  const hasDatedArrivals = newArrivals.some((product) => catalogDate(product) > 0);
 
   const flashDeals = useMemo(() => {
     const configuredIds = flashSaleConfig?.productIds || [];
     const picked = configuredIds
       .map((id) => products.find((p) => p.id === id))
       .filter((p): p is NonNullable<typeof p> => Boolean(p && p.inStock));
-    if (picked.length >= 4) return picked.slice(0, 4);
-    const pickedIds = new Set(picked.map((p) => p.id));
-    const fallback = products
-      .filter((p) => p.inStock && p.originalPrice > p.price && !pickedIds.has(p.id))
-      .sort(
-        (a, b) =>
-          (b.originalPrice - b.price) / b.originalPrice - (a.originalPrice - a.price) / a.originalPrice
-      );
-    return [...picked, ...fallback].slice(0, 4);
+    return picked.filter((product) => product.originalPrice > product.price).slice(0, 4);
   }, [products, flashSaleConfig]);
 
+  const flashActive = flashSaleConfig?.enabled === true && dealSecondsLeft > 0 && flashDeals.length > 0;
+  const featuredTab = bestTab === 'flash' && !flashActive ? 'bestseller' : bestTab;
+
   const bestSellers = useMemo(() => {
-    if (bestTab === 'flash') return flashDeals;
+    if (featuredTab === 'flash') return flashDeals;
     const inStock = products.filter((p) => p.inStock);
     const filtered =
-      bestTab === 'nam'
+      featuredTab === 'nam'
         ? inStock.filter((p) => p.gender === 'nam')
-        : bestTab === 'nu'
+        : featuredTab === 'nu'
         ? inStock.filter((p) => p.gender === 'nu')
         : inStock;
     return [...filtered].sort((a, b) => b.soldCount - a.soldCount).slice(0, 4);
-  }, [products, bestTab, flashDeals]);
+  }, [products, featuredTab, flashDeals]);
 
   const videoShowcase = useMemo(
     () => products.filter((p) => p.inStock && p.reviewVideo).slice(0, 4),
@@ -152,15 +151,20 @@ export function HomePage() {
 
   return (
     <div className="bg-white text-[#141722] pb-20">
-      {/* =================================================================
-          1. MULTI-LAYOUT CHRISTMAS 2026 EDITORIAL HERO CAROUSEL
-      ================================================================= */}
-      <HeroBannerCarousel vi={vi} />
+      <HeroBannerCarousel vi={vi} products={products} />
+      <nav aria-label={vi ? 'Mua theo nhu cầu' : 'Shop by occasion'}
+        className="mx-auto flex max-w-[1440px] flex-wrap gap-2 px-4 pt-4 sm:px-6 lg:px-10">
+        {Object.entries(collections).map(([url, collection]) => (
+          <Link key={url} to={url} className="rounded-full border border-[#D8DCE5] px-3.5 py-2 text-sm font-semibold hover:border-[#141722]">
+            {vi ? collection.title : collection.titleEn}
+          </Link>
+        ))}
+      </nav>
 
       {/* =================================================================
           2. QUIET QUICK-CATEGORY STRIP (WITH FESTIVE XMAS LEAD CIRCLE)
       ================================================================= */}
-      <section className="mx-auto max-w-[1440px] border-b border-[#EFEFF2] px-4 py-7 sm:px-6 lg:px-10">
+      <section className="mx-auto max-w-[1440px] border-b border-[#EFEFF2] px-4 py-4 sm:px-6 sm:py-6 lg:px-10">
         <div className="flex items-center justify-start sm:justify-center gap-5 sm:gap-8 overflow-x-auto pb-1 no-scrollbar">
           {QUICK_STORY_CIRCLES.map((item: any) => (
             <Link
@@ -202,7 +206,7 @@ export function HomePage() {
         <div className="flex flex-wrap items-baseline justify-between gap-4 mb-6">
           <div className="flex flex-wrap items-baseline gap-6">
             <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
-              {vi ? 'Mới về' : 'New Arrivals'}
+              {hasDatedArrivals ? (vi ? 'Mới về' : 'New arrivals') : (vi ? 'Mẫu nổi bật' : 'Featured styles')}
             </h2>
             <div className="flex items-center gap-5 text-[14.5px]">
               {[
@@ -227,7 +231,7 @@ export function HomePage() {
           </div>
 
           <Link
-            to="/shop"
+            to={hasDatedArrivals ? "/shop?sort=newest" : "/shop"}
             className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#141722] hover:text-[#2F45C5] transition"
           >
             <span>{vi ? 'Xem tất cả' : 'View all'}</span>
@@ -372,7 +376,7 @@ export function HomePage() {
         <div className="flex flex-wrap items-baseline justify-between gap-4 mb-6">
           <div className="flex flex-wrap items-baseline gap-6">
             <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
-              {bestTab === 'flash'
+              {featuredTab === 'flash'
                 ? flashSaleConfig?.title || (vi ? 'Ưu đãi giờ vàng' : 'Flash Deals')
                 : vi
                 ? 'Bán chạy'
@@ -381,7 +385,7 @@ export function HomePage() {
             <div className="flex items-center gap-5 text-[14.5px] overflow-x-auto no-scrollbar">
               {[
                 { key: 'bestseller' as const, label: vi ? 'Tất cả' : 'All' },
-                ...(flashSaleConfig?.enabled !== false
+                ...(flashActive
                   ? [{ key: 'flash' as const, label: vi ? 'Ưu đãi giờ vàng' : 'Flash Deals' }]
                   : []),
                 { key: 'nam' as const, label: vi ? 'Nam' : 'Men' },
@@ -392,7 +396,7 @@ export function HomePage() {
                   type="button"
                   onClick={() => setBestTab(t.key)}
                   className={`shrink-0 pb-1 transition cursor-pointer ${
-                    bestTab === t.key
+                    featuredTab === t.key
                       ? 'border-b-2 border-[#141722] font-bold text-[#141722]'
                       : 'text-[#6B7280] hover:text-[#141722]'
                   }`}
@@ -402,7 +406,7 @@ export function HomePage() {
               ))}
             </div>
 
-            {bestTab === 'flash' && (
+            {featuredTab === 'flash' && (
               <span className="price-num inline-flex items-center gap-1.5 rounded-full bg-[#9E1D15] px-3 py-1 text-[12px] font-bold text-[#FFF8EE]">
                 <Snowflake className="h-3.5 w-3.5 text-[#FDE68A]" />
                 <span>XMAS DEAL</span>
@@ -416,7 +420,7 @@ export function HomePage() {
           </div>
 
           <Link
-            to={bestTab === 'flash' ? '/shop?promo=true' : '/shop?sort=bestseller'}
+            to={featuredTab === 'flash' ? '/shop?promo=true' : '/shop?sort=bestseller'}
             className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#141722] hover:text-[#2F45C5] transition"
           >
             <span>{vi ? 'Xem tất cả' : 'View all'}</span>
@@ -431,129 +435,18 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* =================================================================
-          7. UNIFIED FITMATE STUDIO SHOWCASE (ALL 6 SMART TOOLS IN 1 PLACE)
-      ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-4 pb-6 sm:px-6 lg:px-10">
-        <div className="flex flex-col justify-between gap-3 border-t border-[#EFEFF2] pt-12 md:flex-row md:items-end mb-6">
+      <section className="mx-auto max-w-[1440px] px-4 pt-12 sm:px-6 lg:px-10">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E6E8EF] bg-[#F8FAFD] p-5">
           <div>
-            <p className="inline-flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.16em] text-[#2F45C5]">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>FITMATE STUDIO · 6 CÔNG CỤ TRONG 1</span>
+            <h2 className="font-heading text-lg font-extrabold">FitMate Studio</h2>
+            <p className="mt-1 text-sm text-[#596070]">
+              {vi ? 'Gợi ý phối đồ theo dịp và ngân sách.' : 'Outfit ideas by occasion and budget.'}
             </p>
-            <h2 className="mt-1 editorial-display text-[26px] sm:text-[34px] font-extrabold text-[#141722]">
-              {vi ? 'Phối Đồ, Thử Đồ & Xếp Tủ Đồ Tại 1 Chỗ' : 'Style, Try On & Pack in One Studio'}
-            </h2>
           </div>
-
-          <Link
-            to="/studio"
-            className="inline-flex shrink-0 items-center gap-1.5 text-[13.5px] font-bold text-[#141722] hover:text-[#2F45C5] transition"
-          >
-            <span>{vi ? 'Mở FitMate Studio' : 'Open FitMate Studio'}</span>
-            <ArrowUpRight className="h-4 w-4" />
+          <Link to="/studio" className="btn-secondary inline-flex items-center gap-2">
+            {vi ? 'Khám phá Studio' : 'Explore Studio'}
+            <ArrowRight className="h-4 w-4" />
           </Link>
-        </div>
-
-        {/* Top 2 Hero Studio Cards: Virtual Try-On + AI Stylist */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Link
-            to="/fitting-room?mode=ai-photo"
-            className="group relative block h-[320px] lg:h-[380px] overflow-hidden rounded-xl bg-[#141722]"
-          >
-            <img
-              src="/images/lookbook-campus.jpg"
-              alt="Phòng Thử Đồ Trực Tuyến FITMATE"
-              loading="lazy"
-              className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/72 via-black/15 to-transparent" />
-            <div className="absolute bottom-7 left-7 sm:bottom-8 sm:left-9 text-white">
-              <h3 className="font-heading text-[24px] sm:text-[30px] font-extrabold tracking-tight">
-                {vi ? 'Phòng Thử Đồ Trực Tuyến' : 'Virtual Fitting Studio'}
-              </h3>
-              <p className="mt-1 text-[13.5px] text-white/85">
-                {vi ? 'Ướm thử áo & quần trực tiếp trên ảnh cá nhân hoặc Camera' : 'Preview fits directly on your photo or camera'}
-              </p>
-              <span className="mt-3 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
-                <span>{vi ? 'Thử đồ ngay' : 'Try on now'}</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </span>
-            </div>
-          </Link>
-
-          <Link
-            to="/stylist"
-            className="group relative block h-[320px] lg:h-[380px] overflow-hidden rounded-xl bg-[#141722]"
-          >
-            <img
-              src="/images/hero-freshblue.jpg"
-              alt="Gợi Ý Phối Đồ Cùng Tủ Đồ FITMATE"
-              loading="lazy"
-              className="h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/72 via-black/15 to-transparent" />
-            <div className="absolute bottom-7 left-7 sm:bottom-8 sm:left-9 text-white">
-              <h3 className="font-heading text-[24px] sm:text-[30px] font-extrabold tracking-tight">
-                {vi ? 'Phối Đồ AI Cùng Tủ Đồ' : 'Smart Wardrobe Styling'}
-              </h3>
-              <p className="mt-1 text-[13.5px] text-white/85">
-                {vi ? 'Chọn đúng món còn thiếu theo dịp, phong cách & ngân sách' : 'Match new arrivals with pieces you own'}
-              </p>
-              <span className="mt-3 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[13.5px] font-semibold">
-                <span>{vi ? 'Gợi ý phối đồ' : 'Style now'}</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </span>
-            </div>
-          </Link>
-        </div>
-
-        {/* Bottom 4 Compact Studio Utilities (No separate scattered section below!) */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              to: '/closet',
-              icon: Shirt,
-              title: vi ? 'Tủ Đồ & Capsule' : 'Closet & Capsule',
-              desc: vi ? 'Lưu đồ sẵn có, lịch mặc 7 ngày & so sánh độ dễ phối.' : 'Saved closet, 7-day plan & versatility check.',
-            },
-            {
-              to: '/trip-packer',
-              icon: Luggage,
-              title: vi ? 'Xếp Vali Du Lịch' : 'Smart Trip Packer',
-              desc: vi ? 'Lên hành lý theo thời tiết Đà Lạt, Phú Quốc, Hà Nội.' : 'Weather-smart packing list by destination.',
-            },
-            {
-              to: '/poll',
-              icon: QrCode,
-              title: vi ? 'Bình Chọn Qua QR' : 'Live QR Outfit Poll',
-              desc: vi ? 'Phân vân 2 bộ? Tạo mã QR để bạn bè chọn trực tiếp.' : 'Put Look A vs B and vote live via QR.',
-            },
-            {
-              to: '/look-finder',
-              icon: ScanSearch,
-              title: vi ? 'Tìm Đồ Qua Ảnh' : 'Shop by Photo',
-              desc: vi ? 'Tải ảnh outfit yêu thích tìm ngay mẫu tương đồng.' : 'Upload inspiration photo to match items.',
-            },
-          ].map((tool) => (
-            <Link
-              key={tool.to}
-              to={tool.to}
-              className="group flex items-start gap-3.5 rounded-xl border border-[#E6E8EF] bg-[#FAFAFB] p-4 hover:border-[#141722] hover:bg-white transition"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#141722] text-white group-hover:bg-[#2F45C5] transition">
-                <tool.icon className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="font-heading text-[14.5px] font-extrabold text-[#141722] group-hover:text-[#2F45C5] transition">
-                  {tool.title}
-                </p>
-                <p className="mt-0.5 text-[12.5px] leading-snug text-[#5C6274]">
-                  {tool.desc}
-                </p>
-              </div>
-            </Link>
-          ))}
         </div>
       </section>
 
@@ -637,6 +530,10 @@ export function HomePage() {
         </section>
       )}
 
+      <div className="mx-auto max-w-[1440px] px-4 pt-10 sm:px-6 lg:px-10">
+        <FirstOrderOffer vi={vi} />
+      </div>
+
       {/* Compact Online-Only Trust Footnote Banner (Replaces scattered duplicate feature bento) */}
       <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-10">
         <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E8EF] bg-[#FAFAFB] p-6 sm:p-8 md:flex-row md:items-center">
@@ -646,8 +543,8 @@ export function HomePage() {
             </h2>
             <p className="text-[14px] text-[#5C6274]">
               {vi
-                ? 'Kiểm hàng trước khi thanh toán COD · Giao hỏa tốc 2H TP.HCM · Tra cứu đơn và đổi trả chỉ mất 60 giây.'
-                : 'Inspect on COD arrival · 2H HCMC express · Track orders and request swaps in 60 seconds.'}
+                ? 'Thanh toán khi nhận hàng và tra cứu trực tuyến.'
+                : 'Pay on delivery and track orders online.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5 shrink-0">

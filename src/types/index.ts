@@ -72,6 +72,8 @@ export interface OutfitValueData {
 }
 
 export interface Product {
+  createdAt?: string;
+  releasedAt?: string;
   id: string;
   sku: string;
   brand?: string;

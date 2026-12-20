@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Snowflake } from 'lucide-react';
+import { formatVnd } from '../../lib/api';
+import type { Product } from '../../types';
 
 interface HeroBannerCarouselProps {
   vi: boolean;
+  products: Product[];
 }
 
 const SLIDE_THEMES: Array<{ id: string; lightControls: boolean }> = [
@@ -17,55 +20,37 @@ const SLIDE_THEMES: Array<{ id: string; lightControls: boolean }> = [
 const ALL_SHOES_LINEUP = [
   {
     id: 'prod-105',
-    name: 'AirFlex Obsidian',
-    price: '1.190.000đ',
     image: '/images/banners/shoe-cut-1.png',
-    to: '/product/prod-105',
     offsetClass: 'translate-y-7 xl:translate-y-9 -rotate-[8deg]',
     sizeClass: 'w-[148px] sm:w-[178px] lg:w-[196px] xl:w-[222px]',
   },
   {
     id: 'prod-106',
-    name: 'Heritage Cream',
-    price: '990.000đ',
     image: '/images/banners/shoe-cut-2.png',
-    to: '/product/prod-106',
     offsetClass: '-translate-y-4 xl:-translate-y-5 rotate-[5deg]',
     sizeClass: 'w-[145px] sm:w-[175px] lg:w-[192px] xl:w-[216px]',
   },
   {
     id: 'prod-107',
-    name: 'Porcelain Sky',
-    price: '1.050.000đ',
     image: '/images/banners/shoe-cut-3.png',
-    to: '/product/prod-107',
     offsetClass: '-translate-y-7 xl:-translate-y-9 -rotate-[4deg]',
     sizeClass: 'w-[145px] sm:w-[175px] lg:w-[192px] xl:w-[216px]',
   },
   {
     id: 'prod-103',
-    name: 'AirFlex Teal',
-    price: '1.150.000đ',
     image: '/images/banners/shoe-cut-4.png',
-    to: '/product/prod-103',
     offsetClass: 'translate-y-6 xl:translate-y-8 rotate-[6deg]',
     sizeClass: 'w-[148px] sm:w-[178px] lg:w-[196px] xl:w-[222px]',
   },
   {
     id: 'prod-104',
-    name: 'AirFlex Sunset',
-    price: '1.150.000đ',
     image: '/images/banners/shoe-cut-5.png',
-    to: '/product/prod-104',
     offsetClass: '-translate-y-9 xl:-translate-y-12 -rotate-[6deg]',
     sizeClass: 'w-[150px] sm:w-[180px] lg:w-[198px] xl:w-[224px]',
   },
   {
     id: 'prod-109',
-    name: 'Move Lilac Knit',
-    price: '1.090.000đ',
     image: '/images/banners/shoe-cut-6.png',
-    to: '/product/prod-109',
     offsetClass: 'translate-y-2 xl:translate-y-3 rotate-[4deg]',
     sizeClass: 'w-[145px] sm:w-[175px] lg:w-[192px] xl:w-[218px]',
   },
@@ -99,17 +84,19 @@ function PromoSparkle({ className }: { className?: string }) {
   );
 }
 
-export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
+export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
   const [slideIdx, setSlideIdx] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
-    if (paused) return;
+    if (hovered || focused) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const timer = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % SLIDE_THEMES.length);
+      if (!reducedMotion.matches) setSlideIdx((prev) => (prev + 1) % SLIDE_THEMES.length);
     }, 7000);
     return () => window.clearInterval(timer);
-  }, [paused]);
+  }, [hovered, focused]);
 
   const goPrev = () => setSlideIdx((prev) => (prev - 1 + SLIDE_THEMES.length) % SLIDE_THEMES.length);
   const goNext = () => setSlideIdx((prev) => (prev + 1) % SLIDE_THEMES.length);
@@ -118,16 +105,21 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
   return (
     <section
       className="relative w-full overflow-hidden bg-[#141722]"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      aria-label="Banner bộ sưu tập FITMATE"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+      }}
+      aria-label={vi ? 'Banner bộ sưu tập FITMATE' : 'FITMATE collection banners'}
     >
       <div className="relative h-[560px] sm:h-[560px] lg:h-[600px] w-full">
         {/* =================================================================
             SLIDE 1: FITMATE XMAS 2026 — FULL-OUTFIT K-STYLE ICONS (NO NAMES!)
         ================================================================= */}
         <div
-          className={`absolute inset-0 transition-opacity duration-300 ${
+          inert={slideIdx !== 0}
+          className={`absolute inset-0 motion-safe:transition-opacity duration-300 ${
             slideIdx === 0 ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
           }`}
           style={{
@@ -188,12 +180,12 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             />
           </svg>
 
-          <div className="relative mx-auto grid h-full max-w-[1440px] grid-cols-1 items-center gap-4 px-6 sm:px-10 lg:grid-cols-12 lg:px-14">
+          <div className="relative mx-auto grid h-full max-w-[1440px] grid-cols-1 content-center items-center gap-4 px-6 sm:px-10 lg:grid-cols-12 lg:content-stretch lg:px-14">
             {/* Left Copy */}
             <div className="lg:col-span-5 space-y-4 text-[#FFF8EE]">
               <span className="inline-flex items-center gap-2 rounded-full bg-[#FFF5E4] px-4 py-1.5 text-[12px] font-extrabold tracking-wide text-[#8E1C13] shadow-xs">
                 <Snowflake className="h-3.5 w-3.5" />
-                {vi ? 'Mùa lễ hội · 13.12 – 25.12' : 'Holiday Season · Dec 13 – Dec 25'}
+                {vi ? 'Mùa lễ hội' : 'Holiday Season'}
               </span>
 
               <h1 className="editorial-display text-[42px] sm:text-[54px] lg:text-[62px] font-black tracking-[-0.035em] leading-[1.01] text-[#FFF8EE]">
@@ -204,8 +196,8 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
 
               <p className="max-w-[440px] text-[14px] sm:text-[15.5px] leading-relaxed text-[#FFF8EE]/90">
                 {vi
-                  ? 'Cảm hứng phối đồ K-Style mùa lễ hội — ưu đãi lên đến 45% toàn hệ thống Online, Flash Deal 24/12 & 25/12 từ 199K.'
-                  : 'K-Style holiday outfit inspiration — up to 45% off sitewide online, Christmas Eve drops from 199K.'}
+                  ? 'Cảm hứng phối đồ K-Style mùa lễ hội cùng các thiết kế đang ưu đãi.'
+                  : 'Explore K-style holiday looks and designs on offer.'}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -213,25 +205,20 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
                   to="/shop?promo=true"
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#FFF8EE] px-7 text-[14px] font-extrabold text-[#141722] shadow-lg hover:bg-white transition"
                 >
-                  <span>{vi ? 'MUA NGAY' : 'SHOP NOW'}</span>
+                  <span>{vi ? 'XEM ƯU ĐÃI' : 'SHOP OFFERS'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
 
-              <p className="pt-1 text-[12px] font-medium text-[#F9DFBA]/90">
-                {vi
-                  ? 'Freeship đơn từ 399K · Giao hỏa tốc 2H TP.HCM · Đổi size tận nhà 15 ngày'
-                  : 'Free shipping ≥399K · 2H HCMC express · 15-day doorstep exchange'}
-              </p>
             </div>
 
             {/* Right: 3 Large Full-Outfit Editorial Cards (Clean photography — ZERO artist names below!) */}
-            <div className="relative hidden lg:flex lg:col-span-7 items-center justify-center h-[505px] xl:h-[525px] -mt-6">
+            <div className="relative flex items-center justify-center lg:col-span-7 lg:-mt-6 lg:h-[505px] xl:h-[525px]">
               {/* Left Tilted Outfit Card */}
               <Link
                 to="/shop?promo=true"
                 aria-label="Khám phá outfit Smart Tailoring mùa lễ hội"
-                className="group relative -mr-9 z-10 h-[400px] w-[250px] xl:h-[430px] xl:w-[272px] -rotate-[6deg] overflow-hidden rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30"
+                className="group relative -mr-9 z-10 hidden h-[400px] w-[250px] xl:h-[430px] xl:w-[272px] -rotate-[6deg] overflow-hidden rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30 lg:block"
               >
                 <img
                   src="/images/banners/artist-jungkook.jpg"
@@ -244,11 +231,12 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
               <Link
                 to="/shop?category=outerwear"
                 aria-label="Khám phá outfit áo khoác da lộn mùa lễ hội"
-                className="group relative z-20 h-[455px] w-[300px] xl:h-[480px] xl:w-[325px] overflow-hidden rounded-2xl border-2 border-white bg-[#1D232B] shadow-[0_30px_60px_-14px_rgba(0,0,0,0.52)] transition-transform duration-500 hover:scale-[1.02]"
+                className="group relative z-20 h-52 w-full max-w-[300px] sm:h-56 lg:h-[455px] lg:w-[300px] lg:max-w-none xl:h-[480px] xl:w-[325px] overflow-hidden rounded-2xl border-2 border-white bg-[#1D232B] shadow-[0_30px_60px_-14px_rgba(0,0,0,0.52)] transition-transform duration-500 hover:scale-[1.02]"
               >
                 <img
                   src="/images/banners/artist-keonho.jpg"
                   alt="Cảm hứng outfit áo khoác da lộn FITMATE"
+                  fetchPriority="high"
                   className="h-full w-full object-cover object-top"
                 />
               </Link>
@@ -257,7 +245,7 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
               <Link
                 to="/shop?brand=FITMATE%20URBAN"
                 aria-label="Khám phá outfit áo khoác da FITMATE URBAN"
-                className="group relative -ml-9 z-10 h-[400px] w-[250px] xl:h-[430px] xl:w-[272px] rotate-[5deg] overflow-hidden rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30"
+                className="group relative -ml-9 z-10 hidden h-[400px] w-[250px] xl:h-[430px] xl:w-[272px] rotate-[5deg] overflow-hidden rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30 lg:block"
               >
                 <img
                   src="/images/banners/artist-gdragon-2.jpg"
@@ -266,13 +254,6 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
                 />
               </Link>
 
-              {/* Circular Evergreen Holiday Sale Seal */}
-              <div className="pointer-events-none absolute right-2 xl:right-3 top-2 z-30 flex h-24 w-24 flex-col items-center justify-center rounded-full border-2 border-[#FFF8EE]/85 bg-[#4E7018] text-center text-[#FFF8EE] shadow-xl rotate-[8deg]">
-                <span className="text-[10px] font-bold uppercase tracking-wider leading-tight">
-                  {vi ? 'GIẢM ĐẾN' : 'UP TO'}
-                </span>
-                <span className="price-num font-heading text-[28px] font-black leading-none">45%</span>
-              </div>
             </div>
           </div>
         </div>
@@ -281,12 +262,14 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             SLIDE 2: KEPT ORIGINAL FITMATE ATELIER WOMENSWEAR BANNER
         ================================================================= */}
         <div
-          className={`absolute inset-0 transition-opacity duration-300 bg-[#F3EFE9] ${
+          inert={slideIdx !== 1}
+          className={`absolute inset-0 motion-safe:transition-opacity duration-300 bg-[#F3EFE9] ${
             slideIdx === 1 ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
           }`}
         >
           <img
             src="/images/banners/banner-womenswear.jpg"
+            loading="lazy"
             alt={vi ? 'FITMATE ATELIER — Thanh Lịch Tối Giản Chuẩn Phom Tôn Dáng' : 'FITMATE Atelier Tailored Womenswear'}
             className="h-full w-full object-cover object-right lg:object-center"
           />
@@ -326,7 +309,8 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             (Inspired by Reference Image 1 — 6 Real Transparent FitMate Sneakers)
         ================================================================= */}
         <div
-          className={`absolute inset-0 transition-opacity duration-300 bg-[#DCEEE9] ${
+          inert={slideIdx !== 2}
+          className={`absolute inset-0 motion-safe:transition-opacity duration-300 bg-[#DCEEE9] ${
             slideIdx === 2 ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
           }`}
         >
@@ -415,27 +399,34 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
 
             {/* Center Diagonal Wave Lineup of 6 Transparent FitMate Sneakers */}
             <div className="relative z-10 mx-auto my-auto grid w-full max-w-[1320px] grid-cols-3 lg:grid-cols-6 items-center justify-items-center gap-2 sm:gap-4 px-2 py-2">
-              {ALL_SHOES_LINEUP.map((shoe) => (
-                <Link
-                  key={shoe.id}
-                  to={shoe.to}
-                  aria-label={`${shoe.name} — ${shoe.price}`}
-                  className={`group relative flex flex-col items-center justify-center transition-all duration-300 hover:z-30 hover:-translate-y-3 hover:scale-[1.07] ${shoe.offsetClass}`}
-                >
-                  <img
-                    src={shoe.image}
-                    alt={shoe.name}
-                    className={`${shoe.sizeClass} h-auto object-contain select-none`}
-                    style={{
-                      filter: 'drop-shadow(10px 22px 14px rgba(72, 22, 10, 0.30))',
-                    }}
-                  />
-                  {/* Quiet floating hover tag so resting look remains 100% pure like Reference Image 1 */}
-                  <span className="pointer-events-none mt-1 rounded-full bg-[#141722]/90 px-3 py-1 text-[11px] font-bold text-white opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 whitespace-nowrap">
-                    {shoe.name} · {shoe.price}
-                  </span>
-                </Link>
-              ))}
+              {ALL_SHOES_LINEUP.map((shoe) => {
+                const product = products.find(({ id }) => id === shoe.id);
+                const label = product
+                  ? `${product.name} · ${formatVnd(product.price)}`
+                  : vi ? 'Khám phá giày FitMate' : 'Shop FitMate footwear';
+
+                return (
+                  <Link
+                    key={shoe.id}
+                    to={product ? `/product/${product.id}` : '/shop?category=footwear'}
+                    aria-label={label}
+                    className={`group relative flex min-w-0 w-full flex-col items-center justify-center transition-all duration-300 hover:z-30 hover:-translate-y-3 hover:scale-[1.07] ${shoe.offsetClass}`}
+                  >
+                    <img
+                      src={shoe.image}
+                      alt=""
+                      loading="lazy"
+                      className={`${shoe.sizeClass} h-auto max-w-full object-contain select-none`}
+                      style={{
+                        filter: 'drop-shadow(10px 22px 14px rgba(72, 22, 10, 0.30))',
+                      }}
+                    />
+                    <span className="pointer-events-none mt-1 max-w-full truncate rounded-full bg-[#141722]/90 px-3 py-1 text-[11px] font-bold text-white opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+                      {label}
+                    </span>
+                  </Link>
+                );
+              })}
             </div>
 
             {/* Subtle Bottom-Left Shop Footwear Pill CTA */}
@@ -456,7 +447,8 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             (Redesigned Matching User Reference Image 3 — Airy Ice-Blue + Die-Cut Models)
         ================================================================= */}
         <div
-          className={`absolute inset-0 transition-opacity duration-300 bg-white overflow-hidden ${
+          inert={slideIdx !== 3}
+          className={`absolute inset-0 motion-safe:transition-opacity duration-300 bg-white overflow-hidden ${
             slideIdx === 3 ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
           }`}
         >
@@ -519,6 +511,7 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             <PromoSparkle className="absolute -left-2 top-8 h-12 w-12 -rotate-12" />
             <img
               src="/images/banners/promo-model-left.png"
+              loading="lazy"
               alt="Áo Thun FitMate Essentials mặt sau"
               className="h-[365px] xl:h-[420px] w-auto object-contain select-none"
               style={{
@@ -532,6 +525,7 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             <PromoSparkle className="absolute -right-2 xl:-right-4 top-12 h-14 w-14 rotate-12" />
             <img
               src="/images/banners/promo-model-right.png"
+              loading="lazy"
               alt="Áo Thun FitMate Essentials mặt trước"
               className="h-[420px] xl:h-[475px] w-auto object-contain select-none"
               style={{
@@ -549,6 +543,7 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
               {/* Back-Left Jet Black Tee */}
               <img
                 src="/images/banners/promo-tee-dark.png"
+                loading="lazy"
                 alt="Áo Polo Zip Đen FitMate"
                 className="relative z-10 -mr-10 sm:-mr-14 -mt-5 h-[160px] sm:h-[205px] lg:h-[230px] w-auto -rotate-[6deg] object-contain select-none transition-transform duration-500 hover:-rotate-[3deg]"
                 style={{
@@ -559,6 +554,7 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
               {/* Front-Right Crisp Ice-White Tee */}
               <img
                 src="/images/banners/promo-tee-light.png"
+                loading="lazy"
                 alt="Áo Thun FitCool Trắng FitMate"
                 className="relative z-20 mt-8 sm:mt-10 h-[155px] sm:h-[195px] lg:h-[222px] w-auto rotate-[8deg] object-contain select-none transition-transform duration-500 hover:rotate-[4deg]"
                 style={{
@@ -588,56 +584,41 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
                   filter: 'drop-shadow(0 8px 18px rgba(2, 106, 153, 0.30))',
                 }}
               >
-                {vi ? 'Nhận Quà Xinh' : 'Sweet Gift Drop'}
+                {vi ? 'Dễ Phối Mỗi Ngày' : 'Easy Everyday Looks'}
               </h2>
             </div>
 
-            {/* Promo Ribbon + Bold Stacked Offer Callout + Cute Voucher Badge (Matching Reference Image 3) */}
+            {/* Collection ribbon and garment types */}
             <div className="relative z-30 mt-5 flex flex-wrap items-center justify-center gap-3 sm:gap-5">
               {/* Tilted Ocean-Teal Ribbon Tag */}
               <div
                 className="-skew-x-[12deg] rounded-sm border-[3px] border-white bg-gradient-to-r from-[#026C9A] to-[#0891C2] px-5 py-2 shadow-[0_10px_22px_-6px_rgba(2,106,153,0.45)]"
               >
                 <span className="block skew-x-[12deg] font-heading italic text-[17px] sm:text-[22px] font-black tracking-wide text-white">
-                  {vi ? 'Khuyến Mãi' : 'Promo Deal'}
+                  Essentials
                 </span>
               </div>
 
-              {/* Bold Two-Line Offer Callout */}
               <div className="text-left leading-[1.15]">
                 <p className="font-heading text-[18px] sm:text-[23px] font-black uppercase tracking-tight text-[#035B85]">
-                  {vi ? 'MUA 2 ÁO THUN' : 'BUY 2 TEES'}
+                  {vi ? 'ÁO THUN' : 'TEES'}
                 </p>
                 <p className="font-heading text-[18px] sm:text-[23px] font-black uppercase tracking-tight text-[#0284C7]">
-                  {vi ? 'GIẢM 15% · TẶNG QUÀ' : '15% OFF · FREE GIFT'}
+                  {vi ? 'VÀ ÁO POLO' : 'AND POLOS'}
                 </p>
               </div>
 
-              {/* Cute Illustrated Voucher Ticket Sticker (Replaces SD-card mascot for FitMate!) */}
-              <div className="relative hidden sm:flex items-center">
-                <div className="flex h-16 w-14 rotate-[9deg] flex-col items-center justify-center rounded-xl border-[2.5px] border-[#0F2A44] bg-gradient-to-b from-[#FEF08A] to-[#FACC15] text-[#0F2A44] shadow-md">
-                  <span className="text-[9px] font-black uppercase tracking-wider leading-none">XMAS</span>
-                  <span className="price-num font-heading text-[18px] font-black leading-tight">-15%</span>
-                  <span className="mt-0.5 h-1.5 w-6 rounded-full bg-[#0F2A44]/20" />
-                </div>
-                <PromoSparkle className="-ml-2 -mb-8 h-9 w-9" />
-              </div>
+              <PromoSparkle className="hidden h-12 w-12 rotate-12 sm:block" />
             </div>
 
-            {/* Clean Action CTA + Validity Note */}
             <div className="relative z-30 mt-5 flex flex-col items-center gap-2">
               <Link
                 to="/shop?brand=FITMATE%20ESSENTIALS"
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#026A99] px-7 text-[13.5px] font-extrabold text-white shadow-[0_10px_24px_-6px_rgba(2,106,153,0.55)] hover:bg-[#034F73] transition"
               >
-                <span>{vi ? 'Sắm Combo Áo Thun Ngay' : 'Shop Essentials Tees'}</span>
+                <span>{vi ? 'Xem BST Essentials' : 'Shop Essentials'}</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <p className="text-[11px] font-semibold text-[#0369A1]/80">
-                {vi
-                  ? '*Áp dụng từ 13/12 – 25/12/2026 cho dòng Áo Thun & Polo FitMate (hoặc đến khi hết quà tặng)'
-                  : '*Valid Dec 13 – Dec 25, 2026 on FitMate Essentials Tees & Polos while gifts last'}
-              </p>
             </div>
           </div>
         </div>
@@ -646,12 +627,14 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             SLIDE 5: FULL-BLEED CHRISTMAS EVENING OUTERWEAR LIFESTYLE
         ================================================================= */}
         <div
-          className={`absolute inset-0 transition-opacity duration-300 ${
+          inert={slideIdx !== 4}
+          className={`absolute inset-0 motion-safe:transition-opacity duration-300 ${
             slideIdx === 4 ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
           }`}
         >
           <img
             src="/images/banners/xmas-lifestyle-hero.jpg"
+            loading="lazy"
             alt={vi ? 'Bộ sưu tập Áo khoác & Len Thu Đông FITMATE' : 'FITMATE Winter Outerwear Collection'}
             className="h-full w-full object-cover object-right lg:object-center"
           />
@@ -704,16 +687,21 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
                 type="button"
                 onClick={() => setSlideIdx(idx)}
                 aria-label={`Banner ${idx + 1}`}
-                className={`h-[3px] rounded-full transition-all cursor-pointer ${
+                aria-pressed={idx === slideIdx}
+                className={`rounded-full py-2.5 transition-all cursor-pointer ${
+                  idx === slideIdx ? 'w-7 sm:w-9' : 'w-4 sm:w-6'
+                }`}
+              >
+                <span className={`block h-[3px] w-full rounded-full ${
                   idx === slideIdx
                     ? isLightNav
-                      ? 'w-7 sm:w-9 bg-[#141722]'
-                      : 'w-8 sm:w-10 bg-white'
+                      ? 'bg-[#141722]'
+                      : 'bg-white'
                     : isLightNav
-                    ? 'w-4 sm:w-5 bg-[#141722]/25 hover:bg-[#141722]/60'
-                    : 'w-4 sm:w-6 bg-white/35 hover:bg-white/75'
-                }`}
-              />
+                      ? 'bg-[#141722]/25'
+                      : 'bg-white/35'
+                }`} />
+              </button>
             ))}
           </div>
 
@@ -721,7 +709,7 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             <button
               type="button"
               onClick={goPrev}
-              aria-label="Banner trước"
+              aria-label={vi ? 'Banner trước' : 'Previous banner'}
               className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border transition cursor-pointer ${
                 isLightNav
                   ? 'border-[#141722]/20 bg-white text-[#141722] hover:bg-[#141722] hover:text-white'
@@ -733,7 +721,7 @@ export function HeroBannerCarousel({ vi }: HeroBannerCarouselProps) {
             <button
               type="button"
               onClick={goNext}
-              aria-label="Banner tiếp theo"
+              aria-label={vi ? 'Banner tiếp theo' : 'Next banner'}
               className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border transition cursor-pointer ${
                 isLightNav
                   ? 'border-[#141722]/20 bg-white text-[#141722] hover:bg-[#141722] hover:text-white'

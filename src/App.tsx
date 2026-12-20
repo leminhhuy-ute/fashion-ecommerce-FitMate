@@ -1,9 +1,14 @@
+import { collections, DEFAULT_SITE_ORIGIN, productMetadata } from '../server/services/catalogPages.mjs';
+import { setPageSeo } from './lib/seo';
+import { getStorefrontAttribution } from './lib/attribution';
 import React, { useEffect, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
+import { HolidaySnowfall } from './components/HolidaySnowfall';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Footer } from './components/Footer';
+import { BundlePicker } from './components/BundlePicker';
 import { CartDrawer } from './components/CartDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { CompareDrawer } from './components/CompareDrawer';
@@ -14,8 +19,7 @@ import { HybridAssistantDrawer } from './components/HybridAssistantDrawer';
 import { FloatingSupportWidget } from './components/FloatingSupportWidget';
 import { PageSkeleton } from './components/PageSkeleton';
 import { BackToTopButton } from './components/BackToTopButton';
-import { FirstOrderWelcomeModal } from './components/FirstOrderWelcomeModal';
-import { HolidaySnowfall } from './components/HolidaySnowfall';
+import { FitMateLogo } from './components/FitMateLogo';
 import { HomePage } from './pages/HomePage';
 
 // Route-level code splitting keeps initial JS payload light & snappy (< 250 kB)
@@ -51,7 +55,8 @@ const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
 import { StudioHubShell } from './components/StudioHubShell';
 
 function ScrollToTop() {
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, search } = useLocation();
+  useEffect(() => { getStorefrontAttribution(); }, [pathname, search]);
   useEffect(() => {
     if (hash) {
       const target = document.getElementById(hash.slice(1));
@@ -65,11 +70,33 @@ function ScrollToTop() {
   return null;
 }
 
+function StorefrontMetadata() {
+  const { pathname, search } = useLocation();
+  const { products, meta } = useApp();
+  useEffect(() => {
+    const origin = meta?.siteOrigin || DEFAULT_SITE_ORIGIN;
+    const productPath = pathname.match(/^\/product\/([^/]+)\/?$/);
+    if (productPath) {
+      const product = products.find((entry) => entry.id === productPath[1] || entry.sku === productPath[1]);
+      if (product) setPageSeo(productMetadata(product, origin, new URLSearchParams(search).get('color')));
+      return;
+    }
+    const collection = Object.hasOwn(collections, pathname) ? collections[pathname] : undefined;
+    setPageSeo({
+      title: collection ? collection.title + ' | FitMate' : 'FitMate — Thời trang nam và nữ',
+      description: collection?.description || 'Thời trang FitMate với gợi ý phối đồ và bảng số đo theo sản phẩm.',
+      canonical: new URL(pathname, origin).href,
+    });
+  }, [pathname, search, products, meta?.siteOrigin]);
+  return null;
+}
+
 function ToastOverlay() {
-  const { toasts } = useApp();
-  if (!toasts.length) return null;
+  const { toasts, cartOpen } = useApp();
+  const { pathname } = useLocation();
+  if (!toasts.length || pathname === '/checkout') return null;
   return (
-    <div className="fixed bottom-22 right-4 z-[70] flex flex-col gap-2 max-w-sm">
+    <div className={`pointer-events-none fixed right-4 z-[70] flex max-w-[calc(100vw-2rem)] flex-col gap-2 sm:max-w-sm ${cartOpen ? 'bottom-46 sm:bottom-40' : 'bottom-22'}`}>
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -89,19 +116,32 @@ function ToastOverlay() {
   );
 }
 
-export default function App() {
+function StorefrontLayout() {
+  const { pathname } = useLocation();
+  const { lang, setCartOpen } = useApp();
+  const checkout = pathname === '/checkout';
+  const vi = lang === 'vi';
   return (
-    <BrowserRouter>
-      <AppProvider>
         <div className="flex min-h-screen flex-col bg-white text-[#141722]">
-          <HolidaySnowfall />
           <ScrollToTop />
-          <Navbar />
+          <StorefrontMetadata />
+          {checkout ? (
+            <header className="border-b border-[#E5E7EB] bg-white">
+              <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
+                <Link to="/" aria-label="FitMate"><FitMateLogo /></Link>
+                <button type="button" onClick={() => setCartOpen(true)} className="text-sm font-semibold underline underline-offset-4">
+                  {vi ? 'Về giỏ hàng' : 'Back to cart'}
+                </button>
+              </div>
+            </header>
+          ) : <Navbar />}
           <main className="flex-1">
             <Suspense fallback={<PageSkeleton />}>
               <Routes>
                 <Route path="/" element={<HomePage />} />
-                <Route path="/shop" element={<ShopPage />} />
+                <Route path="/shop" element={<ShopPage key="shop" />} />
+                {Object.keys(collections).map((pathname) =>
+                  <Route key={pathname} path={pathname} element={<ShopPage key={pathname} />} />)}
                 <Route path="/product/:id" element={<ProductDetailPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/stores" element={<StoresPage />} />
@@ -125,20 +165,27 @@ export default function App() {
               </Routes>
             </Suspense>
           </main>
-          <Footer />
-          <MobileBottomNav />
+          {!checkout && <HolidaySnowfall />}
+          {!checkout && <><Footer /><MobileBottomNav /></>}
           <CartDrawer />
+          <BundlePicker />
           <WishlistDrawer />
           <CompareDrawer />
           <QuickViewModal />
-          <FirstOrderWelcomeModal />
           <StyleProfileModal />
           <AuthModal />
           <HybridAssistantDrawer />
-          <BackToTopButton />
-          <FloatingSupportWidget />
+          {!checkout && <><BackToTopButton /><FloatingSupportWidget /></>}
           <ToastOverlay />
         </div>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppProvider>
+        <StorefrontLayout />
       </AppProvider>
     </BrowserRouter>
   );
