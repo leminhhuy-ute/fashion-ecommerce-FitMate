@@ -18,10 +18,12 @@ import {
   MapPin,
   Check,
   Sparkles,
+  Snowflake,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FitMateLogo } from './FitMateLogo';
 import { NotificationBell } from './NotificationBell';
+import { getSnowEnabled, toggleSnowEnabled } from './HolidaySnowfall';
 import { STUDIO_PRIMARY_TABS, isStudioRoute } from './StudioHubShell';
 import { formatVnd } from '../lib/api';
 import type { AppLang } from '../lib/i18n';
@@ -285,6 +287,7 @@ export function Navbar() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [utilityVisible, setUtilityVisible] = useState(true);
+  const [snowOn, setSnowOn] = useState(getSnowEnabled);
   const [searchText, setSearchText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileAccordion, setMobileAccordion] = useState<MegaKey | null>('nam');
@@ -420,9 +423,17 @@ export function Navbar() {
             )}
           </div>
 
-          {/* Track order and language */}
+          {/* Snowfall, order tracking and language */}
           <div className="flex items-center divide-x divide-white/25">
-
+            <button
+              type="button"
+              onClick={() => setSnowOn(toggleSnowEnabled())}
+              aria-pressed={snowOn}
+              className={`inline-flex cursor-pointer items-center gap-1 pr-3 font-semibold transition hover:text-white ${snowOn ? 'text-[#FDE68A]' : 'text-white/70'}`}
+            >
+              <Snowflake aria-hidden="true" className="h-3 w-3" />
+              {vi ? 'Tuyết Noel' : 'Holiday snow'}
+            </button>
             <Link
               to="/orders"
               className={`px-3 font-medium transition hover:text-white ${
@@ -1063,6 +1074,15 @@ export function Navbar() {
               <span>{vi ? 'VN' : 'EN'}</span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setSnowOn(toggleSnowEnabled())}
+            aria-pressed={snowOn}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E4E7F1] px-3 py-2 text-sm font-medium ${snowOn ? 'text-[#285340]' : 'text-[#525252]'}`}
+          >
+            <Snowflake aria-hidden="true" className="h-4 w-4" />
+            {vi ? 'Tuyết Noel' : 'Holiday snow'}
+          </button>
 
           {/* Mobile Search */}
           <form onSubmit={handleSearchSubmit} className="flex gap-2">
