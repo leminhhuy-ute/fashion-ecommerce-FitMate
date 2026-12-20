@@ -36,6 +36,7 @@ import {
   runTripPacker,
   TRIP_DESTINATIONS,
   runAiStylist,
+  runHybridAiStylist,
   runHybridAssistant,
   buildCapsuleWardrobe,
   runLookFinder,
@@ -1126,14 +1127,14 @@ app.get('/api/credits', (req, res) => {
   });
 });
 
-// AI & HYBRID ROUTER (Per-User Scoped)
-app.post('/api/ai/stylist', (req, res) => {
+// AI & HYBRID ROUTER (Per-User Scoped — Stage 1 SQL Pre-Filter -> Stage 2 AI Outfit Composer)
+app.post('/api/ai/stylist', async (req, res) => {
   const db = loadDb();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   db.telemetry.stylistSessions += 1;
   db.aiBudget.tier2Count += 1;
-  const result = runAiStylist(req.body || {}, db.products, udb.closet, udb.profile);
+  const result = await runHybridAiStylist(req.body || {}, db.products, udb.closet, udb.profile);
   saveDb(db);
   res.json(result);
 });

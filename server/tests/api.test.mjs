@@ -751,3 +751,67 @@ test('19. True Online P&L, COD Risk Scoring & Anti-Mistake Pick-Pack-Ship Verifi
   assert.equal(okPack.json.order.fulfillment.trackingCode, 'GHN-FM-TEST01');
   assert.equal(okPack.json.order.fulfillment.verifiedAllSizes, true);
 });
+
+test('20. Hybrid 2-Stage AI Stylist (SQL Database Pre-Filter -> AI Outfit Composer)', async () => {
+  // Query with explicit gender + Vietnamese negative color constraint + body metrics + budget
+  const res = await req('/api/ai/stylist', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
+    body: JSON.stringify({
+      gender: 'nu',
+      occasion: 'hen-ho',
+      style: 'korean',
+      budget: 1000000,
+      prompt: 'Tránh màu đen, ưu tiên màu trắng hoặc kem, cho nữ 1m62 50kg',
+      closetItemIds: [],
+      useAiCompose: false,
+    }),
+  });
+  assert.equal(res.status, 200);
+  assert.ok(res.json.pipeline?.stage1, 'Must return Stage 1 SQL Pre-Filter telemetry');
+  assert.ok(res.json.pipeline?.stage2, 'Must return Stage 2 AI Composer telemetry');
+
+  const s1 = res.json.pipeline.stage1;
+  assert.ok(s1.totalCatalog >= 100, 'Catalog should have full SKU set');
+  assert.ok(s1.shortlistedCount > 0 && s1.shortlistedCount <= 25, 'Stage 1 must shrink catalog to compact shortlist');
+  assert.equal(s1.candidatesPreview.length, s1.shortlistedCount, 'Preview list length must exactly match shortlistedCount');
+  assert.ok(s1.tokenSavingsPct >= 65, 'Stage 1 pre-filter must save >= 65% AI tokens');
+
+  // Verify hard constraints: zero male-only items & zero excluded black items in shortlist & recommendations
+  for (const cand of s1.candidatesPreview || []) {
+    assert.notEqual(cand.gender, 'nam', `Shortlist must not include nam-only SKU ${cand.id}`);
+    assert.notEqual(cand.color, 'black', `Shortlist must exclude black SKU ${cand.id}`);
+  }
+
+  assert.ok(Array.isArray(res.json.recommendations) && res.json.recommendations.length >= 1, 'Must produce grounded outfits');
+  for (const rec of res.json.recommendations) {
+    assert.ok(rec.addedCost <= 1000000, `Outfit cost ${rec.addedCost} must respect budget`);
+    for (const si of rec.shopItems || []) {
+      assert.notEqual(si.color, 'black', `Recommended item ${si.id} must respect excluded color`);
+      assert.ok(si.recommendedSize, `Item ${si.id} should include auto-recommended size from 1m62 50kg`);
+    }
+  }
+
+  // Verify free-text prompt overrides default chip state (gender: 'all', occasion: 'di-hoc') cleanly
+  const overrideRes = await req('/api/ai/stylist', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
+    body: JSON.stringify({
+      gender: 'all',
+      occasion: 'di-hoc',
+      style: 'minimalist',
+      budget: 900000,
+      prompt: 'Đi làm tránh màu đen, thích áo sơ mi, nam 1m72 65kg',
+      closetItemIds: [],
+      useAiCompose: false,
+    }),
+  });
+  assert.equal(overrideRes.status, 200);
+  assert.equal(overrideRes.json.structuredIntent.gender, 'nam');
+  assert.equal(overrideRes.json.structuredIntent.occasion, 'di-lam');
+  assert.ok(overrideRes.json.structuredIntent.excludedColors.includes('black'));
+  for (const cand of overrideRes.json.pipeline.stage1.candidatesPreview || []) {
+    assert.notEqual(cand.gender, 'nu', `Nam prompt must exclude nu-only SKU ${cand.id}`);
+    assert.notEqual(cand.color, 'black', `Nam prompt must exclude black SKU ${cand.id}`);
+  }
+});
