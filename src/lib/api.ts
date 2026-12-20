@@ -203,7 +203,18 @@ export const api = {
     request<{ vouchers: any[] }>(`/api/admin/vouchers/${id}`, { method: 'DELETE' }),
   getCredits: () => request<any>('/api/credits'),
 
-  runStylist: (payload: any) => request<any>('/api/ai/stylist', { method: 'POST', body: JSON.stringify(payload) }),
+  runStylist: (payload: {
+    prompt?: string;
+    budget?: number;
+    occasion?: string;
+    style?: string;
+    gender?: 'all' | 'nam' | 'nu';
+    colors?: string[];
+    excludedColors?: string[];
+    closetItemIds?: string[];
+    useAiCompose?: boolean;
+    forceAiCompose?: boolean;
+  }) => request<any>('/api/ai/stylist', { method: 'POST', body: JSON.stringify(payload) }),
   sendHybridChat: (message: string, imageDataUrl?: string | null) =>
     request<any>('/api/ai/hybrid-chat', {
       method: 'POST',

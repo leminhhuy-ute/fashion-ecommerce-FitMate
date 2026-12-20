@@ -174,22 +174,22 @@ export function VirtualFittingPage() {
               <button
                 type="button"
                 onClick={() => switchMode('ai-photo')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition cursor-pointer ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 sm:px-4 text-[12.5px] sm:text-[13px] font-bold transition cursor-pointer ${
                   mode === 'ai-photo' ? 'bg-[#141722] text-white' : 'text-[#5C6274] hover:text-[#141722]'
                 }`}
               >
-                <Wand2 className="h-3.5 w-3.5" />
-                Mặc thử trên ảnh
+                <Wand2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Ghép ảnh AI</span>
               </button>
               <button
                 type="button"
                 onClick={() => switchMode('camera')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition cursor-pointer ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 sm:px-4 text-[12.5px] sm:text-[13px] font-bold transition cursor-pointer ${
                   mode === 'camera' ? 'bg-[#141722] text-white' : 'text-[#5C6274] hover:text-[#141722]'
                 }`}
               >
-                <Camera className="h-3.5 w-3.5" />
-                Gương Camera
+                <Camera className="h-3.5 w-3.5 shrink-0" />
+                <span>Camera Live AR</span>
               </button>
             </div>
 
@@ -228,6 +228,18 @@ export function VirtualFittingPage() {
                 <CameraTryOnStudio
                   selection={fittingSelection}
                   activeGarment={primaryGarment}
+                  quickProducts={products.filter(
+                    (p) =>
+                      p.inStock &&
+                      (genderFilter === 'all' || p.gender === genderFilter || p.gender === 'unisex')
+                  )}
+                  onQuickSelectProduct={(prod) => {
+                    const slotKey = prod.category as keyof typeof fittingSelection;
+                    setFittingSelection((prev) => ({
+                      ...prev,
+                      [slotKey]: prev[slotKey]?.id === prod.id ? null : prod,
+                    }));
+                  }}
                   onSendSnapshotToAi={(photoDataUrl) => {
                     setCapturedPhoto(photoDataUrl);
                     switchMode('ai-photo');
