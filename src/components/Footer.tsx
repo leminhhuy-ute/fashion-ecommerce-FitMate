@@ -1,11 +1,12 @@
-import React from 'react';
+import { collections } from '../../server/services/catalogPages.mjs';
+import { formatVnd as money } from '../lib/api';
 import { Link } from 'react-router-dom';
 import { PhoneCall, Mail, MapPin, ArrowRight, ShieldCheck, RefreshCw, Truck } from 'lucide-react';
 import { FitMateLogo } from './FitMateLogo';
 import { useApp } from '../context/AppContext';
 
 export function Footer() {
-  const { lang, user, notify } = useApp();
+  const { lang, user, notify, meta } = useApp();
   const vi = lang === 'vi';
 
   return (
@@ -16,8 +17,10 @@ export function Footer() {
           {[
             {
               icon: Truck,
-              title: vi ? 'Miễn phí vận chuyển từ 399K' : 'Free shipping on orders ≥399K',
-              sub: vi ? 'Giao nhanh nội thành 24h – Kiểm hàng trước khi nhận' : '24h metro delivery · Inspect upon arrival',
+              title: vi ? 'Giao tiêu chuẩn' : 'Standard shipping',
+              sub: meta?.checkoutPolicy
+                ? (vi ? 'Miễn phí từ ' : 'Free from ') + money(meta.checkoutPolicy.freeShippingThreshold)
+                : (vi ? 'Xem phí khi thanh toán' : 'Fees shown at checkout'),
             },
             {
               icon: RefreshCw,
@@ -98,6 +101,9 @@ export function Footer() {
                 {vi ? 'MUA SẮM' : 'SHOP'}
               </h4>
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
+                {Object.entries(collections).map(([url, collection]) => (
+                  <li key={url}><Link to={url} className="hover:text-white">{vi ? collection.title : collection.titleEn}</Link></li>
+                ))}
                 <li><Link to="/shop?sort=bestseller" className="hover:text-white transition">{vi ? 'Sản phẩm bán chạy' : 'Best Sellers'}</Link></li>
                 <li><Link to="/shop?gender=nam" className="hover:text-white transition">{vi ? 'Thời trang Nam' : 'Menswear'}</Link></li>
                 <li><Link to="/shop?gender=nu" className="hover:text-white transition">{vi ? 'Thời trang Nữ' : 'Womenswear'}</Link></li>
@@ -157,7 +163,7 @@ export function Footer() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {['COD Kiểm hàng', 'VietQR 24/7', 'VNPay', 'Ví MoMo'].map((pm) => (
+            {['COD', ...(meta?.checkoutPolicy?.sandboxPayments ? ['VNPAY Sandbox', 'MoMo Sandbox'] : [])].map((pm) => (
               <span
                 key={pm}
                 className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-white/85"

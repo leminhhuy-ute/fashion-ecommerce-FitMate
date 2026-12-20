@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -95,8 +95,8 @@ const JOURNEY_NODES = [
     tone: 'pink' as const,
     titleVi: 'Vận hành Kho Online 100% D2C TP.HCM',
     titleEn: '100% Online-Only Fulfillment Hub',
-    descVi: 'Không mở tiệm vật lý — dồn 100% chi phí vào chất vải, giao hỏa tốc 2H và đổi size tận nhà.',
-    descEn: 'Zero retail rent — reinvested into fabric quality & 2H HCMC express.',
+    descVi: 'FitMate bán trực tuyến và hỗ trợ đổi size tận nhà.',
+    descEn: 'FitMate sells online and supports doorstep size exchanges.',
     image: '/images/store-hcm-q10.jpg',
     position: 'bottom' as const,
   },
@@ -105,7 +105,8 @@ const JOURNEY_NODES = [
     tone: 'lime' as const,
     titleVi: 'Cộng đồng FitClub & Fit-Twin Reviews',
     titleEn: 'FitClub & Fit-Twin Body Reviews',
-    descVi: '25.000+ thành viên đối chiếu chiều cao, cân nặng và video mặc thật trước khi chốt đơn.',
+
+    descVi: 'Tham khảo bảng số đo và video sản phẩm trước khi chọn size.',
     descEn: '25,000+ FitClub members sharing real height/weight fit reviews.',
     image: null,
     position: 'top' as const,
@@ -177,7 +178,7 @@ const EXCLUSIVE_LINES = [
 ];
 
 export function AboutPage() {
-  const { lang, products } = useApp();
+  const { lang, products, meta } = useApp();
   const vi = lang === 'vi';
   const [activeHub, setActiveHub] = useState<'story' | 'culture' | 'service'>('story');
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -702,8 +703,8 @@ export function AboutPage() {
               {[
                 { step: '01', title: vi ? 'Nghiên cứu phom & vải' : 'Fit & Fabric R&D', sub: vi ? 'Chọn chất liệu phù hợp khí hậu Việt Nam' : 'Climate-tuned fabrics & patterns' },
                 { step: '02', title: vi ? 'Sản xuất trực tiếp' : 'Direct Production', sub: vi ? 'Không qua đại lý hay mặt bằng bán lẻ' : 'Zero middlemen or retail markup' },
-                { step: '03', title: vi ? 'Kiểm hàng Pick-Pack' : 'Anti-Mistake Pick-Pack', sub: vi ? 'Đối chiếu đủ 100% SKU & Size tại Kho TP.HCM' : '100% SKU & size verified before sealing' },
-                { step: '04', title: vi ? 'Giao & Đổi tận nhà' : 'Doorstep Delivery & Swaps', sub: vi ? 'Hỏa tốc 2H TP.HCM · Đổi size miễn phí 15 ngày' : '2H HCMC express · 15-day doorstep swaps' },
+                { step: '03', title: vi ? 'Kiểm hàng Pick-Pack' : 'Anti-Mistake Pick-Pack', sub: vi ? 'Đối chiếu SKU và size trước khi đóng gói' : 'SKU and size checked before packing' },
+                { step: '04', title: vi ? 'Giao & Đổi tận nhà' : 'Doorstep Delivery & Swaps', sub: vi ? 'Đổi size trong 15 ngày' : '15-day size exchange' },
               ].map((st) => (
                 <div key={st.step} className="space-y-1">
                   <span className="price-num font-heading text-[26px] font-black text-[#E3F988]">{st.step}</span>
@@ -736,24 +737,24 @@ export function AboutPage() {
             {[
               {
                 icon: Truck,
-                titleVi: 'Giao Hỏa tốc 2H TP.HCM',
-                titleEn: '2H HCMC Express',
-                descVi: 'Đặt trực tuyến, nhận ngay trong 2 giờ nội thành TP.HCM và 2–4 ngày toàn quốc. Freeship đơn từ 399K.',
-                descEn: '2-hour delivery across HCMC and 2–4 days nationwide. Free shipping over 399K.',
+                titleVi: 'Giao tiêu chuẩn',
+                titleEn: 'Standard shipping',
+                descVi: 'Phí giao tiêu chuẩn được tính tại checkout.',
+                descEn: 'Standard shipping is calculated at checkout.',
               },
               {
                 icon: RefreshCw,
                 titleVi: 'Shipper đổi size tận nhà',
                 titleEn: '15-Day Doorstep Exchange',
-                descVi: 'Mặc chưa vừa ý? Đăng ký đổi trong 60 giây — shipper đến tận nhà nhận đồ cũ và giao size mới miễn phí.',
-                descEn: 'Request a swap in 60 seconds — our courier handles pickup and replacement at your door.',
+                descVi: 'Nếu mặc chưa vừa, bạn có thể gửi yêu cầu đổi size từ mục Tra cứu đơn.',
+                descEn: 'Request a size exchange from your order tracking page.',
               },
               {
                 icon: PackageCheck,
-                titleVi: 'Kiểm hàng trước khi trả COD',
-                titleEn: 'Inspect Before Paying',
-                descVi: 'Thoải mái mở hộp kiểm tra đúng màu, đúng size và chất vải trước khi thanh toán cho shipper.',
-                descEn: 'Open your parcel to verify color, size, and quality before paying on delivery.',
+                titleVi: 'Thanh toán khi nhận hàng',
+                titleEn: 'Cash on delivery',
+                descVi: 'Bạn có thể chọn COD ngay khi thanh toán.',
+                descEn: 'Choose cash on delivery at checkout.',
               },
               {
                 icon: ShieldCheck,
