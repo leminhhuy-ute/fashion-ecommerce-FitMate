@@ -1,4 +1,4 @@
-import { catalogDate, collections } from '../../server/services/catalogPages.mjs';
+import { catalogDate } from '../../server/services/catalogPages.mjs';
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -151,14 +151,6 @@ export function HomePage() {
   return (
     <div className="bg-white text-[#141722] pb-20">
       <HeroBannerCarousel vi={vi} products={products} />
-      <nav aria-label={vi ? 'Mua theo nhu cầu' : 'Shop by occasion'}
-        className="mx-auto flex max-w-[1440px] flex-wrap gap-2 px-4 pt-4 sm:px-6 lg:px-10">
-        {Object.entries(collections).map(([url, collection]) => (
-          <Link key={url} to={url} className="rounded-full border border-[#D8DCE5] px-3.5 py-2 text-sm font-semibold hover:border-[#141722]">
-            {vi ? collection.title : collection.titleEn}
-          </Link>
-        ))}
-      </nav>
 
       {/* =================================================================
           2. QUIET QUICK-CATEGORY STRIP
