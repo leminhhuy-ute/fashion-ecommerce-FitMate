@@ -1,23 +1,24 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
   QrCode,
   Copy,
   Check,
-  Plus,
   ShoppingBag,
-  Sparkles,
-  Wifi,
   MessageSquare,
   Crown,
-  X,
   RefreshCw,
   Radio,
-  ExternalLink,
+  ThumbsUp,
+  SlidersHorizontal,
+  ArrowLeft,
+  Wand2,
+  Send,
 } from 'lucide-react';
 import { api, formatVnd, formatDateVi } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { buildResilientSharePath } from '../components/ShareOutfitModal';
 
 function getOrCreateVoterKey(): string {
   const key = 'fitmate_poll_voter_key_v1';
@@ -35,77 +36,53 @@ function getOrCreateVoterKey(): string {
 
 export function OutfitPollPage() {
   const { id: routePollId } = useParams<{ id?: string }>();
-  const navigate = useNavigate();
+  const location = useLocation();
   const { products, user, addToCart, setCartOpen, notify } = useApp();
 
-  const [polls, setPolls] = useState<any[]>([]);
   const [activePoll, setActivePoll] = useState<any | null>(null);
-  const [lanIps, setLanIps] = useState<string[]>([]);
-  const [selectedHost, setSelectedHost] = useState<string>('current');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [liveConnected, setLiveConnected] = useState(false);
 
-  // Voting state
+  // Feedback / voting state
   const [voterName, setVoterName] = useState(user?.name || '');
   const [comment, setComment] = useState('');
-  const [votingChoice, setVotingChoice] = useState<'A' | 'B' | null>(null);
-  const [myChoice, setMyChoice] = useState<'A' | 'B' | null>(null);
+  const [selectedChoice, setSelectedChoice] = useState<'A' | 'B'>('A');
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedChoice, setSubmittedChoice] = useState<'A' | 'B' | null>(null);
   const [copied, setCopied] = useState(false);
-
-  // Create new poll panel
-  const [showCreator, setShowCreator] = useState(false);
-  const [newQuestion, setNewQuestion] = useState('Đi hẹn hò tối thứ 7 nên chốt bộ nào chuẩn phom hơn?');
-  const [newOccasion, setNewOccasion] = useState('Hẹn hò & Dạo phố');
-  const [newLabelA, setNewLabelA] = useState('Bộ A · Tối giản thanh lịch');
-  const [newLabelB, setNewLabelB] = useState('Bộ B · Layering trẻ trung');
-  const [selectedAIds, setSelectedAIds] = useState<string[]>([]);
-  const [selectedBIds, setSelectedBIds] = useState<string[]>([]);
-  const [activeSlotPicker, setActiveSlotPicker] = useState<'A' | 'B'>('A');
-  const [creatorSearch, setCreatorSearch] = useState('');
-  const [creating, setCreating] = useState(false);
-
-  // Seed sensible defaults for creator picker when products load
-  useEffect(() => {
-    if (products.length > 0 && selectedAIds.length === 0 && selectedBIds.length === 0) {
-      const tops = products.filter((p) => p.category === 'top' && p.variants.some((v) => v.stock > 0));
-      const bottoms = products.filter((p) => p.category === 'bottom' && p.variants.some((v) => v.stock > 0));
-      const outers = products.filter((p) => p.category === 'outerwear' && p.variants.some((v) => v.stock > 0));
-      const shoes = products.filter((p) => p.category === 'footwear' && p.variants.some((v) => v.stock > 0));
-      setSelectedAIds([tops[0]?.id, bottoms[0]?.id, shoes[0]?.id].filter(Boolean) as string[]);
-      setSelectedBIds([tops[2]?.id || tops[1]?.id, outers[0]?.id, bottoms[1]?.id || bottoms[0]?.id].filter(Boolean) as string[]);
-    }
-  }, [products, selectedAIds.length, selectedBIds.length]);
 
   useEffect(() => {
     if (user?.name && !voterName) setVoterName(user.name);
-  }, [user?.name]);
+  }, [user?.name, voterName]);
 
-  const loadPollsAndActive = useCallback(async () => {
+  const loadPoll = useCallback(async () => {
     setLoading(true);
     try {
-      const listRes = await api.getPolls(15);
-      setPolls(listRes.polls || []);
-      setLanIps(listRes.lanIps || []);
-
-      const targetId = routePollId || listRes.polls?.[0]?.id;
+      let targetId = routePollId;
+      if (!targetId) {
+        const listRes = await api.getPolls(5);
+        targetId = listRes.polls?.[0]?.id;
+      }
       if (targetId) {
-        const detail = await api.getPoll(targetId);
+        const detail = await api.getPoll(targetId, location.search);
         setActivePoll(detail.poll);
-        if (detail.lanIps?.length) setLanIps(detail.lanIps);
+      } else {
+        setActivePoll(null);
       }
     } catch (err: any) {
-      notify(err.message || 'Không thể tải danh sách bình chọn.', 'warning');
+      setActivePoll(null);
+      notify(err.message || 'Không tìm thấy trang chia sẻ bộ phối này.', 'warning');
     } finally {
       setLoading(false);
     }
-  }, [routePollId, notify]);
+  }, [routePollId, location.search, notify]);
 
   useEffect(() => {
-    loadPollsAndActive();
-  }, [loadPollsAndActive]);
+    loadPoll();
+  }, [loadPoll]);
 
-  // Real-time SSE stream for instant multi-device vote updates
+  // Real-time SSE updates so comments & votes show up live
   useEffect(() => {
     if (!activePoll?.id) return;
     setLiveConnected(false);
@@ -116,7 +93,6 @@ export function OutfitPollPage() {
         const updated = JSON.parse(ev.data);
         if (updated?.id === activePoll.id) {
           setActivePoll(updated);
-          setPolls((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
         }
       } catch {}
     };
@@ -127,23 +103,16 @@ export function OutfitPollPage() {
     };
   }, [activePoll?.id]);
 
-  // Compute scannable share URL (supports switching localhost -> LAN Wi-Fi IP for phone scanning!)
   const shareUrl = useMemo(() => {
     if (!activePoll?.id) return window.location.href;
-    const path = `/poll/${activePoll.id}`;
-    if (selectedHost === 'current') {
-      return `${window.location.origin}${path}`;
-    }
-    const port = window.location.port ? `:${window.location.port}` : '';
-    return `${window.location.protocol}//${selectedHost}${port}${path}`;
-  }, [activePoll?.id, selectedHost]);
+    return `${window.location.origin}${buildResilientSharePath(activePoll)}`;
+  }, [activePoll]);
 
-  // Generate real ISO-standard scannable QR image locally via `qrcode`
   useEffect(() => {
     if (!shareUrl) return;
     let alive = true;
     QRCode.toDataURL(shareUrl, {
-      width: 240,
+      width: 200,
       margin: 2,
       errorCorrectionLevel: 'M',
       color: { dark: '#141722', light: '#FFFFFF' },
@@ -159,33 +128,38 @@ export function OutfitPollPage() {
     };
   }, [shareUrl]);
 
-  const handleVote = async (choice: 'A' | 'B') => {
+  const handleSubmitFeedback = async (choiceOverride?: 'A' | 'B') => {
     if (!activePoll) return;
-    setVotingChoice(choice);
+    const choiceToSend = choiceOverride || selectedChoice;
+    setSubmitting(true);
     try {
       const voterKey = getOrCreateVoterKey();
       const res = await api.votePoll(activePoll.id, {
-        choice,
+        choice: choiceToSend,
         voterKey,
-        voterName: voterName.trim() || 'Khách xem phối đồ',
+        voterName: voterName.trim() || 'Bạn bè FitMate',
         comment: comment.trim(),
       });
       setActivePoll(res.poll);
-      setPolls((prev) => prev.map((p) => (p.id === res.poll.id ? res.poll : p)));
-      setMyChoice(choice);
+      setSubmittedChoice(choiceToSend);
+      setSelectedChoice(choiceToSend);
       setComment('');
-      notify(`Đã ghi nhận bình chọn Bộ ${choice} trực tiếp!`);
+      notify(
+        activePoll.mode === 'single'
+          ? 'Đã gửi góp ý của bạn cho bộ phối này!'
+          : `Đã ghi nhận bình chọn Bộ ${choiceToSend}!`
+      );
     } catch (err: any) {
-      notify(err.message || 'Không thể gửi bình chọn lúc này.', 'warning');
+      notify(err.message || 'Không thể gửi góp ý lúc này.', 'warning');
     } finally {
-      setVotingChoice(null);
+      setSubmitting(false);
     }
   };
 
   const handleCopyShareLink = () => {
     navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopied(true);
-    notify('Đã sao chép liên kết bình chọn! Gửi qua Zalo hoặc Messenger ngay.');
+    notify('Đã sao chép link chia sẻ!');
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -200,397 +174,267 @@ export function OutfitPollPage() {
       added += 1;
     }
     if (added > 0) {
-      notify(`Đã thêm trọn ${label} (${added} món) vào giỏ hàng!`);
+      notify(`Đã thêm ${label} (${added} món) vào giỏ hàng!`);
       setCartOpen(true);
     } else {
       notify('Các sản phẩm trong bộ này hiện đã tạm hết hàng.', 'warning');
     }
   };
 
-  const handleCreatePoll = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedAIds.length === 0 || selectedBIds.length === 0) {
-      notify('Mỗi phương án Bộ A và Bộ B cần chọn ít nhất 1 món đồ.', 'warning');
-      return;
-    }
-    setCreating(true);
-    try {
-      const res = await api.createPoll({
-        question: newQuestion.trim() || 'Mình nên chốt bộ phối đồ nào đẹp hơn?',
-        occasion: newOccasion.trim() || 'Phối đồ hàng ngày',
-        creatorName: user?.name || voterName.trim() || 'Thành viên FitMate',
-        optionALabel: newLabelA.trim() || 'Bộ A',
-        optionAItemIds: selectedAIds,
-        optionBLabel: newLabelB.trim() || 'Bộ B',
-        optionBItemIds: selectedBIds,
-      });
-      setActivePoll(res.poll);
-      setPolls((prev) => [res.poll, ...prev.filter((p) => p.id !== res.poll.id)]);
-      setShowCreator(false);
-      setMyChoice(null);
-      navigate(`/poll/${res.poll.id}`);
-      notify('Đã tạo cuộc bình chọn kèm mã QR trực tiếp!');
-    } catch (err: any) {
-      notify(err.message || 'Không thể tạo cuộc bình chọn.', 'warning');
-    } finally {
-      setCreating(false);
-    }
-  };
+  if (loading) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center bg-[#FAF9F7]">
+        <div className="flex items-center gap-2.5 text-[14px] font-semibold text-[#596070]">
+          <RefreshCw className="h-4 w-4 animate-spin text-[#2F45C5]" />
+          <span>Đang tải bộ phối được chia sẻ...</span>
+        </div>
+      </div>
+    );
+  }
 
-  const filteredCatalog = useMemo(() => {
-    const q = creatorSearch.trim().toLowerCase();
-    return products
-      .filter((p) => p.variants.some((v) => v.stock > 0))
-      .filter((p) => !q || `${p.name} ${p.subCategory} ${p.colorLabel}`.toLowerCase().includes(q))
-      .slice(0, 24);
-  }, [products, creatorSearch]);
+  if (!activePoll) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center bg-[#FAF9F7] px-4">
+        <div className="max-w-md w-full rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center space-y-4">
+          <QrCode className="mx-auto h-10 w-10 text-[#9CA3AF]" />
+          <h1 className="font-heading text-[20px] font-extrabold text-[#141722]">
+            Chưa tìm thấy bộ phối này
+          </h1>
+          <p className="text-[13.5px] text-[#596070]">
+            Liên kết chia sẻ có thể đã hết hạn hoặc bạn có thể tự phối bộ đồ mới trên FitMate Studio rồi chia sẻ cho bạn bè góp ý.
+          </p>
+          <Link
+            to="/stylist"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#141722] px-6 text-[13.5px] font-bold text-white hover:bg-[#2F45C5] transition"
+          >
+            <span>Đi tới Phối đồ ngay</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
-  const toggleProductInCreator = (pid: string) => {
-    const setter = activeSlotPicker === 'A' ? setSelectedAIds : setSelectedBIds;
-    setter((prev) => {
-      if (prev.includes(pid)) return prev.filter((id) => id !== pid);
-      if (prev.length >= 4) {
-        notify('Mỗi bộ phối chọn tối đa 4 món để hiển thị gọn đẹp trên màn hình QR.', 'info');
-        return prev;
-      }
-      return [...prev, pid];
-    });
-  };
-
-  const winningItems = activePoll
-    ? activePoll.winner === 'B'
-      ? activePoll.optionBItems
-      : activePoll.optionAItems
-    : [];
-  const winningLabel = activePoll
-    ? activePoll.winner === 'B'
-      ? activePoll.optionBLabel
-      : activePoll.optionALabel
-    : '';
+  const isSingle = activePoll.mode === 'single' || !(activePoll.optionBItems?.length > 0);
+  const itemsA = activePoll.optionAItems || [];
+  const itemsB = activePoll.optionBItems || [];
+  const tryOnLinkA = `/fitting-room?mode=ai-photo&items=${encodeURIComponent(itemsA.map((i: any) => i.id).join(','))}`;
 
   return (
     <div className="min-h-screen bg-[#FAF9F7] pb-20">
-      <div className="mx-auto max-w-[1360px] px-4 pt-8 sm:px-6 lg:px-8 space-y-7">
-        {/* Direct Editorial Header */}
-        <div className="flex flex-col gap-4 border-b border-[#E5E7EB] pb-6 md:flex-row md:items-end md:justify-between">
-          <div className="max-w-2xl space-y-2">
-            <h1 className="editorial-display text-[30px] font-extrabold tracking-tight text-[#141722] sm:text-[38px]">
-              Bình chọn phối đồ trực tiếp qua mã QR
-            </h1>
-            <p className="text-[14.5px] leading-relaxed text-[#596070]">
-              Phân vân giữa 2 bộ đồ trước khi đặt hàng Online? Quét mã QR trên điện thoại để bạn bè bình chọn và xem tỷ lệ thay đổi tức thì.
-            </p>
-          </div>
+      <div className="mx-auto max-w-[1160px] px-4 pt-6 sm:px-6 lg:px-8 space-y-6">
+        {/* Minimal Top Action Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to="/stylist"
+            className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[#4B5563] hover:text-[#141722] transition"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Tự phối bộ của bạn</span>
+          </Link>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E5E7EB] px-3 py-1 text-[11.5px] font-semibold ${
+                liveConnected ? 'text-emerald-700' : 'text-[#596070]'
+              }`}
+            >
+              <Radio className={`h-3 w-3 ${liveConnected ? 'animate-pulse' : ''}`} />
+              {liveConnected ? 'Cập nhật trực tiếp' : 'Đang đồng bộ'}
+            </span>
             <button
               type="button"
-              onClick={() => setShowCreator((v) => !v)}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#141722] px-5 text-[13.5px] font-bold text-white hover:bg-[#2F45C5] transition cursor-pointer"
+              onClick={handleCopyShareLink}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#141722] px-3.5 text-[12px] font-bold text-white hover:bg-[#2F45C5] transition cursor-pointer"
             >
-              {showCreator ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-              <span>{showCreator ? 'Đóng khung tạo mới' : 'Tạo bình chọn mới'}</span>
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copied ? 'Đã chép link' : 'Chép link'}</span>
             </button>
           </div>
         </div>
 
-        {/* Inline Creator Panel */}
-        {showCreator && (
-          <form
-            onSubmit={handleCreatePoll}
-            className="rounded-2xl border border-[#141722] bg-white p-5 sm:p-6 space-y-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F2F6] pb-3.5">
-              <h2 className="font-heading text-[18px] font-extrabold text-[#141722]">
-                Tạo kèo so sánh Bộ A vs Bộ B
-              </h2>
-              <span className="text-[12.5px] text-[#596070]">
-                Chọn 1–4 sản phẩm FITMATE cho mỗi phương án rồi xuất mã QR ngay
+        {/* Question Header Card */}
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#596070]">
+            <span>
+              Chia sẻ bởi <strong className="text-[#141722]">{activePoll.creatorName}</strong>
+            </span>
+            <span>·</span>
+            <span>
+              Dịp <strong className="text-[#141722]">{activePoll.occasion}</strong>
+            </span>
+          </div>
+          <h1 className="font-heading text-[22px] sm:text-[28px] font-extrabold leading-snug text-[#141722]">
+            {activePoll.question}
+          </h1>
+
+          {/* Live Consensus Bar */}
+          <div className="pt-2 space-y-1.5">
+            <div className="flex items-center justify-between text-[12.5px] font-bold">
+              <span className="text-[#2F45C5]">
+                {isSingle ? '👍 Rất hợp · Chốt ngay' : 'Bộ A'}:{' '}
+                <span className="price-num">{activePoll.pctA}%</span> ({activePoll.votesA})
+              </span>
+              <span className="text-[12px] font-semibold text-[#6B7280]">
+                {activePoll.totalVotes} lượt góp ý
+              </span>
+              <span className="text-[#141722]">
+                ({activePoll.votesB}) <span className="price-num">{activePoll.pctB}%</span> ·{' '}
+                {isSingle ? 'Cần chỉnh nhẹ 🤔' : 'Bộ B'}
               </span>
             </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-              <div className="md:col-span-8">
-                <label className="mb-1 block text-[12px] font-bold uppercase tracking-wider text-[#596070]">
-                  Câu hỏi gửi bạn bè
-                </label>
-                <input
-                  value={newQuestion}
-                  onChange={(e) => setNewQuestion(e.target.value)}
-                  placeholder="VD: Cuối tuần đi cà phê Đà Lạt nên mặc bộ nào?"
-                  className="h-11 w-full rounded-xl border border-[#D4D4D8] px-3.5 text-[14px] text-[#141722] focus:border-[#141722] focus:outline-none"
-                  required
-                />
-              </div>
-              <div className="md:col-span-4">
-                <label className="mb-1 block text-[12px] font-bold uppercase tracking-wider text-[#596070]">
-                  Dịp mặc
-                </label>
-                <input
-                  value={newOccasion}
-                  onChange={(e) => setNewOccasion(e.target.value)}
-                  placeholder="Đi chơi, Đi làm, Hẹn hò..."
-                  className="h-11 w-full rounded-xl border border-[#D4D4D8] px-3.5 text-[14px] text-[#141722] focus:border-[#141722] focus:outline-none"
-                />
-              </div>
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#ECEEF4]">
+              <div
+                className="h-full bg-[#2F45C5] transition-all duration-500"
+                style={{ width: `${activePoll.totalVotes === 0 ? 50 : Math.max(4, activePoll.pctA)}%` }}
+              />
+              <div
+                className="h-full bg-[#141722] transition-all duration-500"
+                style={{ width: `${activePoll.totalVotes === 0 ? 50 : Math.max(4, activePoll.pctB)}%` }}
+              />
             </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {(['A', 'B'] as const).map((side) => {
-                const active = activeSlotPicker === side;
-                const ids = side === 'A' ? selectedAIds : selectedBIds;
-                const labelVal = side === 'A' ? newLabelA : newLabelB;
-                const setLabel = side === 'A' ? setNewLabelA : setNewLabelB;
-                return (
-                  <div
-                    key={side}
-                    onClick={() => setActiveSlotPicker(side)}
-                    className={`rounded-xl border p-4 space-y-3 cursor-pointer transition ${
-                      active ? 'border-[#2F45C5] bg-[#F8FAFF]' : 'border-[#E5E7EB] bg-[#FAF9F7]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-extrabold uppercase tracking-wider text-[#2F45C5]">
-                        Phương án {side} ({ids.length} món)
-                      </span>
-                      <span className="text-[11.5px] font-semibold text-[#596070]">
-                        {active ? 'Đang chọn đồ cho bộ này' : 'Chạm để chọn đồ'}
-                      </span>
-                    </div>
-                    <input
-                      value={labelVal}
-                      onChange={(e) => setLabel(e.target.value)}
-                      onClick={(e) => e.stopPropagation()}
-                      className="h-9 w-full rounded-lg border border-[#D4D4D8] bg-white px-3 text-[13px] font-semibold text-[#141722]"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      {ids.map((pid) => {
-                        const prod = products.find((p) => p.id === pid);
-                        if (!prod) return null;
-                        return (
-                          <span
-                            key={pid}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[12px] font-medium text-[#141722]"
-                          >
-                            <img src={prod.image} alt={prod.name} className="h-6 w-5 rounded object-cover" />
-                            <span className="max-w-[130px] truncate">{prod.name}</span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                (side === 'A' ? setSelectedAIds : setSelectedBIds)((prev) =>
-                                  prev.filter((x) => x !== pid)
-                                );
-                              }}
-                              className="text-[#6B7280] hover:text-red-600 cursor-pointer"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[13px] font-bold text-[#141722]">
-                  Chọn nhanh sản phẩm cho <span className="text-[#2F45C5]">Bộ {activeSlotPicker}</span>
-                </p>
-                <input
-                  value={creatorSearch}
-                  onChange={(e) => setCreatorSearch(e.target.value)}
-                  placeholder="Tìm áo sơ mi, quần jeans, áo khoác..."
-                  className="h-9 w-full sm:w-64 rounded-full border border-[#D4D4D8] px-3.5 text-[12.5px]"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 max-h-[240px] overflow-y-auto pr-1">
-                {filteredCatalog.map((p) => {
-                  const chosen = (activeSlotPicker === 'A' ? selectedAIds : selectedBIds).includes(p.id);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => toggleProductInCreator(p.id)}
-                      className={`overflow-hidden rounded-xl border text-left transition cursor-pointer ${
-                        chosen ? 'border-2 border-[#2F45C5] bg-[#F8FAFF]' : 'border-[#E5E7EB] bg-white hover:border-[#141722]'
-                      }`}
-                    >
-                      <div className="relative aspect-[4/5] bg-[#F4F4F4]">
-                        <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
-                        {chosen && (
-                          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#2F45C5] text-white">
-                            <Check className="h-3 w-3" />
-                          </span>
-                        )}
-                      </div>
-                      <div className="p-2">
-                        <p className="truncate text-[11.5px] font-semibold text-[#141722]">{p.name}</p>
-                        <p className="price-num text-[11px] font-bold text-[#2F45C5]">{formatVnd(p.price)}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2.5 border-t border-[#F1F2F6] pt-4">
-              <button
-                type="button"
-                onClick={() => setShowCreator(false)}
-                className="rounded-full border border-[#D4D4D8] px-5 py-2.5 text-[13px] font-bold text-[#141722] cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={creating}
-                className="inline-flex items-center gap-2 rounded-full bg-[#2F45C5] px-6 py-2.5 text-[13.5px] font-bold text-white hover:bg-[#141722] transition cursor-pointer"
-              >
-                {creating ? <RefreshCw className="h-4 w-4 animate-spin" /> : <QrCode className="h-4 w-4" />}
-                <span>Tạo phòng bình chọn &amp; xuất mã QR</span>
-              </button>
-            </div>
-          </form>
-        )}
-
-        {loading && !activePoll ? (
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-14 text-center text-[14px] text-[#596070]">
-            Đang tải phòng bình chọn phối đồ trực tiếp...
           </div>
-        ) : activePoll ? (
-          <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 items-start">
-            {/* LEFT 8 COLS: Live Comparison & Real-Time Votes */}
-            <div className="lg:col-span-8 space-y-6">
-              {/* Poll Question + Live Sync Status + Progress Bar */}
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#596070]">
-                  <span>
-                    Đăng bởi <strong className="text-[#141722]">{activePoll.creatorName}</strong> · Dịp{' '}
-                    <strong className="text-[#141722]">{activePoll.occasion}</strong> · Mã{' '}
-                    <span className="font-mono font-semibold text-[#141722]">{activePoll.id}</span>
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 font-semibold ${
-                      liveConnected ? 'text-emerald-700' : 'text-[#596070]'
-                    }`}
-                  >
-                    <Radio className={`h-3.5 w-3.5 ${liveConnected ? 'animate-pulse' : ''}`} />
-                    {liveConnected ? 'Đồng bộ trực tiếp' : 'Đang kết nối'}
+        </div>
+
+        {/* Main Content Grid */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          {/* LEFT: Outfit Showcase */}
+          <div className="lg:col-span-7 space-y-5">
+            {isSingle ? (
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#596070]">
+                      Bộ phối được chia sẻ
+                    </p>
+                    <h2 className="font-heading text-[18px] font-extrabold text-[#141722]">
+                      {activePoll.optionALabel || 'Bộ phối của mình'}
+                    </h2>
+                  </div>
+                  <span className="price-num text-[17px] font-extrabold text-[#2F45C5]">
+                    {formatVnd(activePoll.optionATotal || 0)}
                   </span>
                 </div>
 
-                <h2 className="font-heading text-[22px] font-extrabold leading-snug text-[#141722] sm:text-[26px]">
-                  {activePoll.question}
-                </h2>
+                {/* Try-on Photo Preview (if creator attached it) */}
+                {activePoll.previewImage && (
+                  <div className="overflow-hidden rounded-2xl border border-[#EEF0F6] bg-[#F6F7F9] flex justify-center p-3">
+                    <img
+                      src={activePoll.previewImage}
+                      alt="Ảnh mặc thử bộ phối"
+                      className="max-h-[460px] w-auto rounded-xl object-contain shadow-xs"
+                    />
+                  </div>
+                )}
 
-                {/* Live Split Ratio Bar */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-[13px] font-bold">
-                    <span className="text-[#141722]">
-                      Bộ A · <span className="price-num text-[#2F45C5]">{activePoll.pctA}%</span> ({activePoll.votesA} phiếu)
-                    </span>
-                    <span className="price-num text-[12px] font-semibold text-[#596070]">
-                      Tổng {activePoll.totalVotes} lượt bình chọn
-                    </span>
-                    <span className="text-[#141722]">
-                      ({activePoll.votesB} phiếu) <span className="price-num text-[#141722]">{activePoll.pctB}%</span> · Bộ B
-                    </span>
-                  </div>
-                  <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#ECEEF4]">
-                    <div
-                      className="h-full bg-[#2F45C5] transition-all duration-500"
-                      style={{ width: `${Math.max(4, activePoll.pctA)}%` }}
-                    />
-                    <div
-                      className="h-full bg-[#141722] transition-all duration-500"
-                      style={{ width: `${Math.max(4, activePoll.pctB)}%` }}
-                    />
-                  </div>
+                {/* Garment Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {itemsA.map((item: any) => (
+                    <Link
+                      key={item.id}
+                      to={`/product/${item.id}`}
+                      className="group overflow-hidden rounded-xl border border-[#EEF0F6] bg-white hover:border-[#141722] transition"
+                    >
+                      <div className="aspect-[4/5] w-full overflow-hidden bg-[#F4F5F7]">
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                      <div className="p-2.5 space-y-0.5">
+                        <p className="truncate text-[12.5px] font-bold text-[#141722] group-hover:text-[#2F45C5]">
+                          {item.name}
+                        </p>
+                        <p className="price-num text-[12.5px] font-extrabold text-[#2F45C5]">
+                          {formatVnd(item.price)}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+
+                {/* Quick Shop / Try Actions */}
+                <div className="flex flex-wrap gap-2.5 pt-2 border-t border-[#F1F2F6]">
+                  <button
+                    type="button"
+                    onClick={() => handleAddOutfitToCart(itemsA, activePoll.optionALabel || 'bộ phối này')}
+                    className="inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#141722] px-5 text-[13.5px] font-bold text-white hover:bg-[#2F45C5] transition cursor-pointer"
+                  >
+                    <ShoppingBag className="h-4 w-4" />
+                    <span>Mua trọn bộ ({itemsA.length} món)</span>
+                  </button>
+                  <Link
+                    to={tryOnLinkA}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#D4D4D8] bg-white px-5 text-[13px] font-bold text-[#141722] hover:border-[#141722] transition"
+                  >
+                    <Wand2 className="h-4 w-4 text-[#2F45C5]" />
+                    <span>Thử lên ảnh bạn</span>
+                  </Link>
                 </div>
               </div>
-
-              {/* Side-by-Side Outfit A vs Outfit B */}
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            ) : (
+              /* Compare Mode: Bộ A vs Bộ B */
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {(
                   [
                     {
                       side: 'A' as const,
                       label: activePoll.optionALabel,
-                      items: activePoll.optionAItems || [],
+                      items: itemsA,
                       total: activePoll.optionATotal || 0,
-                      votes: activePoll.votesA,
-                      pct: activePoll.pctA,
                       isLeading: activePoll.winner === 'A',
                     },
                     {
                       side: 'B' as const,
                       label: activePoll.optionBLabel,
-                      items: activePoll.optionBItems || [],
+                      items: itemsB,
                       total: activePoll.optionBTotal || 0,
-                      votes: activePoll.votesB,
-                      pct: activePoll.pctB,
                       isLeading: activePoll.winner === 'B',
                     },
                   ] as const
                 ).map((opt) => (
                   <div
                     key={opt.side}
-                    className={`flex flex-col justify-between rounded-2xl border bg-white p-5 space-y-4 transition ${
-                      myChoice === opt.side
+                    className={`flex flex-col justify-between rounded-2xl border bg-white p-4 space-y-4 ${
+                      submittedChoice === opt.side
                         ? 'border-2 border-[#2F45C5]'
                         : opt.isLeading
                         ? 'border-[#141722]'
                         : 'border-[#E5E7EB]'
                     }`}
                   >
-                    <div className="space-y-4">
+                    <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#596070]">
+                          <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#596070]">
                             Phương án {opt.side}
                           </span>
-                          <h3 className="font-heading text-[17px] font-extrabold text-[#141722]">{opt.label}</h3>
+                          <h3 className="font-heading text-[16px] font-extrabold text-[#141722]">{opt.label}</h3>
                         </div>
                         {opt.isLeading && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#141722] px-2.5 py-1 text-[11px] font-bold text-white shrink-0">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#141722] px-2 py-0.5 text-[10.5px] font-bold text-white shrink-0">
                             <Crown className="h-3 w-3 text-amber-300" />
-                            Đang dẫn đầu
+                            Dẫn đầu
                           </span>
                         )}
                       </div>
 
-                      {/* Portrait Product Grid */}
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5">
                         {opt.items.slice(0, 3).map((item: any) => (
                           <Link
                             key={item.id}
                             to={`/product/${item.id}`}
-                            className="group block overflow-hidden rounded-xl bg-[#F4F4F4]"
+                            className="aspect-[4/5] overflow-hidden rounded-lg bg-[#F4F5F7]"
                           >
-                            <div className="aspect-[4/5] w-full overflow-hidden">
-                              <img
-                                src={item.image}
-                                alt={item.name}
-                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                              />
-                            </div>
+                            <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
                           </Link>
                         ))}
                       </div>
 
-                      {/* Item Breakdown */}
-                      <div className="divide-y divide-[#F1F2F6] border-t border-[#F1F2F6] pt-2">
+                      <div className="divide-y divide-[#F1F2F6] text-[12.5px]">
                         {opt.items.map((item: any) => (
-                          <div key={item.id} className="flex items-center justify-between gap-2 py-2 text-[13px]">
-                            <Link
-                              to={`/product/${item.id}`}
-                              className="truncate font-medium text-[#141722] hover:text-[#2F45C5]"
-                            >
+                          <div key={item.id} className="flex items-center justify-between gap-2 py-1.5">
+                            <Link to={`/product/${item.id}`} className="truncate font-medium text-[#141722] hover:text-[#2F45C5]">
                               {item.name}
                             </Link>
                             <span className="price-num shrink-0 font-bold text-[#141722]">{formatVnd(item.price)}</span>
@@ -599,252 +443,189 @@ export function OutfitPollPage() {
                       </div>
                     </div>
 
-                    <div className="space-y-3 border-t border-[#F1F2F6] pt-3">
-                      <div className="flex items-center justify-between text-[13px]">
-                        <span className="text-[#596070]">Tổng giá trọn bộ</span>
-                        <span className="price-num text-[16px] font-extrabold text-[#2F45C5]">
-                          {formatVnd(opt.total)}
-                        </span>
+                    <div className="space-y-2.5 border-t border-[#F1F2F6] pt-3">
+                      <div className="flex items-center justify-between text-[12.5px]">
+                        <span className="text-[#596070]">Tổng bộ</span>
+                        <span className="price-num text-[15px] font-extrabold text-[#2F45C5]">{formatVnd(opt.total)}</span>
                       </div>
                       <button
                         type="button"
-                        disabled={votingChoice !== null}
-                        onClick={() => handleVote(opt.side)}
-                        className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full text-[13.5px] font-bold transition cursor-pointer ${
-                          myChoice === opt.side
+                        disabled={submitting}
+                        onClick={() => handleSubmitFeedback(opt.side)}
+                        className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-full text-[13px] font-bold transition cursor-pointer ${
+                          submittedChoice === opt.side
                             ? 'bg-emerald-600 text-white'
                             : opt.side === 'A'
                             ? 'bg-[#2F45C5] text-white hover:bg-[#141722]'
                             : 'bg-[#141722] text-white hover:bg-[#2F45C5]'
                         }`}
                       >
-                        {votingChoice === opt.side ? (
-                          <RefreshCw className="h-4 w-4 animate-spin" />
-                        ) : myChoice === opt.side ? (
-                          <Check className="h-4 w-4" />
-                        ) : null}
-                        <span>
-                          {myChoice === opt.side
-                            ? `Bạn đã chọn Bộ ${opt.side} (${opt.pct}%)`
-                            : `Bình chọn Bộ ${opt.side} (${opt.votes} phiếu)`}
-                        </span>
+                        {submittedChoice === opt.side ? `✓ Bạn đã chọn Bộ ${opt.side}` : `Bình chọn Bộ ${opt.side}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddOutfitToCart(opt.items, `Bộ ${opt.side}`)}
+                        className="flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white text-[12px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
+                      >
+                        <ShoppingBag className="h-3.5 w-3.5" />
+                        <span>Mua Bộ {opt.side}</span>
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
+            )}
+          </div>
 
-              {/* Optional Name + Live Comment Input for Voters */}
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-3">
-                <div className="flex items-center gap-2 text-[13.5px] font-bold text-[#141722]">
-                  <MessageSquare className="h-4 w-4 text-[#2F45C5]" />
-                  <span>Ghi tên &amp; góp ý trước khi bấm bình chọn (không bắt buộc)</span>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                  <input
-                    value={voterName}
-                    onChange={(e) => setVoterName(e.target.value)}
-                    placeholder="Tên bạn (VD: Minh Anh)"
-                    className="h-10 sm:col-span-4 rounded-xl border border-[#D4D4D8] px-3.5 text-[13.5px] text-[#141722] focus:border-[#141722] focus:outline-none"
-                  />
-                  <input
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                    placeholder="Nhận xét nhanh (VD: Bộ A sáng da hơn, đi cà phê rất hợp!)"
-                    className="h-10 sm:col-span-8 rounded-xl border border-[#D4D4D8] px-3.5 text-[13.5px] text-[#141722] focus:border-[#141722] focus:outline-none"
-                  />
-                </div>
+          {/* RIGHT: Friend Feedback Form + Comments + Compact QR */}
+          <div className="lg:col-span-5 space-y-5">
+            {/* Feedback Box */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSubmitFeedback();
+              }}
+              className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-4"
+            >
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4.5 w-4.5 text-[#2F45C5]" />
+                <h2 className="font-heading text-[16px] font-extrabold text-[#141722]">
+                  Đóng góp ý kiến của bạn
+                </h2>
               </div>
 
-              {/* Winner Instant Conversion Actions */}
-              {winningItems.length > 0 && (
-                <div className="flex flex-col gap-3 rounded-2xl border border-[#141722] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-[12px] font-bold uppercase tracking-wider text-[#2F45C5]">
-                      Chốt đơn theo số đông
-                    </p>
-                    <p className="font-heading text-[16px] font-extrabold text-[#141722]">
-                      {winningLabel} đang dẫn đầu ({activePoll.winner === 'B' ? activePoll.pctB : activePoll.pctA}%)
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleAddOutfitToCart(winningItems, winningLabel)}
-                      className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#141722] px-5 text-[13px] font-bold text-white hover:bg-[#2F45C5] transition cursor-pointer"
-                    >
-                      <ShoppingBag className="h-4 w-4" />
-                      <span>Thêm bộ thắng vào giỏ</span>
-                    </button>
-                    <Link
-                      to={`/fitting-room?mode=ai-photo&items=${encodeURIComponent(
-                        winningItems.map((x: any) => x.id).join(',')
-                      )}`}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white px-4 text-[13px] font-bold text-[#141722] hover:border-[#141722] transition"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-[#2F45C5]" />
-                      <span>Thử lên dáng</span>
-                    </Link>
-                  </div>
-                </div>
-              )}
+              {/* Quick Choice Pills */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedChoice('A')}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-bold transition cursor-pointer ${
+                    selectedChoice === 'A'
+                      ? 'border-[#2F45C5] bg-[#EEF3FF] text-[#2F45C5]'
+                      : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#141722]'
+                  }`}
+                >
+                  <ThumbsUp className="h-3.5 w-3.5" />
+                  <span>{isSingle ? 'Rất hợp · Chốt ngay' : 'Chọn Bộ A'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedChoice('B')}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-bold transition cursor-pointer ${
+                    selectedChoice === 'B'
+                      ? 'border-[#141722] bg-[#F4F5F7] text-[#141722]'
+                      : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#141722]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>{isSingle ? 'Cần chỉnh nhẹ' : 'Chọn Bộ B'}</span>
+                </button>
+              </div>
 
-              {/* Live Comments List */}
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-3">
-                <h3 className="font-heading text-[16px] font-extrabold text-[#141722]">
-                  Góp ý trực tiếp từ bạn bè ({activePoll.comments?.length || 0})
+              <div className="space-y-2.5">
+                <input
+                  type="text"
+                  value={voterName}
+                  onChange={(e) => setVoterName(e.target.value)}
+                  maxLength={50}
+                  placeholder="Tên của bạn (không bắt buộc)"
+                  className="w-full h-10 rounded-xl border border-[#D4D4D8] bg-white px-3.5 text-[13px] text-[#141722] outline-none focus:border-[#2F45C5]"
+                />
+                <textarea
+                  rows={3}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  maxLength={220}
+                  placeholder={
+                    isSingle
+                      ? 'Góp ý thêm (VD: Áo sáng mặt, thử phối thêm quần tối màu hoặc sneaker trắng sẽ rất đẹp!)'
+                      : 'Lý do bạn chọn bộ này...'
+                  }
+                  className="w-full rounded-xl border border-[#D4D4D8] bg-white px-3.5 py-2.5 text-[13px] text-[#141722] outline-none focus:border-[#2F45C5] resize-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#2F45C5] px-5 text-[13.5px] font-bold text-white hover:bg-[#141722] disabled:opacity-50 transition cursor-pointer"
+              >
+                {submitting ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                <span>{submittedChoice ? 'Cập nhật góp ý của bạn' : 'Gửi ý kiến đóng góp'}</span>
+              </button>
+            </form>
+
+            {/* Live Comments List */}
+            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading text-[15px] font-extrabold text-[#141722]">
+                  Ý kiến từ bạn bè ({activePoll.comments?.length || 0})
                 </h3>
-                {activePoll.comments?.length > 0 ? (
-                  <div className="divide-y divide-[#F1F2F6]">
-                    {activePoll.comments.map((c: any) => (
-                      <div key={c.id} className="flex items-start justify-between gap-3 py-3">
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[13px] font-bold text-[#141722]">{c.voterName}</span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-extrabold ${
-                                c.choice === 'A'
-                                  ? 'bg-[#EEF3FF] text-[#2F45C5]'
-                                  : 'bg-[#F4F5F7] text-[#141722]'
-                              }`}
-                            >
-                              Chọn Bộ {c.choice}
-                            </span>
-                          </div>
-                          <p className="text-[13.5px] text-[#374151]">{c.comment}</p>
-                        </div>
-                        <span className="shrink-0 text-[11px] text-[#8E95A9]">{formatDateVi(c.createdAt)}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[13px] text-[#596070]">
-                    Chưa có nhận xét nào — quét mã QR hoặc nhập góp ý ở trên để mở đầu nhé!
-                  </p>
-                )}
               </div>
-            </div>
 
-            {/* RIGHT 4 COLS (Sticky): Real Scannable ISO QR Card + Poll Switcher */}
-            <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-5">
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-heading text-[16px] font-extrabold text-[#141722]">
-                    Quét QR bình chọn bằng điện thoại
-                  </h3>
-                  <QrCode className="h-4.5 w-4.5 text-[#2F45C5]" />
-                </div>
-
-                {/* High-contrast ISO QR Canvas */}
-                <div className="flex flex-col items-center justify-center rounded-xl border border-[#ECEEF4] bg-[#FAF9F7] p-4">
-                  {qrDataUrl ? (
-                    <img
-                      src={qrDataUrl}
-                      alt={`Mã QR bình chọn ${activePoll.id}`}
-                      className="h-[212px] w-[212px] rounded-lg bg-white p-2 shadow-xs"
-                    />
-                  ) : (
-                    <div className="flex h-[212px] w-[212px] items-center justify-center text-[12.5px] text-[#596070]">
-                      Đang tạo mã QR...
-                    </div>
-                  )}
-                  <p className="mt-2.5 text-center font-mono text-[11px] text-[#596070] break-all">{shareUrl}</p>
-                </div>
-
-                {/* Host Switcher for Classroom / Same-WiFi Smartphone Scanning */}
-                {lanIps.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#596070]">
-                      <Wifi className="h-3.5 w-3.5 text-[#2F45C5]" />
-                      <span>Đổi địa chỉ QR khi quét từ điện thoại cùng Wi-Fi:</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedHost('current')}
-                        className={`rounded-full px-2.5 py-1 text-[11.5px] font-bold transition cursor-pointer ${
-                          selectedHost === 'current'
-                            ? 'bg-[#141722] text-white'
-                            : 'bg-[#F4F5F7] text-[#141722] hover:bg-[#E5E7EB]'
-                        }`}
-                      >
-                        Mặc định
-                      </button>
-                      {lanIps.slice(0, 2).map((ip) => (
-                        <button
-                          key={ip}
-                          type="button"
-                          onClick={() => setSelectedHost(ip)}
-                          className={`rounded-full px-2.5 py-1 font-mono text-[11.5px] font-bold transition cursor-pointer ${
-                            selectedHost === ip
-                              ? 'bg-[#2F45C5] text-white'
-                              : 'bg-[#F4F5F7] text-[#141722] hover:bg-[#E5E7EB]'
+              {activePoll.comments?.length ? (
+                <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                  {activePoll.comments.map((c: any) => (
+                    <div
+                      key={c.id}
+                      className="rounded-xl border border-[#EEF0F6] bg-[#FAFAFB] p-3 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[12px]">
+                        <span className="font-bold text-[#141722]">{c.voterName}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                            c.choice === 'A'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-800'
                           }`}
                         >
-                          {ip}
-                        </button>
-                      ))}
+                          {isSingle
+                            ? c.choice === 'A'
+                              ? 'Rất hợp'
+                              : 'Góp ý chỉnh'
+                            : `Chọn Bộ ${c.choice}`}
+                        </span>
+                      </div>
+                      <p className="text-[13px] leading-relaxed text-[#374151]">{c.comment}</p>
+                      <p className="text-[10.5px] text-[#9CA3AF]">{formatDateVi(c.createdAt)}</p>
                     </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyShareLink}
-                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[#141722] bg-white px-3 text-[12.5px] font-bold text-[#141722] hover:bg-[#141722] hover:text-white transition cursor-pointer"
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copied ? 'Đã chép' : 'Sao chép link'}</span>
-                  </button>
-                  <a
-                    href={shareUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#F4F5F7] px-3 text-[12.5px] font-bold text-[#141722] hover:bg-[#E5E7EB] transition"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Mở tab mới</span>
-                  </a>
+                  ))}
                 </div>
-              </div>
+              ) : (
+                <p className="rounded-xl bg-[#FAFAFB] px-3.5 py-4 text-center text-[13px] text-[#6B7280]">
+                  Chưa có bình luận nào — hãy là người đầu tiên góp ý cho bộ đồ này nhé!
+                </p>
+              )}
+            </div>
 
-              {/* Recent Polls List */}
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-3">
-                <h3 className="font-heading text-[15px] font-extrabold text-[#141722]">
-                  Cuộc bình chọn gần đây ({polls.length})
-                </h3>
-                <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                  {polls.map((p) => {
-                    const isCurrent = p.id === activePoll.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          setActivePoll(p);
-                          setMyChoice(null);
-                          navigate(`/poll/${p.id}`);
-                        }}
-                        className={`w-full rounded-xl border p-3 text-left transition cursor-pointer ${
-                          isCurrent
-                            ? 'border-[#141722] bg-[#FAF9F7]'
-                            : 'border-[#E5E7EB] bg-white hover:border-[#141722]'
-                        }`}
-                      >
-                        <p className="line-clamp-2 text-[13px] font-bold text-[#141722]">{p.question}</p>
-                        <div className="mt-1.5 flex items-center justify-between text-[11.5px] text-[#596070]">
-                          <span>{p.creatorName}</span>
-                          <span className="price-num font-bold text-[#2F45C5]">{p.totalVotes} phiếu</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Compact QR Card for Re-sharing */}
+            <div className="flex items-center gap-4 rounded-2xl border border-[#E5E7EB] bg-white p-4">
+              {qrDataUrl && (
+                <img
+                  src={qrDataUrl}
+                  alt="Mã QR chia sẻ"
+                  className="h-24 w-24 shrink-0 rounded-xl border border-[#EEF0F6] p-1 bg-white"
+                />
+              )}
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="font-heading text-[13.5px] font-extrabold text-[#141722]">
+                  Quét QR để mời thêm bạn góp ý
+                </p>
+                <p className="text-[12px] text-[#596070]">
+                  Mở Camera hoặc Zalo quét mã này trên điện thoại khác để xem ngay.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyShareLink}
+                  className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2F45C5] hover:underline cursor-pointer"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copied ? 'Đã sao chép!' : 'Sao chép liên kết'}</span>
+                </button>
               </div>
-            </aside>
+            </div>
           </div>
-        ) : null}
+        </div>
       </div>
     </div>
   );

@@ -246,15 +246,20 @@ export const api = {
     useCloset?: boolean;
   }) => request<any>('/api/ai/trip-packer', { method: 'POST', body: JSON.stringify(payload) }),
   getPolls: (limit = 20) => request<{ polls: any[]; lanIps: string[] }>(`/api/polls?limit=${limit}`),
-  getPoll: (id: string) => request<{ poll: any; lanIps: string[] }>(`/api/polls/${encodeURIComponent(id)}`),
+  getPoll: (id: string, recoverySearch = '') =>
+    request<{ poll: any; lanIps: string[] }>(
+      `/api/polls/${encodeURIComponent(id)}${recoverySearch ? (recoverySearch.startsWith('?') ? recoverySearch : `?${recoverySearch}`) : ''}`
+    ),
   createPoll: (payload: {
+    mode?: 'single' | 'compare';
     question: string;
     occasion?: string;
     creatorName?: string;
     optionALabel?: string;
     optionAItemIds: string[];
     optionBLabel?: string;
-    optionBItemIds: string[];
+    optionBItemIds?: string[];
+    previewImage?: string | null;
   }) => request<{ poll: any; lanIps: string[] }>('/api/polls', { method: 'POST', body: JSON.stringify(payload) }),
   votePoll: (
     id: string,

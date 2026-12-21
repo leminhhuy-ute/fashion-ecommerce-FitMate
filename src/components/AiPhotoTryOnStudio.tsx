@@ -20,6 +20,7 @@ interface AiPhotoTryOnStudioProps {
   onSwitchToCamera: () => void;
   autoTryOnMount?: boolean;
   onAutoTryConsumed?: () => void;
+  onTryOnResultChange?: (imageDataUrl: string | null) => void;
 }
 
 interface TryOnResultData {
@@ -91,6 +92,7 @@ export default function AiPhotoTryOnStudio({
   onSwitchToCamera,
   autoTryOnMount,
   onAutoTryConsumed,
+  onTryOnResultChange,
 }: AiPhotoTryOnStudioProps) {
   const { refreshProductsAndCloset, notify } = useApp();
 
@@ -118,6 +120,11 @@ export default function AiPhotoTryOnStudio({
       })
       .catch(() => {});
   }, []);
+
+  // Notify parent when try-on preview photo changes (used for instant QR outfit sharing)
+  useEffect(() => {
+    onTryOnResultChange?.(result?.imageDataUrl || null);
+  }, [result?.imageDataUrl, onTryOnResultChange]);
 
   // Pick up snapshot sent from Live Camera
   useEffect(() => {

@@ -114,13 +114,12 @@ export function Footer() {
 
             <div>
               <h4 className="font-heading text-[12.5px] font-extrabold uppercase tracking-wider text-white">
-                {vi ? 'FITMATE STUDIO (4 IN 1)' : 'FITMATE STUDIO'}
+                {vi ? 'FITMATE STUDIO' : 'FITMATE STUDIO'}
               </h4>
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
                 <li><Link to="/stylist" className="hover:text-white transition">{vi ? 'Phối đồ AI theo dịp & ngân sách' : 'AI Outfit Stylist'}</Link></li>
                 <li><Link to="/fitting-room?mode=ai-photo" className="hover:text-white transition">{vi ? 'Phòng thử đồ trực tuyến' : 'Virtual Fitting Room'}</Link></li>
                 <li><Link to="/wardrobe-3d" className="hover:text-white transition">{vi ? 'Tủ đồ 3D theo số đo' : '3D Wardrobe'}</Link></li>
-                <li><Link to="/poll" className="hover:text-white transition">{vi ? 'Bình chọn phối đồ qua QR' : 'Live QR Outfit Poll'}</Link></li>
               </ul>
             </div>
 

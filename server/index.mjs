@@ -3046,8 +3046,30 @@ app.get('/api/polls', (req, res) => {
 
 app.get('/api/polls/:id', (req, res) => {
   const db = loadDb();
-  const poll = getOutfitPollById(req.params.id);
-  if (!poll) return res.status(404).json({ error: 'Không tìm thấy cuộc bình chọn phối đồ này.' });
+  let poll = getOutfitPollById(req.params.id);
+  // Vercel serverless cold-start resilience: reconstruct shared outfit poll from URL query if container restarted
+  if (!poll && typeof req.query.items === 'string' && req.query.items.trim()) {
+    const validIds = new Set(db.products.map((p) => p.id));
+    const cleanA = [...new Set(req.query.items.split(',').map((s) => s.trim()).filter((id) => validIds.has(id)))];
+    const cleanB =
+      typeof req.query.itemsB === 'string' && req.query.itemsB.trim()
+        ? [...new Set(req.query.itemsB.split(',').map((s) => s.trim()).filter((id) => validIds.has(id)))]
+        : [];
+    if (cleanA.length > 0) {
+      poll = createOutfitPoll({
+        id: req.params.id,
+        mode: cleanB.length > 0 ? 'compare' : 'single',
+        creatorName: typeof req.query.by === 'string' ? req.query.by : 'Thành viên FitMate',
+        question: typeof req.query.q === 'string' ? req.query.q : undefined,
+        occasion: typeof req.query.occ === 'string' ? req.query.occ : 'Phối đồ FitMate',
+        optionALabel: typeof req.query.la === 'string' ? req.query.la : cleanB.length ? 'Bộ A' : 'Bộ phối chia sẻ',
+        optionAItemIds: cleanA,
+        optionBLabel: typeof req.query.lb === 'string' ? req.query.lb : cleanB.length ? 'Bộ B' : '',
+        optionBItemIds: cleanB,
+      });
+    }
+  }
+  if (!poll) return res.status(404).json({ error: 'Không tìm thấy trang chia sẻ phối đồ này.' });
   res.json({ poll: hydratePoll(poll, db.products), lanIps: getLocalLanIps() });
 });
 
@@ -3084,6 +3106,7 @@ app.post('/api/polls', (req, res) => {
   const db = loadDb();
   const authUser = getAuthUser(req, db);
   const {
+    mode,
     question,
     occasion,
     creatorName,
@@ -3091,25 +3114,36 @@ app.post('/api/polls', (req, res) => {
     optionAItemIds,
     optionBLabel,
     optionBItemIds,
+    previewImage,
   } = req.body || {};
 
   const validIds = new Set(db.products.map((p) => p.id));
   const cleanA = Array.isArray(optionAItemIds) ? [...new Set(optionAItemIds.filter((id) => validIds.has(id)))] : [];
   const cleanB = Array.isArray(optionBItemIds) ? [...new Set(optionBItemIds.filter((id) => validIds.has(id)))] : [];
+  const resolvedMode = mode === 'single' || cleanB.length === 0 ? 'single' : 'compare';
 
-  if (cleanA.length === 0 || cleanB.length === 0) {
+  if (cleanA.length === 0) {
+    return res.status(400).json({ error: 'Bộ phối đồ chia sẻ cần có ít nhất 1 sản phẩm hợp lệ.' });
+  }
+  if (mode === 'compare' && cleanB.length === 0) {
     return res.status(400).json({ error: 'Mỗi bộ phối đồ (Bộ A và Bộ B) cần có ít nhất 1 sản phẩm hợp lệ.' });
   }
 
   const created = createOutfitPoll({
+    mode: resolvedMode,
     creatorName: creatorName || authUser?.name || 'Thành viên FitMate',
     userId: authUser?.id || null,
-    question: question || 'Mình nên chốt bộ phối đồ nào đẹp hơn?',
+    question:
+      question ||
+      (resolvedMode === 'single'
+        ? 'Mình vừa phối bộ này trên FitMate, mọi người xem thử và góp ý giúp mình nhé!'
+        : 'Mình nên chốt bộ phối đồ nào đẹp hơn?'),
     occasion: occasion || 'Phối đồ hàng ngày',
-    optionALabel: optionALabel || 'Bộ A · Lựa chọn 1',
+    optionALabel: optionALabel || (resolvedMode === 'single' ? 'Bộ phối chia sẻ' : 'Bộ A · Lựa chọn 1'),
     optionAItemIds: cleanA,
-    optionBLabel: optionBLabel || 'Bộ B · Lựa chọn 2',
-    optionBItemIds: cleanB,
+    optionBLabel: resolvedMode === 'single' ? '' : optionBLabel || 'Bộ B · Lựa chọn 2',
+    optionBItemIds: resolvedMode === 'single' ? [] : cleanB,
+    previewImage: previewImage || null,
   });
 
   res.status(201).json({

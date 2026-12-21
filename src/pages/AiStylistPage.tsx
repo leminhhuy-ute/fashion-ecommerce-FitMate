@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { api, formatVnd } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { ShareOutfitModal, type ShareOutfitPayload } from '../components/ShareOutfitModal';
 
 const OCCASIONS = [
   { key: 'di-hoc', label: 'Đi học', hint: 'Năng động, gọn gàng' },
@@ -120,37 +121,39 @@ export function AiStylistPage() {
   const [loading, setLoading] = useState(false);
   const [swapOpenKey, setSwapOpenKey] = useState<string | null>(null);
   const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
-  const [creatingPoll, setCreatingPoll] = useState(false);
+  const [sharePayload, setSharePayload] = useState<ShareOutfitPayload | null>(null);
 
-  const handleCreatePollFromRecs = async () => {
+  const handleOpenCompareShare = () => {
     const recs = result?.recommendations || [];
     if (recs.length < 2) return;
-    const idsA = (recs[0]?.shopItems || []).map((x: any) => x.id).filter(Boolean);
-    const idsB = (recs[1]?.shopItems || []).map((x: any) => x.id).filter(Boolean);
-    if (!idsA.length || !idsB.length) {
-      notify('Cần ít nhất 2 phương án có sản phẩm FITMATE để tạo bình chọn QR.', 'warning');
+    const itemsA = (recs[0]?.shopItems || []).map((x: any) => ({
+      id: x.id,
+      name: x.name,
+      image: x.image,
+      price: Number(x.price || 0),
+    }));
+    const itemsB = (recs[1]?.shopItems || []).map((x: any) => ({
+      id: x.id,
+      name: x.name,
+      image: x.image,
+      price: Number(x.price || 0),
+    }));
+    if (!itemsA.length || !itemsB.length) {
+      notify('Cần ít nhất 2 phương án có sản phẩm FITMATE để so sánh.', 'warning');
       return;
     }
-    setCreatingPoll(true);
-    try {
-      const occLabel = OCCASIONS.find((o) => o.key === occasion)?.label || 'Phối đồ';
-      const styleLabel = STYLES.find((s) => s.key === style)?.label || 'Tối giản';
-      const res = await api.createPoll({
-        question: `Dịp ${occLabel} phong cách ${styleLabel} — bạn thấy bộ nào đẹp hơn?`,
-        occasion: occLabel,
-        creatorName: user?.name || 'Thành viên FitMate',
-        optionALabel: recs[0]?.badge || 'Bộ A · Phương án 1',
-        optionAItemIds: idsA,
-        optionBLabel: recs[1]?.badge || 'Bộ B · Phương án 2',
-        optionBItemIds: idsB,
-      });
-      notify('Đã tạo phòng bình chọn QR cho 2 bộ phối hàng đầu!');
-      navigate(`/poll/${res.poll.id}`);
-    } catch (err: any) {
-      notify(err.message || 'Không thể tạo bình chọn QR.', 'warning');
-    } finally {
-      setCreatingPoll(false);
-    }
+    const occLabel = OCCASIONS.find((o) => o.key === occasion)?.label || 'Phối đồ';
+    const styleLabel = STYLES.find((s) => s.key === style)?.label || 'Tối giản';
+    setSharePayload({
+      mode: 'compare',
+      title: `So sánh Bộ 1 vs Bộ 2 · ${occLabel}`,
+      occasion: occLabel,
+      defaultQuestion: `Dịp ${occLabel} phong cách ${styleLabel} — bạn thấy bộ nào đẹp hơn?`,
+      optionALabel: recs[0]?.badge || 'Bộ A · Phương án 1',
+      optionAItems: itemsA,
+      optionBLabel: recs[1]?.badge || 'Bộ B · Phương án 2',
+      optionBItems: itemsB,
+    });
   };
 
   const didInitClosetRef = useRef(false);
@@ -360,12 +363,27 @@ export function AiStylistPage() {
     }
   };
 
-  const handleShareOutfitLink = (rec: any) => {
-    const ids = (rec.shopItems || []).map((s: any) => s.id).filter(Boolean);
-    if (ids.length === 0) return;
-    const url = `${window.location.origin}/fitting-room?mode=ai-photo&items=${encodeURIComponent(ids.join(','))}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    notify('Đã sao chép link chia sẻ bộ phối!');
+  const handleShareOutfitForFeedback = (rec: any) => {
+    const shopItems = (rec.shopItems || []).map((s: any) => ({
+      id: s.id,
+      name: s.name,
+      image: s.image,
+      price: Number(s.price || 0),
+    }));
+    if (shopItems.length === 0) {
+      notify('Bộ này chưa có sản phẩm FITMATE để chia sẻ.', 'warning');
+      return;
+    }
+    const occLabel = OCCASIONS.find((o) => o.key === occasion)?.label || 'Phối đồ';
+    const styleLabel = STYLES.find((s) => s.key === style)?.label || 'Tối giản';
+    setSharePayload({
+      mode: 'single',
+      title: rec.title || `${occLabel} · ${styleLabel}`,
+      occasion: occLabel,
+      defaultQuestion: `Mình vừa phối bộ ${occLabel.toLowerCase()} phong cách ${styleLabel}, mọi người xem thử và góp ý giúp mình nhé!`,
+      optionALabel: rec.title || rec.badge || 'Bộ phối của mình',
+      optionAItems: shopItems,
+    });
   };
 
   const handleTryOutfit = (rec: any, mode: 'ai-photo' | 'camera') => {
@@ -823,12 +841,11 @@ export function AiStylistPage() {
                 {result?.recommendations?.length >= 2 && (
                   <button
                     type="button"
-                    disabled={creatingPoll}
-                    onClick={handleCreatePollFromRecs}
+                    onClick={handleOpenCompareShare}
                     className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#2F45C5] bg-white px-3 text-[12px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
                   >
                     <QrCode className="h-3.5 w-3.5" />
-                    <span>{creatingPoll ? 'Đang tạo QR...' : 'Tạo QR hỏi bạn bè (Bộ 1 vs 2)'}</span>
+                    <span>So sánh Bộ 1 vs 2 (QR)</span>
                   </button>
                 )}
                 <span className="text-[12px] font-semibold text-emerald-700">✓ 100% sẵn kho Online TP.HCM</span>
@@ -1098,10 +1115,11 @@ export function AiStylistPage() {
 
                   <button
                     type="button"
-                    onClick={() => handleShareOutfitLink(rec)}
-                    className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3.5 text-[12.5px] font-semibold text-[#374151] hover:border-[#141722] transition cursor-pointer"
+                    onClick={() => handleShareOutfitForFeedback(rec)}
+                    className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#2F45C5]/40 bg-[#F8FAFF] px-3.5 text-[12.5px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
                   >
-                    <span>Chia sẻ link</span>
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>Chia sẻ góp ý</span>
                   </button>
 
                   <button
@@ -1118,6 +1136,12 @@ export function AiStylistPage() {
           </div>
         </div>
       </div>
+
+      <ShareOutfitModal
+        open={Boolean(sharePayload)}
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+      />
     </div>
   );
 }

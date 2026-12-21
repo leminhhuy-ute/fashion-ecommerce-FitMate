@@ -572,7 +572,7 @@ export function Navbar() {
               {studioMenuOpen && (
                 <div
                   onMouseEnter={handleStudioEnter}
-                  className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-[560px] rounded-b-2xl border border-t-0 border-[#DCE5FF] bg-white p-4 shadow-[0_24px_48px_-16px_rgba(20,23,34,0.18)]"
+                  className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-[440px] rounded-b-2xl border border-t-0 border-[#DCE5FF] bg-white p-4 shadow-[0_24px_48px_-16px_rgba(20,23,34,0.18)]"
                 >
                   <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-[#EEF0F6]">
                     <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#596070]">
@@ -589,7 +589,7 @@ export function Navbar() {
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-1.5">
                     {STUDIO_PRIMARY_TABS.map((tool) => {
                       const Icon = tool.icon;
                       const active = tool.match(pathname);
@@ -1149,7 +1149,7 @@ export function Navbar() {
                 {vi ? 'Mở tất cả →' : 'Open all →'}
               </Link>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5">
               {STUDIO_PRIMARY_TABS.map((tool) => {
                 const Icon = tool.icon;
                 return (
