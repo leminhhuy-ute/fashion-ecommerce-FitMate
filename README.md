@@ -22,3 +22,18 @@ npm run dev
 - **Phòng thử đồ 3D & Camera (Lazy-loaded):** Three.js 360° có nút *Reset góc nhìn* & fallback ảnh tĩnh; Camera MediaPipe Pose xử lý cục bộ trên thiết bị, tự tắt khi đổi tab hoặc rời phòng thử.
 - **Hybrid AI 4 tầng, Cache, FitMate Credit & Trần ngân sách 1.000.000đ/tháng:** Tách biệt điểm Loyalty và Credit AI; khi hết Credit (`0`) hoặc chạm trần ngân sách `100%`, luồng FAQ/SQL/Mua hàng/Phối quy tắc/3D vẫn hoạt động bình thường.
 - **Dashboard Kinh tế & Quản trị:** Unit Economics (AOV 400K, lãi đóng góp 80K / 20%, điểm hòa vốn 35 đơn/tháng), mô phỏng dòng tiền 22 triệu đồng, thử nghiệm A/B và quản lý tồn kho Ready-stock.
+
+## Triển khai online (dữ liệu bền vững)
+
+Giao diện chạy trên **Vercel**, backend (Express + SQLite) chạy trên **Render** với ổ đĩa lâu dài, nên đơn hàng, tài khoản và tồn kho không bị mất khi máy chủ khởi động lại.
+
+1. Trên Render chọn **New → Blueprint**, trỏ tới repo này. Render đọc `render.yaml` và tạo dịch vụ `fitmate-api` (gói Starter, có ổ đĩa 1 GB gắn ở `/var/data`).
+2. Điền các biến môi trường Render hỏi:
+   - `FITMATE_SITE_URL`: địa chỉ web trên Vercel (VD `https://fitmate.vercel.app`).
+   - `FITMATE_ADMIN_PASSWORD`, `FITMATE_STAFF_PASSWORD`: mật khẩu cho admin@fitmate.vn và staff@fitmate.vn (tối thiểu 8 ký tự). Chỉ áp dụng khi cơ sở dữ liệu được tạo lần đầu.
+   - `GEMINI_API_KEY`: khóa Google AI Studio (không bắt buộc).
+   - `FITMATE_DEMO_MODE`: đặt `1` nếu muốn giữ tài khoản demo và nút đăng nhập nhanh; để trống khi bán thật.
+3. Khi Render chạy xong, kiểm tra `https://<tên-dịch-vụ>.onrender.com/api/meta` trả về JSON.
+4. Nếu địa chỉ Render khác `https://fitmate-api.onrender.com`, sửa 2 dòng `destination` trong `vercel.json` rồi deploy lại Vercel.
+
+Chạy thử bản production trên máy: `NODE_ENV=production FITMATE_DEMO_MODE=1 npm start`.

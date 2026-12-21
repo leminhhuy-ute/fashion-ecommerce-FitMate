@@ -1,12 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Phone, X, MessageSquareText, Headset } from 'lucide-react';
+import { Phone, X, MessageSquareText, Headset, ArrowUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export function FloatingSupportWidget() {
   const { pathname } = useLocation();
-  const { assistantOpen, setAssistantOpen, notify } = useApp();
+  const { assistantOpen, setAssistantOpen } = useApp();
   const [expanded, setExpanded] = useState(false);
+  const [showTop, setShowTop] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 520);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => setExpanded(false), [pathname]);
 
   if (assistantOpen) return null;
 
@@ -35,23 +45,7 @@ export function FloatingSupportWidget() {
             </span>
           </button>
 
-          {/* 2. Zalo OA */}
-          <button
-            type="button"
-            onClick={() => {
-              setExpanded(false);
-              notify('Chuyên viên CSKH FitMate sẵn sàng hỗ trợ bạn ngay trong khung chat trực tuyến.', 'info');
-              setAssistantOpen(true);
-            }}
-            className="flex items-center gap-2.5 rounded-full border border-[#E5E7EB] bg-white pl-4 pr-2.5 py-2 text-[13px] font-semibold text-[#141722] shadow-lg hover:border-[#0068FF] transition cursor-pointer"
-          >
-            <span>Nhắn tin qua Zalo Official</span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0068FF] text-[11.5px] font-extrabold text-white">
-              Zalo
-            </span>
-          </button>
-
-          {/* 3. Hotline */}
+          {/* 2. Hotline */}
           <a
             href="tel:1900272737"
             onClick={() => setExpanded(false)}
@@ -63,6 +57,18 @@ export function FloatingSupportWidget() {
             </span>
           </a>
         </div>
+      )}
+
+      {showTop && !expanded && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Cuộn lên đầu trang"
+          title="Lên đầu trang"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#141722] shadow-lg transition hover:border-[#141722] cursor-pointer"
+        >
+          <ArrowUp className="h-4 w-4" />
+        </button>
       )}
 
       {/* Main Compact Launcher Button (Never covers bottom-right cards/buttons) */}

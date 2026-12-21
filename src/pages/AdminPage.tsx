@@ -70,11 +70,15 @@ export default function AdminPage() {
   const [editPrice, setEditPrice] = useState(0);
   const [editOriginalPrice, setEditOriginalPrice] = useState(0);
   const [editBadge, setEditBadge] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [aiCopyBusy, setAiCopyBusy] = useState(false);
   const [editVariants, setEditVariants] = useState<Array<{ size: string; stock: number }>>([]);
   const [editBusy, setEditBusy] = useState(false);
 
   // Orders Filter, Search & Packing Slip
-  const [orderFilter, setOrderFilter] = useState<'all' | 'confirmed' | 'express_2h' | 'returned' | 'cancelled'>('all');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'confirmed' | 'packing' | 'shipping' | 'delivered' | 'express_2h' | 'returned' | 'cancelled'>('all');
+  const [orderPage, setOrderPage] = useState(1);
+  const ORDERS_PER_PAGE = 20;
   const [orderSearch, setOrderSearch] = useState('');
   const [packingSlipOrder, setPackingSlipOrder] = useState<Order | null>(null);
   const [pickPackOrder, setPickPackOrder] = useState<Order | null>(null);
@@ -154,6 +158,7 @@ export default function AdminPage() {
     const q = orderSearch.trim().toLowerCase();
     return orders.filter((ord) => {
       if (orderFilter === 'confirmed' && ord.status !== 'confirmed') return false;
+      if ((orderFilter === 'packing' || orderFilter === 'shipping' || orderFilter === 'delivered') && ord.status !== orderFilter) return false;
       if (orderFilter === 'express_2h' && ord.shippingSpeed !== 'express_2h') return false;
       if (orderFilter === 'returned' && ord.status !== 'returned' && !ord.exchangeRequest) return false;
       if (orderFilter === 'cancelled' && ord.status !== 'cancelled') return false;
@@ -165,12 +170,19 @@ export default function AdminPage() {
     });
   }, [orders, orderFilter, orderSearch]);
 
+  // Show orders 20 at a time so the list stays fast as the shop grows
+  const orderPageCount = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PER_PAGE));
+  const safeOrderPage = Math.min(orderPage, orderPageCount);
+  const pagedOrders = filteredOrders.slice((safeOrderPage - 1) * ORDERS_PER_PAGE, safeOrderPage * ORDERS_PER_PAGE);
+  useEffect(() => setOrderPage(1), [orderFilter, orderSearch]);
+
   const openEditProduct = (p: Product) => {
     setEditingProduct(p);
     setEditName(p.name);
     setEditPrice(p.price);
     setEditOriginalPrice(p.originalPrice || p.price);
     setEditBadge(p.badge || '');
+    setEditDescription(p.description || '');
     setEditVariants(p.variants.map((v) => ({ size: v.size, stock: v.stock })));
   };
 
@@ -185,6 +197,7 @@ export default function AdminPage() {
         payload.price = Math.max(10000, Number(editPrice) || editingProduct.price);
         payload.originalPrice = Math.max(payload.price, Number(editOriginalPrice) || payload.price);
         payload.badge = editBadge.trim() || null;
+        payload.description = editDescription.trim();
       }
       await api.updateProduct(editingProduct.id, payload);
       await refreshProductsAndCloset();
@@ -1031,7 +1044,9 @@ export default function AdminPage() {
               {[
                 { key: 'all', label: `Tất cả (${orders.length})` },
                 { key: 'confirmed', label: `Chờ xác nhận (${orders.filter((o) => o.status === 'confirmed').length})` },
-                { key: 'express_2h', label: `Hỏa tốc 2h TP.HCM (${orders.filter((o) => o.shippingSpeed === 'express_2h').length})` },
+                { key: 'packing', label: `Đang đóng gói (${orders.filter((o) => o.status === 'packing').length})` },
+                { key: 'shipping', label: `Đang giao (${orders.filter((o) => o.status === 'shipping').length})` },
+                { key: 'delivered', label: `Đã giao (${orders.filter((o) => o.status === 'delivered').length})` },
                 { key: 'returned', label: `Đổi trả 15 ngày (${orders.filter((o) => o.status === 'returned' || o.exchangeRequest).length})` },
                 { key: 'cancelled', label: `Đã hủy (${orders.filter((o) => o.status === 'cancelled').length})` },
               ].map((f) => (
@@ -1050,14 +1065,41 @@ export default function AdminPage() {
               ))}
             </div>
 
-            <div className="relative w-full lg:w-72">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8A92A6]" />
-              <input
-                value={orderSearch}
-                onChange={(e) => setOrderSearch(e.target.value)}
-                placeholder="Tìm mã đơn, SĐT, tên khách..."
-                className="h-10 w-full rounded-xl border border-[#D1D5DB] bg-white pl-9 pr-3 text-[13.5px] text-[#141722] focus:border-[#141722] focus:outline-none"
-              />
+            <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8A92A6]" />
+                <input
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder="Tìm mã đơn, SĐT, tên khách..."
+                  className="h-10 w-full rounded-xl border border-[#D1D5DB] bg-white pl-9 pr-3 text-[13.5px] text-[#141722] focus:border-[#141722] focus:outline-none"
+                />
+              </div>
+              {orderPageCount > 1 && (
+                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#596070]">
+                  <button
+                    type="button"
+                    disabled={safeOrderPage <= 1}
+                    onClick={() => setOrderPage(safeOrderPage - 1)}
+                    className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 disabled:opacity-40 cursor-pointer"
+                    aria-label="Trang trước"
+                  >
+                    ‹
+                  </button>
+                  <span>
+                    Trang {safeOrderPage}/{orderPageCount}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeOrderPage >= orderPageCount}
+                    onClick={() => setOrderPage(safeOrderPage + 1)}
+                    className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 disabled:opacity-40 cursor-pointer"
+                    aria-label="Trang sau"
+                  >
+                    ›
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1067,7 +1109,7 @@ export default function AdminPage() {
                 Không tìm thấy đơn hàng phù hợp bộ lọc hiện tại.
               </div>
             )}
-            {filteredOrders.map((ord) => (
+            {pagedOrders.map((ord) => (
               <div key={ord.id} className="rounded-2xl border border-[#E4E7F1] bg-white p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
@@ -1515,6 +1557,37 @@ export default function AdminPage() {
                     onChange={(e) => setEditBadge(e.target.value)}
                     placeholder="VD: Bán chạy, Mới về, Flash Deal..."
                     className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] px-3 text-[#141722]"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-bold text-[#141722]">Mô tả sản phẩm</label>
+                    <button
+                      type="button"
+                      disabled={aiCopyBusy}
+                      onClick={async () => {
+                        if (!editingProduct) return;
+                        setAiCopyBusy(true);
+                        try {
+                          const copy = await api.generateProductCopy(editingProduct.id);
+                          setEditDescription(copy.description);
+                          notify(copy.source === 'gemini' ? 'AI đã viết bản nháp mô tả. Hãy đọc lại trước khi lưu.' : 'Đã tạo bản nháp từ thông tin sản phẩm (chưa cấu hình khóa Gemini).', 'info');
+                        } catch (err: any) {
+                          notify(err.message || 'Không tạo được mô tả.', 'warning');
+                        } finally {
+                          setAiCopyBusy(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#C5D5FF] bg-[#EEF3FF] px-2.5 py-1 text-[12px] font-bold text-[#2F45C5] disabled:opacity-50 cursor-pointer"
+                    >
+                      {aiCopyBusy ? 'Đang viết...' : '✨ AI viết mô tả'}
+                    </button>
+                  </div>
+                  <textarea
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    rows={4}
+                    className="mt-1 w-full rounded-xl border border-[#D1D5DB] px-3 py-2 text-[13px] text-[#141722]"
                   />
                 </div>
               </div>

@@ -1014,12 +1014,11 @@ Quy tắc bắt buộc:
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8500);
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // API key goes in a header, not the URL, so it never lands in proxy/server logs
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: promptPayload }] }],
         generationConfig: {
@@ -1205,9 +1204,7 @@ ${closetSummary || '(Chưa có)'}
 DANH MỤC CÒN HÀNG (một phần tiêu biểu):
 ${compactCatalog}`;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    apiKey
-  )}`;
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
   const userParts = [{ text: query || 'Phân tích món đồ trong ảnh này và gợi ý cách phối đồ FITMATE đẹp nhất cho tôi.' }];
   if (imageDataUrl && typeof imageDataUrl === 'string') {
@@ -1227,7 +1224,8 @@ ${compactCatalog}`;
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // API key goes in a header, not the URL, so it never lands in proxy/server logs
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemText }] },
         contents: [{ role: 'user', parts: userParts }],

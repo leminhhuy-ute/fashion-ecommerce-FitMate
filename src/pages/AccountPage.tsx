@@ -631,8 +631,8 @@ export function AccountPage() {
                   <input type="password" required value={curPass} onChange={(e) => setCurPass(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] px-3.5 text-[14px]" />
                 </div>
                 <div>
-                  <label className="text-[12.5px] font-bold text-[#596070]">Mật khẩu mới (tối thiểu 6 ký tự)</label>
-                  <input type="password" required minLength={6} value={newPass} onChange={(e) => setNewPass(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] px-3.5 text-[14px]" />
+                  <label className="text-[12.5px] font-bold text-[#596070]">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+                  <input type="password" required minLength={8} value={newPass} onChange={(e) => setNewPass(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] px-3.5 text-[14px]" />
                 </div>
                 <button type="submit" disabled={changingPass} className="btn-secondary w-full h-11 text-[14px] cursor-pointer">
                   {changingPass ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}

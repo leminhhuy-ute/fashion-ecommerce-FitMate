@@ -572,6 +572,21 @@ export function hashPassword(password, salt = crypto.randomBytes(16).toString('h
   return `${salt}:${hash}`;
 }
 
+// Built-in demo passwords (123456 / staff123 / admin123) are only used in demo mode. In production the seeded
+// accounts take their password from FITMATE_ADMIN_PASSWORD / FITMATE_STAFF_PASSWORD / FITMATE_DEMO_PASSWORD,
+// otherwise they get a random password nobody knows (the account stays locked until an env value is set).
+function isSeedDemoMode() {
+  const prod = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+  return process.env.FITMATE_DEMO_MODE === '1' || (process.env.FITMATE_DEMO_MODE !== '0' && !prod);
+}
+
+function seedPasswordHash(envName, demoPassword, demoSalt) {
+  if (isSeedDemoMode()) return hashPassword(demoPassword, demoSalt);
+  const fromEnv = String(process.env[envName] || '');
+  if (fromEnv.length >= 8) return hashPassword(fromEnv);
+  return hashPassword(crypto.randomBytes(32).toString('hex'));
+}
+
 export function verifyPassword(password, storedHash) {
   if (!storedHash || !storedHash.includes(':')) return false;
   const [salt, keyHex] = storedHash.split(':');
@@ -867,7 +882,7 @@ function createInitialDb() {
       role: 'member',
       tier: 'FitClub Bạc',
       referralCode: 'REF-MINHKHOI',
-      passwordHash: hashPassword('123456', 'fitmate_demo_salt_01'),
+      passwordHash: seedPasswordHash('FITMATE_DEMO_PASSWORD', '123456', 'fitmate_demo_salt_01'),
       vouchers: ['FITCLUB50K', 'FITMATE10', 'FREESHIP'],
       createdAt: '2026-10-15T08:00:00Z',
     },
@@ -880,7 +895,7 @@ function createInitialDb() {
       role: 'staff',
       tier: 'Vận hành Kho Online',
       referralCode: 'REF-STAFFOPS',
-      passwordHash: hashPassword('staff123', 'fitmate_staff_salt_01'),
+      passwordHash: seedPasswordHash('FITMATE_STAFF_PASSWORD', 'staff123', 'fitmate_staff_salt_01'),
       vouchers: ['FITMATE10', 'FREESHIP'],
       createdAt: '2026-10-10T08:00:00Z',
     },
@@ -893,7 +908,7 @@ function createInitialDb() {
       role: 'admin',
       tier: 'FitClub Admin',
       referralCode: 'REF-FITMATE',
-      passwordHash: hashPassword('admin123', 'fitmate_admin_salt_01'),
+      passwordHash: seedPasswordHash('FITMATE_ADMIN_PASSWORD', 'admin123', 'fitmate_admin_salt_01'),
       vouchers: ['FITCLUB50K', 'FITMATE10', 'OUTFITCOMBO', 'FREESHIP'],
       createdAt: '2026-10-01T08:00:00Z',
     },
@@ -1199,7 +1214,7 @@ function ensureSchemaMigrations(raw) {
         role: 'staff',
         tier: 'Vận hành Kho Online',
         referralCode: 'REF-STAFFOPS',
-        passwordHash: hashPassword('staff123', 'fitmate_staff_salt_01'),
+        passwordHash: seedPasswordHash('FITMATE_STAFF_PASSWORD', 'staff123', 'fitmate_staff_salt_01'),
         vouchers: ['FITMATE10', 'FREESHIP'],
         createdAt: '2026-10-10T08:00:00Z',
       });

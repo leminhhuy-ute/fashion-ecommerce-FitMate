@@ -34,6 +34,8 @@ import {
   Scale,
   Bell,
   Flame,
+  Rotate3d,
+  PersonStanding,
 } from 'lucide-react';
 import { api, formatVnd } from '../lib/api';
 import { setPageSeo } from '../lib/seo';
@@ -42,6 +44,10 @@ import { ProductCard } from '../components/ProductCard';
 import { FitFinderModal } from '../components/FitFinderModal';
 import { ProductReviewsSection } from '../components/product/ProductReviewsSection';
 import type { Product, ColorOption, OutfitValueData, ProductReview } from '../types';
+import type { Product3DTab } from '../components/fit3d/Product3DModal';
+
+// 3D viewer (three.js) is loaded only when the shopper opens it, so the product page stays light.
+const Product3DModal = React.lazy(() => import('../components/fit3d/Product3DModal'));
 
 type MediaSlide =
   | { type: 'video'; key: string; poster: string }
@@ -80,6 +86,8 @@ export function ProductDetailPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [outfitValue, setOutfitValue] = useState<OutfitValueData | null>(null);
   const [sizeAdvice, setSizeAdvice] = useState<any>(null);
+  const [reviewSummary, setReviewSummary] = useState<string | null>(null);
+  const [verifiedPct, setVerifiedPct] = useState<number>(0);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [fitBreakdown, setFitBreakdown] = useState<{ tightPct: number; perfectPct: number; loosePct: number }>({
     tightPct: 0,
@@ -96,6 +104,7 @@ export function ProductDetailPage() {
   const [sizeError, setSizeError] = useState<string | null>(null);
   const [showAllOutfits, setShowAllOutfits] = useState(false);
   const [fitFinderOpen, setFitFinderOpen] = useState(false);
+  const [view3D, setView3D] = useState<Product3DTab | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [zoomHover, setZoomHover] = useState(false);
   const [zoomPos, setZoomPos] = useState<{ x: number; y: number }>({ x: 50, y: 50 });
@@ -154,6 +163,8 @@ export function ProductDetailPage() {
         setSizeAdvice(user?.id && profile?.measurements ? res.sizeAdvice : null);
         setReviews(res.reviews || []);
         if (res.fitBreakdown) setFitBreakdown(res.fitBreakdown);
+        setReviewSummary(res.reviewSummary || null);
+        setVerifiedPct(Number(res.verifiedPct) || 0);
         setMixAndMatch(res.mixAndMatch || []);
         recordRecentlyViewed(loadedProd.id);
         api.trackStorefront('view_product', loadedProd.id);
@@ -640,6 +651,26 @@ export function ProductDetailPage() {
               )}
             </div>
 
+            {/* 3D entry points: 360° viewer (idea 1) and size-aware mannequin (idea 2) */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setView3D('spin')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#141722] px-3 py-2.5 text-[12.5px] font-bold text-white transition hover:bg-[#2F45C5] cursor-pointer"
+              >
+                <Rotate3d className="h-4 w-4" />
+                {vi ? 'Xem 3D xoay 360°' : '360° 3D view'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setView3D('mannequin')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#141722] px-3 py-2.5 text-[12.5px] font-bold text-[#141722] transition hover:bg-[#F4F4F2] cursor-pointer"
+              >
+                <PersonStanding className="h-4 w-4" />
+                {vi ? 'Ma-nơ-canh 3D' : '3D fit mannequin'}
+              </button>
+            </div>
+
             {/* Shopee-style Thumbnail Strip directly underneath: Slot #1 = Video (with play icon), Slots #2..N = Product Photos */}
             {mediaSlides.length > 1 && (
               <div className="flex gap-2.5 overflow-x-auto pb-1">
@@ -920,6 +951,11 @@ export function ProductDetailPage() {
                   <p className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-2.5 text-sm">
                     {vi ? 'Gợi ý theo số đo' : 'Suggested size'} {heightCm} cm · {weightKg} kg
                     <strong className="ml-2">Size {sizeAdvice.recommendedSize}</strong>
+                    {sizeAdvice.communityTip?.text && (
+                      <span className="mt-1 block text-[12.5px] text-[#596070]">
+                        {sizeAdvice.communityTip.text}
+                      </span>
+                    )}
                   </p>
                 )}
               </div>
@@ -1249,6 +1285,8 @@ export function ProductDetailPage() {
         setReviews={setReviews}
         fitBreakdown={fitBreakdown}
         setFitBreakdown={setFitBreakdown}
+        reviewSummary={reviewSummary}
+        verifiedPct={verifiedPct}
         activeVariants={activeVariants}
         selectedSize={selectedSize}
         heightCm={heightCm}
@@ -1396,6 +1434,36 @@ export function ProductDetailPage() {
             className="max-h-[90vh] max-w-[90vw] rounded-xl object-contain shadow-2xl"
           />
         </div>
+      )}
+
+      {view3D && (
+        <React.Suspense fallback={null}>
+          <Product3DModal
+            product={product}
+            activeColor={activeColorOpt}
+            selectedSize={selectedSize}
+            initialTab={view3D}
+            vi={vi}
+            initialBody={{
+              gender: product.gender === 'nu' ? 'nu' : 'nam',
+              heightCm: heightCm,
+              weightKg: weightKg,
+              fitPreference: fitPref,
+            }}
+            onClose={() => setView3D(null)}
+            onSelectColor={handleSelectColorOption}
+            onSelectSize={(sz) => {
+              setSelectedSize(sz);
+              setSizeError(null);
+            }}
+            onAddToCart={(sz) => {
+              setSelectedSize(sz);
+              setSizeError(null);
+              addToCart(product, sz, 1, 'mannequin-3d', activeColorOpt || undefined);
+              setView3D(null);
+            }}
+          />
+        </React.Suspense>
       )}
 
       {/* Uniqlo-style Fit Finder Modal */}

@@ -2,7 +2,7 @@ import { collections, DEFAULT_SITE_ORIGIN, productMetadata } from '../server/ser
 import { setPageSeo } from './lib/seo';
 import { getStorefrontAttribution } from './lib/attribution';
 import React, { useEffect, Suspense } from 'react';
-import { BrowserRouter, Link, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { HolidaySnowfall } from './components/HolidaySnowfall';
@@ -18,7 +18,6 @@ import { AuthModal } from './components/AuthModal';
 import { HybridAssistantDrawer } from './components/HybridAssistantDrawer';
 import { FloatingSupportWidget } from './components/FloatingSupportWidget';
 import { PageSkeleton } from './components/PageSkeleton';
-import { BackToTopButton } from './components/BackToTopButton';
 import { FitMateLogo } from './components/FitMateLogo';
 import { HomePage } from './pages/HomePage';
 
@@ -52,6 +51,7 @@ const OrdersPage = React.lazy(() => import('./pages/OrdersPage').then((m) => ({ 
 const AccountPage = React.lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminPage = React.lazy(() => import('./pages/AdminPage'));
 const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
+const Wardrobe3DPage = React.lazy(() => import('./pages/Wardrobe3DPage'));
 import { StudioHubShell } from './components/StudioHubShell';
 
 function ScrollToTop() {
@@ -156,8 +156,10 @@ function StorefrontLayout() {
                 <Route path="/poll" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
                 <Route path="/poll/:id" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
                 <Route path="/trip-packer" element={<StudioHubShell><TripPackerPage /></StudioHubShell>} />
+                <Route path="/wardrobe-3d" element={<StudioHubShell><Wardrobe3DPage /></StudioHubShell>} />
                 {/* Unified Checkout, Order Lookup & Account Hubs */}
                 <Route path="/checkout" element={<CheckoutPage />} />
+                <Route path="/cart" element={<Navigate to="/checkout" replace />} />
                 <Route path="/orders" element={<OrdersPage />} />
                 <Route path="/account" element={<AccountPage />} />
                 <Route path="/admin" element={<AdminPage />} />
@@ -165,7 +167,7 @@ function StorefrontLayout() {
               </Routes>
             </Suspense>
           </main>
-          {!checkout && <HolidaySnowfall />}
+          {!checkout && !pathname.startsWith('/product/') && !pathname.startsWith('/admin') && <HolidaySnowfall />}
           {!checkout && <><Footer /><MobileBottomNav /></>}
           <CartDrawer />
           <BundlePicker />
@@ -175,7 +177,8 @@ function StorefrontLayout() {
           <StyleProfileModal />
           <AuthModal />
           <HybridAssistantDrawer />
-          {!checkout && <><BackToTopButton /><FloatingSupportWidget /></>}
+          {/* One floating stack (support + back-to-top) instead of separate buttons that overlapped */}
+          {!checkout && !pathname.startsWith('/admin') && <FloatingSupportWidget />}
           <ToastOverlay />
         </div>
   );

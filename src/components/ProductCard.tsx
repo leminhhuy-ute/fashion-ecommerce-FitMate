@@ -286,7 +286,7 @@ export function ProductCard({ product }: { product: Product }) {
 
         {/* Line 3: Bold Tabular Price + Quiet Discount & Fit Note */}
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <div className="flex items-baseline gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
             <span className="price-num font-heading text-[14.5px] font-bold text-[#141722]">
               {formatVnd(targetProduct.price)}
             </span>

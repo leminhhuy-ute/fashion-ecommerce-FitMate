@@ -233,8 +233,8 @@ export async function probeGeminiKeyLive(overrideKey, overrideModel) {
   try {
     // Lightweight text/config probe against the exact image model endpoint (minimal token cost)
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(key)}`,
-      { method: 'GET', signal: AbortSignal.timeout(8000) }
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`,
+      { method: 'GET', headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) }
     );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -294,10 +294,10 @@ export async function runGeminiBananaTryOn({ personPath, garments, preferredMode
     const t0 = Date.now();
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           signal: AbortSignal.timeout(55000),
           body: JSON.stringify({
             contents: [{ role: 'user', parts }],

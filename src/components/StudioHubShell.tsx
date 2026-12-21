@@ -9,6 +9,7 @@ import {
   ScanSearch,
   Layers,
   Scale,
+  Box,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -43,6 +44,16 @@ export const STUDIO_PRIMARY_TABS = [
     icon: Shirt,
     match: (p: string) =>
       p.startsWith('/closet') || p.startsWith('/capsule') || p.startsWith('/outfit-value'),
+  },
+  {
+    key: 'wardrobe-3d',
+    to: '/wardrobe-3d',
+    labelVi: 'Phối đồ 3D',
+    labelEn: '3D Outfit',
+    descVi: 'Kéo áo, quần, giày lên người mẫu 3D theo số đo',
+    descEn: 'Dress a 3D mannequin built from your size',
+    icon: Box,
+    match: (p: string) => p.startsWith('/wardrobe-3d'),
   },
   {
     key: 'trip',
@@ -120,7 +131,8 @@ export function StudioHubShell({ children }: { children: React.ReactNode }) {
               aria-label={vi ? 'Công cụ FitMate Studio' : 'FitMate Studio Tools'}
               className="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
             >
-              {STUDIO_PRIMARY_TABS.map((tab) => {
+              {/* 3 main jobs first (outfit, try-on, wardrobe); the extra tools follow as quieter links */}
+              {STUDIO_PRIMARY_TABS.slice(0, 3).map((tab) => {
                 const active = tab.match(pathname);
                 const Icon = tab.icon;
                 return (
@@ -131,6 +143,27 @@ export function StudioHubShell({ children }: { children: React.ReactNode }) {
                       active
                         ? 'bg-[#141722] text-white shadow-xs'
                         : 'bg-white border border-[#E6E8EF] text-[#4B5563] hover:border-[#141722] hover:text-[#141722]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{vi ? tab.labelVi : tab.labelEn}</span>
+                  </Link>
+                );
+              })}
+              <span className="mx-1.5 h-5 w-px shrink-0 bg-[#E2E4EC]" aria-hidden="true" />
+              <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-[#8A90A6]">
+                {vi ? 'Tiện ích' : 'More'}
+              </span>
+              {STUDIO_PRIMARY_TABS.slice(3).map((tab) => {
+                const active = tab.match(pathname);
+                const Icon = tab.icon;
+                return (
+                  <Link
+                    key={tab.key}
+                    to={tab.to}
+                    title={vi ? tab.descVi : tab.descEn}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold transition ${
+                      active ? 'bg-[#EEF3FF] text-[#2F45C5]' : 'text-[#596070] hover:bg-white hover:text-[#141722]'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />

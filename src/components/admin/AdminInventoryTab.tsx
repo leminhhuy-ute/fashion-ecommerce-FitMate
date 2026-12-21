@@ -290,7 +290,7 @@ export function AdminInventoryTab({
           </div>
         ) : (
           <p className="text-[13px] text-amber-900/80">
-            Hiện chưa có khách chờ size hết hàng — mọi size hot đều đang sẵn kho Quận 1.
+            Hiện chưa có khách chờ size hết hàng — mọi size hot đều đang sẵn kho.
           </p>
         )}
       </div>

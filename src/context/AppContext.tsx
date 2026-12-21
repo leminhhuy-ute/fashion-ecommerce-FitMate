@@ -38,7 +38,7 @@ interface AppContextValue {
   closeAuthModal: () => void;
   loginWithCredentials: (identifier: string, password: string) => Promise<void>;
   registerAccount: (payload: { name: string; phone: string; email: string; password: string; acceptPrivacy: boolean }) => Promise<void>;
-  loginWithSocialDemo: (provider: 'google' | 'facebook' | 'zalo') => Promise<void>;
+  loginWithSocialDemo: (provider: 'google' | 'facebook') => Promise<void>;
   logoutAccount: () => Promise<void>;
   cartOpen: boolean;
   setCartOpen: (open: boolean) => void;
@@ -537,7 +537,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginWithSocialDemo = useCallback(
-    async (provider: 'google' | 'facebook' | 'zalo') => {
+    async (provider: 'google' | 'facebook') => {
       const res = await api.oauthDemoLogin(provider);
       setStoredAuthToken(res.token);
       setUser(res.user);

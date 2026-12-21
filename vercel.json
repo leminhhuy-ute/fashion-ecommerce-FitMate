@@ -3,15 +3,9 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "functions": {
-    "api/index.mjs": {
-      "includeFiles": "server/**",
-      "excludeFiles": "{public/**,dist/**,server/data/fitmate.db*,server/tests/**}",
-      "maxDuration": 60
-    }
-  },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.mjs" },
+    { "source": "/api/:path*", "destination": "https://fitmate-api.onrender.com/api/:path*" },
+    { "source": "/sitemap.xml", "destination": "https://fitmate-api.onrender.com/sitemap.xml" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

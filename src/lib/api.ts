@@ -85,7 +85,7 @@ export const api = {
     request<any>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) }),
   register: (payload: { name: string; phone: string; email: string; password: string; acceptPrivacy: boolean }) =>
     request<any>('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
-  oauthDemoLogin: (provider: 'google' | 'facebook' | 'zalo') =>
+  oauthDemoLogin: (provider: 'google' | 'facebook') =>
     request<any>('/api/auth/oauth-demo', { method: 'POST', body: JSON.stringify({ provider }) }),
   forgotPassword: (identifier: string) =>
     request<any>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
@@ -296,7 +296,10 @@ export const api = {
     request<any>('/api/telemetry', { method: 'POST', body: JSON.stringify({ event, productId }) }).catch(() => {}),
 
   getOrders: () => request<{ orders: any[] }>('/api/orders'),
-  lookupOrders: (q: string) => request<{ orders: any[] }>(`/api/orders/lookup?q=${encodeURIComponent(q)}`),
+  lookupOrders: (orderId: string, phone: string) =>
+    request<{ orders: any[] }>(
+      `/api/orders/lookup?orderId=${encodeURIComponent(orderId)}&phone=${encodeURIComponent(phone)}`
+    ),
   getCheckoutQuote: (payload: CheckoutQuoteInput) =>
     request<CheckoutQuote>('/api/orders/quote', { method: 'POST', body: JSON.stringify(payload) }),
   createOrder: (payload: any) => request<any>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }),
@@ -335,6 +338,7 @@ export const api = {
       action: 'cancel' | 'exchange' | 'update_address';
       reason?: string;
       targetSize?: string;
+      itemIndex?: number;
       newAddress?: string;
       phone?: string;
     }
@@ -342,6 +346,11 @@ export const api = {
   addOrderToCloset: (id: string) => request<any>(`/api/orders/${id}/add-to-closet`, { method: 'POST' }),
 
   getAdminAnalytics: () => request<any>('/api/admin/analytics'),
+  generateProductCopy: (id: string) =>
+    request<{ description: string; seoTitle: string; seoDescription: string; source: 'gemini' | 'template' }>(
+      `/api/admin/products/${encodeURIComponent(id)}/ai-copy`,
+      { method: 'POST' }
+    ),
   getAdminRma: () => request<{ rmaRequests: any[] }>('/api/admin/rma'),
   resolveAdminRma: (id: string, payload: { decision: 'approve' | 'reject'; note?: string }) =>
     request<{ ok: boolean; rma: any; rmaRequests: any[]; inventoryLedger: any[] }>(`/api/admin/rma/${id}/resolve`, {

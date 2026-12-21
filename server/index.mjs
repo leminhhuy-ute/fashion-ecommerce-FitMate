@@ -32,6 +32,7 @@ import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS } fr
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
 import { getActiveGeminiConfig, saveGeminiConfig, probeGeminiKeyLive } from './ai/geminiTryOn.mjs';
 import { runSmartSalesChatbot } from './ai/salesChatbot.mjs';
+import { generateProductCopy } from './ai/productCopy.mjs';
 import {
   computeOutfitValue,
   compareOutfitValue,
@@ -72,11 +73,21 @@ app.use((_req, res, next) => {
   next();
 });
 
+// Demo mode: demo accounts, one-click social login and demo hints are only available when explicitly enabled
+// (FITMATE_DEMO_MODE=1) or when running outside production/Vercel (local development & tests).
+const isProductionRuntime = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+export const DEMO_MODE = process.env.FITMATE_DEMO_MODE === '1' ||
+  (process.env.FITMATE_DEMO_MODE !== '0' && !isProductionRuntime);
+
+// Only trust the X-Forwarded-For header set by the platform proxy (Vercel / reverse proxy), never raw client values.
+app.set('trust proxy', process.env.FITMATE_TRUST_PROXY ? Number(process.env.FITMATE_TRUST_PROXY) || process.env.FITMATE_TRUST_PROXY : process.env.VERCEL === '1' ? 1 : false);
+
 // Persistent SQLite Sliding-Window Rate Limiter for sensitive endpoints (Auth / Orders / AI)
-function createRateLimiter({ max = 60, windowMs = 60_000, keyPrefix = 'api' }) {
+function createRateLimiter({ max = 60, windowMs = 60_000, keyPrefix = 'api', keyFn = null }) {
   return (req, res, next) => {
-    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
-    const bucketKey = `${keyPrefix}:${ip}`;
+    const ip = String(req.ip || req.socket?.remoteAddress || 'local');
+    const extra = keyFn ? String(keyFn(req) || '').slice(0, 120) : '';
+    const bucketKey = `${keyPrefix}:${ip}${extra ? `:${extra}` : ''}`;
     const check = checkSqliteRateLimit(bucketKey, max, windowMs);
     res.setHeader('X-RateLimit-Limit', String(max));
     res.setHeader('X-RateLimit-Remaining', String(check.remaining));
@@ -93,8 +104,40 @@ function createRateLimiter({ max = 60, windowMs = 60_000, keyPrefix = 'api' }) {
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 app.use('/api/auth', createRateLimiter({ max: 60, windowMs: 60_000, keyPrefix: 'auth' }));
+// Brute-force protection: few password attempts per IP and per account within 10 minutes
+const LOGIN_MAX_ATTEMPTS = Number(process.env.FITMATE_LOGIN_MAX_ATTEMPTS) || 20;
+app.use('/api/auth/login', createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: 10 * 60_000, keyPrefix: 'login-ip' }));
+app.use('/api/auth/login', createRateLimiter({
+  max: Math.max(5, Math.round(LOGIN_MAX_ATTEMPTS / 2)), windowMs: 10 * 60_000, keyPrefix: 'login-id',
+  keyFn: (req) => String(req.body?.identifier || '').trim().toLowerCase(),
+}));
+app.use('/api/auth/forgot-password', createRateLimiter({ max: 5, windowMs: 10 * 60_000, keyPrefix: 'forgot' }));
+app.use('/api/orders/lookup', createRateLimiter({ max: 20, windowMs: 10 * 60_000, keyPrefix: 'lookup' }));
 app.use('/api/ai', createRateLimiter({ max: 90, windowMs: 60_000, keyPrefix: 'ai' }));
 app.use('/api/orders', createRateLimiter({ max: 80, windowMs: 60_000, keyPrefix: 'orders' }));
+
+// Cost price (giá vốn) is internal: remove it from every /api response unless the caller is staff/admin.
+const INTERNAL_PRODUCT_KEYS = new Set(['costPrice']);
+function stripInternalFields(value, depth = 0) {
+  if (depth > 12 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => stripInternalFields(item, depth + 1));
+  const out = {};
+  for (const [key, val] of Object.entries(value)) {
+    if (INTERNAL_PRODUCT_KEYS.has(key)) continue;
+    out[key] = stripInternalFields(val, depth + 1);
+  }
+  return out;
+}
+app.use('/api', (req, res, next) => {
+  const sendJson = res.json.bind(res);
+  res.json = (body) => {
+    let viewer = null;
+    try { viewer = getAuthUser(req, loadDb()); } catch {}
+    if (viewer && (viewer.role === 'admin' || viewer.role === 'staff')) return sendJson(body);
+    return sendJson(stripInternalFields(body));
+  };
+  next();
+});
 
 const siteOrigin = new URL(process.env.FITMATE_SITE_URL || DEFAULT_SITE_ORIGIN).origin;
 const checkoutPolicy = {
@@ -110,6 +153,7 @@ app.get('/api/meta', (req, res) => {
   res.json({
     brand: 'FitMate',
     checkoutPolicy,
+    demoMode: DEMO_MODE,
     siteOrigin,
     sloganVi: 'Phối đúng gu – Đẹp theo cách bạn.',
     sloganEn: 'Find your fit. Feel your style.',
@@ -215,7 +259,7 @@ function logAudit(db, actor, action, target, detail) {
     detail,
     createdAt: new Date().toISOString(),
   });
-  db.auditLogs = db.auditLogs.slice(0, 80);
+  db.auditLogs = db.auditLogs.slice(0, 2000);
 }
 
 function pushNotification(db, { userId = 'all', type = 'promo', title, body, link = '/account' }) {
@@ -230,7 +274,13 @@ function pushNotification(db, { userId = 'all', type = 'promo', title, body, lin
     read: false,
     createdAt: new Date().toISOString(),
   });
-  db.notifications = db.notifications.slice(0, 60);
+  // Keep the newest 30 notifications per recipient (not 60 for the whole shop, which dropped customers' messages)
+  const perUser = new Map();
+  db.notifications = db.notifications.filter((n) => {
+    const count = (perUser.get(n.userId) || 0) + 1;
+    perUser.set(n.userId, count);
+    return count <= 30;
+  }).slice(0, 3000);
 }
 
 function normalizePhone(p) {
@@ -240,14 +290,15 @@ function normalizePhone(p) {
 function canUserAccessOrder(user, order) {
   if (!user || !order) return false;
   if (user.role === 'admin' || user.role === 'staff') return true;
-  if (order.userId && order.userId === user.id) return true;
-  const uEmail = String(user.email || '').trim().toLowerCase();
-  const oEmail = String(order.customer?.email || '').trim().toLowerCase();
-  if (uEmail && oEmail && uEmail === oEmail) return true;
-  const uPhone = normalizePhone(user.phone);
-  const oPhone = normalizePhone(order.customer?.phone);
-  if (uPhone.length >= 9 && uPhone === oPhone) return true;
-  return false;
+  // Only the account that placed the order. Email/phone typed on an order are not verified, so matching on them
+  // would let anyone who registers with a victim's phone/email read and change that victim's guest orders.
+  return Boolean(order.userId && order.userId === user.id);
+}
+
+// Guest verification: the order code AND the phone number used on that order must both match.
+function guestOwnsOrder(order, phone) {
+  const qPhone = normalizePhone(phone);
+  return qPhone.length >= 9 && qPhone === normalizePhone(order?.customer?.phone);
 }
 
 function issueSession(db, user, ttlMs = SESSION_TTL_MS) {
@@ -286,8 +337,8 @@ app.post('/api/auth/register', (req, res) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return res.status(400).json({ error: 'Địa chỉ email không hợp lệ.' });
   }
-  if (cleanPass.length < 6) {
-    return res.status(400).json({ error: 'Mật khẩu cần tối thiểu 6 ký tự.' });
+  if (cleanPass.length < 8) {
+    return res.status(400).json({ error: 'Mật khẩu cần tối thiểu 8 ký tự.' });
   }
   if (acceptPrivacy === false) {
     return res.status(400).json({ error: 'Vui lòng đồng ý với chính sách bảo mật của FitMate.' });
@@ -347,7 +398,7 @@ app.post('/api/auth/login', (req, res) => {
     (u) => u.email.toLowerCase() === idClean || u.phone.replace(/\s+/g, '') === phoneClean
   );
   if (!user || !verifyPassword(pass, user.passwordHash)) {
-    return res.status(401).json({ error: 'Email/SĐT hoặc mật khẩu chưa chính xác. Thử demo: minhkhoi@fitmate.vn / 123456.' });
+    return res.status(401).json({ error: 'Email/SĐT hoặc mật khẩu chưa chính xác.' });
   }
 
   const userState = getUserState(db, user);
@@ -362,10 +413,14 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 app.post('/api/auth/oauth-demo', (req, res) => {
+  // Fake social login signs in as a shared demo account without a password: never allowed outside demo mode.
+  if (!DEMO_MODE) {
+    return res.status(404).json({ error: 'Đăng nhập qua mạng xã hội chưa được kích hoạt. Vui lòng đăng nhập bằng Email/SĐT.' });
+  }
   const db = loadDb();
   const { provider } = req.body || {};
-  const label = provider === 'zalo' ? 'Zalo' : provider === 'facebook' ? 'Facebook' : 'Google';
-  const user = (db.users || [])[0];
+  const label = provider === 'facebook' ? 'Facebook' : 'Google';
+  const user = (db.users || []).find((u) => u.id === 'usr-demo-01' && u.role === 'member');
   if (!user) return res.status(500).json({ error: 'Không tìm thấy tài khoản demo' });
   const userState = getUserState(db, user);
   const token = issueSession(db, user);
@@ -385,7 +440,7 @@ app.post('/api/auth/forgot-password', (req, res) => {
   }
   return res.json({
     ok: true,
-    message: `Đã gửi mã khôi phục mật khẩu (mô phỏng) tới "${identifier}". Với tài khoản demo, mật khẩu mặc định là 123456.`,
+    message: `Nếu "${identifier.slice(0, 80)}" đã đăng ký, hướng dẫn khôi phục mật khẩu sẽ được gửi tới bạn.`,
   });
 });
 
@@ -407,8 +462,8 @@ app.post('/api/auth/change-password', (req, res) => {
   if (!verifyPassword(String(currentPassword || ''), authUser.passwordHash)) {
     return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác.' });
   }
-  if (String(newPassword || '').length < 6) {
-    return res.status(400).json({ error: 'Mật khẩu mới cần tối thiểu 6 ký tự.' });
+  if (String(newPassword || '').length < 8) {
+    return res.status(400).json({ error: 'Mật khẩu mới cần tối thiểu 8 ký tự.' });
   }
   authUser.passwordHash = hashPassword(String(newPassword));
   saveDb(db);
@@ -422,7 +477,7 @@ app.get('/api/products', (req, res) => {
   const udb = getScopedDbForUser(db, authUser);
   const includeOutfitValue = req.query.outfitValue !== 'false';
   const enriched = db.products.map((p) => ({
-    ...p,
+    ...withStorefrontPrice(db, p),
     ...ratingFromReviews(publicProductReviews(db, p.id)),
     totalStock: getTotalStock(p),
     inStock: isInStock(p),
@@ -464,6 +519,26 @@ function hasDeliveredPurchase(db, userId, productId) {
     (order.items || []).some((item) => item.productId === productId)));
 }
 
+// Active Flash Sale price for a product (null when the product is not on an active, discounted Flash Sale)
+function flashSalePrice(db, product) {
+  const cfg = db.flashSaleConfig;
+  const pct = Number(cfg?.discountPct) || 0;
+  if (!cfg?.enabled || pct <= 0 || !Array.isArray(cfg.productIds) || !cfg.productIds.includes(product.id)) return null;
+  if (cfg.endsAt && Date.parse(cfg.endsAt) <= Date.now()) return null;
+  return Math.max(1000, Math.round((product.price * (100 - pct)) / 100 / 1000) * 1000);
+}
+
+function withStorefrontPrice(db, product) {
+  const sale = flashSalePrice(db, product);
+  if (sale === null) return product;
+  return {
+    ...product,
+    price: sale,
+    originalPrice: Math.max(Number(product.originalPrice) || 0, product.price),
+    flashSale: { discountPct: Number(db.flashSaleConfig.discountPct), endsAt: db.flashSaleConfig.endsAt },
+  };
+}
+
 function publicProductReviews(db, productId) {
   const moderation = db.reviewModeration || {};
   const hidden = new Set(moderation.hiddenIds || []);
@@ -481,6 +556,40 @@ function summarizeReviewFit(reviews) {
   const tightPct = percent('tight');
   const perfectPct = percent('perfect');
   return { tightPct, perfectPct, loosePct: Math.max(0, 100 - tightPct - perfectPct) };
+}
+
+// Plain-language review digest shown above the reviews (no AI key needed; built from real review data)
+function summarizeReviewsText(reviews) {
+  if (reviews.length < 2) return null;
+  const fit = summarizeReviewFit(reviews);
+  const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
+  const verified = reviews.filter((r) => r.verifiedPurchase).length;
+  const parts = [`${reviews.length} khách chấm trung bình ${avg.toFixed(1)}/5`];
+  if (fit.perfectPct >= 60) parts.push(`${fit.perfectPct}% thấy mặc đúng size`);
+  else if (fit.tightPct > fit.loosePct) parts.push(`${fit.tightPct}% thấy hơi chật, nên cân nhắc tăng 1 size`);
+  else parts.push(`${fit.loosePct}% thấy hơi rộng, nên cân nhắc giảm 1 size nếu thích mặc ôm`);
+  if (verified) parts.push(`${verified} đánh giá từ đơn đã giao`);
+  return parts.join(' · ') + '.';
+}
+
+// Size tip from shoppers with a similar body (±5 cm, ±5 kg) who left a review with their size and fit
+function communitySizeTip(reviews, measurements, recommendedSize) {
+  const h = Number(measurements?.heightCm);
+  const w = Number(measurements?.weightKg);
+  if (!h || !w) return null;
+  const similar = reviews.filter((r) => r.heightCm && r.weightKg &&
+    Math.abs(r.heightCm - h) <= 5 && Math.abs(r.weightKg - w) <= 5 && r.purchasedSize);
+  if (similar.length < 2) return null;
+  const bySize = new Map();
+  for (const r of similar) {
+    const entry = bySize.get(r.purchasedSize) || { count: 0, perfect: 0, tight: 0, loose: 0 };
+    entry.count += 1;
+    entry[r.fit] = (entry[r.fit] || 0) + 1;
+    bySize.set(r.purchasedSize, entry);
+  }
+  const [bestSize, best] = [...bySize.entries()].sort((a, b) => (b[1].perfect - a[1].perfect) || (b[1].count - a[1].count))[0];
+  const text = `${similar.length} khách có vóc dáng giống bạn đã đánh giá; ${best.perfect}/${best.count} người mặc size ${bestSize} thấy vừa.`;
+  return { size: bestSize, similarCount: similar.length, text, differsFromChart: bestSize !== recommendedSize };
 }
 
 function ratingFromReviews(reviews) {
@@ -565,10 +674,14 @@ app.get('/api/products/:id', (req, res) => {
   const reviews = publicProductReviews(db, product.id);
   const fitBreakdown = summarizeReviewFit(reviews);
   const mixAndMatch = buildMixAndMatchSet(product, db.products);
+  if (sizeAdvice && sizeAdvice.recommendedSize) {
+    sizeAdvice.communityTip = communitySizeTip(reviews, udb.profile?.measurements, sizeAdvice.recommendedSize);
+  }
+  const verifiedCount = reviews.filter((r) => r.verifiedPurchase).length;
 
   res.json({
     product: {
-      ...product,
+      ...withStorefrontPrice(db, product),
       ...ratingFromReviews(reviews),
       totalStock: getTotalStock(product),
       inStock: isInStock(product),
@@ -579,6 +692,8 @@ app.get('/api/products/:id', (req, res) => {
     comparison,
     reviews,
     fitBreakdown,
+    reviewSummary: summarizeReviewsText(reviews),
+    verifiedPct: reviews.length ? Math.round((100 * verifiedCount) / reviews.length) : 0,
     mixAndMatch,
   });
 });
@@ -606,6 +721,10 @@ app.post('/api/products/:id/reviews', (req, res) => {
   db.productReviews[req.params.id] = db.productReviews[req.params.id] || [];
 
   const hasPurchased = hasDeliveredPurchase(db, authUser.id, req.params.id);
+  // One review per member per product (they can't flood a product with reviews)
+  if (db.productReviews[req.params.id].some((r) => r.userId === authUser.id)) {
+    return res.status(409).json({ error: 'Bạn đã đánh giá sản phẩm này rồi. Cảm ơn bạn đã chia sẻ!' });
+  }
 
   const newReview = {
     id: `rev-${Date.now().toString(36)}`,
@@ -715,7 +834,8 @@ app.post('/api/products', (req, res) => {
     occasions: body.occasions?.length ? body.occasions : ['di-hoc', 'di-choi'],
     price: Number(body.price) || 299000,
     costPrice: Number(body.costPrice) || Math.round((Number(body.price) || 299000) * 0.5),
-    originalPrice: Number(body.originalPrice) || Math.round((Number(body.price) || 299000) * 1.2),
+    // Only show a strike-through price when the admin enters a real higher original price
+    originalPrice: Math.max(Number(body.originalPrice) || 0, Number(body.price) || 299000),
     image: body.image || refSameCat?.image || '/images/catalog/prod-01-1.jpg',
     images: body.images?.length ? body.images : [body.image || refSameCat?.image || '/images/catalog/prod-01-1.jpg'],
     brand: body.brand || 'FitMate Curated',
@@ -750,6 +870,7 @@ app.patch('/api/products/:id', (req, res) => {
     patch.price !== undefined ||
     patch.originalPrice !== undefined ||
     patch.badge !== undefined ||
+    patch.description !== undefined ||
     patch.featured !== undefined;
   if (isPriceOrMetaEdit && actor.role !== 'admin') {
     return res.status(403).json({ error: 'Nhân viên chỉ được cập nhật số lượng tồn kho, không thể thay đổi giá bán.' });
@@ -762,6 +883,7 @@ app.patch('/api/products/:id', (req, res) => {
     ...(patch.originalPrice !== undefined ? { originalPrice: Math.max(10000, Number(patch.originalPrice)) } : {}),
     ...(patch.variants !== undefined ? { variants: patch.variants } : {}),
     ...(patch.badge !== undefined ? { badge: patch.badge || null } : {}),
+    ...(patch.description !== undefined ? { description: String(patch.description).trim().slice(0, 2000) } : {}),
     ...(patch.featured !== undefined ? { featured: Boolean(patch.featured) } : {}),
   };
 
@@ -1027,11 +1149,14 @@ app.delete('/api/profile/addresses/:id', (req, res) => {
 });
 
 // DYNAMIC VOUCHERS (Public Active List + Admin CRUD)
-app.get('/api/vouchers', (_req, res) => {
+app.get('/api/vouchers', (req, res) => {
   const db = loadDb();
-  const activeVouchers = (db.vouchers || []).filter(
-    (v) => v.active && !v.hidden && !v.internal && !v.isPrivate
-  );
+  const authUser = getAuthUser(req, db);
+  const activeVouchers = (db.vouchers || []).filter((v) => {
+    if (!v.active || !isVoucherUsableBy(v, authUser)) return false;
+    if (v.ownerUserId) return true; // isVoucherUsableBy already checked it belongs to this shopper
+    return !v.hidden && !v.internal && !v.isPrivate;
+  });
   res.json({ vouchers: activeVouchers });
 });
 
@@ -1409,19 +1534,18 @@ app.get('/api/orders', (req, res) => {
 
 app.get('/api/orders/lookup', (req, res) => {
   const db = loadDb();
-  const rawQ = String(req.query.q || '').trim();
-  if (rawQ.length < 6) {
-    return res.status(400).json({ error: 'Vui lòng nhập đầy đủ Mã đơn hàng (VD: FM-261124-001) hoặc Số điện thoại nhận hàng.' });
+  const orderId = String(req.query.orderId || '').trim().toLowerCase();
+  const phone = String(req.query.phone || '').trim();
+  if (orderId.length < 6 || normalizePhone(phone).length < 9) {
+    return res.status(400).json({
+      error: 'Vui lòng nhập cả Mã đơn hàng (VD: FM-261124-001) và Số điện thoại đã dùng khi đặt đơn.',
+      code: 'LOOKUP_NEEDS_ID_AND_PHONE',
+    });
   }
-  const qLower = rawQ.toLowerCase();
-  const qDigits = normalizePhone(rawQ);
-  const matches = (db.orders || []).filter((o) => {
-    if (String(o.id || '').toLowerCase() === qLower) return true;
-    const oDigits = normalizePhone(o.customer?.phone);
-    if (qDigits.length >= 9 && oDigits === qDigits) return true;
-    return false;
-  });
-  return res.json({ orders: matches });
+  const order = (db.orders || []).find((o) => String(o.id || '').toLowerCase() === orderId);
+  // Same answer whether the code or the phone is wrong, so the endpoint can't be used to probe either one.
+  if (!order || !guestOwnsOrder(order, phone)) return res.json({ orders: [] });
+  return res.json({ orders: [order] });
 });
 
 // SANDBOX PAYMENT GATEWAY (VNPay / MoMo Interactive Test Card + OTP 123456)
@@ -1507,6 +1631,93 @@ function checkoutError(message) {
   return Object.assign(new Error(message), { checkout: true });
 }
 
+const ORDER_STATUSES = ['confirmed', 'packing', 'shipping', 'delivered', 'returned', 'cancelled'];
+const PAYMENT_STATUSES = ['pending', 'paid', 'refunded', 'failed'];
+const REFERRAL_REWARD_POINTS = 500;
+
+// A voucher can be used when it is not expired, still has uses left, and (for personal codes) belongs to the shopper.
+function isVoucherUsableBy(voucher, authUser) {
+  if (voucher.ownerUserId && voucher.ownerUserId !== authUser?.id) return false;
+  if (voucher.expiresAt && Date.parse(voucher.expiresAt) <= Date.now()) return false;
+  if (Number(voucher.maxUses) > 0 && (Number(voucher.usedCount) || 0) >= Number(voucher.maxUses)) return false;
+  return true;
+}
+
+// Referral codes are for a friend's first order only: never the referrer themself, and not again after a first order.
+function referralBlockReason(db, referrer, authUser, customer) {
+  const selfMsg = 'Không thể dùng mã giới thiệu của chính bạn. Hãy gửi mã này cho bạn bè nhé!';
+  if (authUser && authUser.id === referrer.id) return selfMsg;
+  const phone = normalizePhone(customer?.phone);
+  const email = String(customer?.email || '').trim().toLowerCase();
+  if (phone.length >= 9 && phone === normalizePhone(referrer.phone)) return selfMsg;
+  if (email && email === String(referrer.email || '').trim().toLowerCase()) return selfMsg;
+  const hasPreviousOrder = (db.orders || []).some((o) => o.status !== 'cancelled' && (
+    (authUser && o.userId === authUser.id) ||
+    (phone.length >= 9 && normalizePhone(o.customer?.phone) === phone)));
+  if (hasPreviousOrder) return 'Mã giới thiệu chỉ áp dụng cho đơn hàng đầu tiên.';
+  return null;
+}
+
+function addPointsHistory(state, delta, reason) {
+  state.pointsHistory ||= [];
+  state.pointsHistory.unshift({
+    id: 'ph-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), delta, reason,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+// Runs once when an order reaches 'delivered': loyalty points for the buyer + the pending referral reward.
+function grantDeliveredRewards(db, order) {
+  if (order.pointsAwarded === undefined && order.userId) {
+    const earnedPts = Math.round((order.total || 0) / 10000);
+    const ownerState = getUserState(db, order.userId);
+    ownerState.credits.loyaltyPoints = (Number(ownerState.credits.loyaltyPoints) || 0) + earnedPts;
+    addPointsHistory(ownerState, earnedPts, `Tích điểm đơn hoàn tất ${order.id}`);
+    order.pointsAwarded = earnedPts;
+  }
+  if (order.referral?.status === 'pending') {
+    const referrer = (db.users || []).find((u) => u.id === order.referral.referrerId);
+    if (referrer) {
+      const refState = getUserState(db, referrer);
+      refState.credits.loyaltyPoints = (Number(refState.credits.loyaltyPoints) || 0) + order.referral.points;
+      addPointsHistory(refState, order.referral.points, `Thưởng giới thiệu bạn bè (${order.promoCode || 'REF'})`);
+      pushNotification(db, {
+        userId: referrer.id, type: 'points', title: `+${order.referral.points} FitPoint thưởng giới thiệu bạn bè!`,
+        body: `Đơn hàng của bạn bè dùng mã ${order.promoCode || ''} đã giao thành công.`, link: '/account',
+      });
+    }
+    order.referral.status = 'awarded';
+  }
+}
+
+// Runs once when an order is cancelled or returned: give back points spent, free the voucher use,
+// and take back points earned from this order (and the referral reward).
+function releaseOrderBenefits(db, order) {
+  if (order.benefitsReleased) return;
+  order.benefitsReleased = true;
+  if (order.userId && Number(order.pointsUsed) > 0) {
+    const st = getUserState(db, order.userId);
+    st.credits.loyaltyPoints = (Number(st.credits.loyaltyPoints) || 0) + Number(order.pointsUsed);
+    addPointsHistory(st, Number(order.pointsUsed), `Hoàn điểm đã dùng cho đơn ${order.id}`);
+  }
+  if (order.userId && Number(order.pointsAwarded) > 0) {
+    const st = getUserState(db, order.userId);
+    st.credits.loyaltyPoints = Math.max(0, (Number(st.credits.loyaltyPoints) || 0) - Number(order.pointsAwarded));
+    addPointsHistory(st, -Number(order.pointsAwarded), `Thu hồi điểm tích lũy do đơn ${order.id} hoàn trả`);
+  }
+  if (order.voucherId) {
+    const v = (db.vouchers || []).find((entry) => entry.id === order.voucherId);
+    if (v && Number(v.usedCount) > 0) v.usedCount = Number(v.usedCount) - 1;
+  }
+  if (order.referral?.status === 'pending') order.referral.status = 'void';
+  else if (order.referral?.status === 'awarded') {
+    const st = getUserState(db, order.referral.referrerId);
+    st.credits.loyaltyPoints = Math.max(0, (Number(st.credits.loyaltyPoints) || 0) - order.referral.points);
+    addPointsHistory(st, -order.referral.points, `Thu hồi thưởng giới thiệu do đơn ${order.id} hoàn trả`);
+    order.referral.status = 'revoked';
+  }
+}
+
 function calculateCheckout(db, authUser, payload) {
   const { items, promoCode, deliveryMethod = 'shipping', shippingSpeed = 'standard', usePoints, giftWrap } = payload;
   const udb = getScopedDbForUser(db, authUser);
@@ -1556,7 +1767,7 @@ function calculateCheckout(db, authUser, payload) {
       size: variant.size,
       color: chosenColorLabel,
       colorSlug: colorOpt?.slug || undefined,
-      price: product.price,
+      price: flashSalePrice(db, product) ?? product.price,
       costPrice: product.costPrice,
       quantity: totalReqForVariant,
       image: colorOpt?.image || item.image || product.image,
@@ -1572,17 +1783,23 @@ function calculateCheckout(db, authUser, payload) {
   const verifiedItems = Array.from(lines.values());
   const code = String(promoCode || '').trim().toUpperCase();
   const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const activeVouchers = (db.vouchers || []).filter((voucher) => voucher.active);
+  const activeVouchers = (db.vouchers || []).filter((voucher) => voucher.active && isVoucherUsableBy(voucher, authUser));
   const matchedVoucher = activeVouchers.find((voucher) => voucher.code === code);
-  const referrer = !matchedVoucher && code.startsWith('REF-')
+  const referralOwner = !matchedVoucher && code.startsWith('REF-')
     ? (db.users || []).find((user) => user.referralCode === code)
     : null;
+  const referralBlock = referralOwner ? referralBlockReason(db, referralOwner, authUser, payload.customer) : null;
+  const referrer = referralOwner && !referralBlock ? referralOwner : null;
   const meetsMinimum = (voucher) =>
     subtotal >= (voucher.minSubtotal || 0) && verifiedItems.length >= (voucher.minItems || 1);
-  const eligibleVouchers = activeVouchers.filter((voucher) => meetsMinimum(voucher) && (!voucher.memberOnly || authUser));
+  // Suggest only codes this shopper may use: public ones, plus private ones they own (never other people's codes)
+  const eligibleVouchers = activeVouchers.filter((voucher) =>
+    meetsMinimum(voucher) && (!voucher.memberOnly || authUser) &&
+    (voucher.ownerUserId ? true : !(voucher.hidden || voucher.internal || voucher.isPrivate)));
 
   let voucherError = null;
-  if (code && !matchedVoucher && !referrer) voucherError = 'Mã giảm giá không hợp lệ hoặc đã hết hạn.';
+  if (code && !matchedVoucher && !referralOwner) voucherError = 'Mã giảm giá không hợp lệ hoặc đã hết hạn.';
+  if (referralBlock) voucherError = referralBlock;
   if (matchedVoucher?.memberOnly && !authUser) voucherError = 'Mã này dành cho thành viên FitClub.';
   else if (matchedVoucher && !meetsMinimum(matchedVoucher)) {
     voucherError = 'Cần ít nhất ' + (matchedVoucher.minItems || 1) + ' dòng sản phẩm và tổng tiền hàng từ ' +
@@ -1604,7 +1821,7 @@ function calculateCheckout(db, authUser, payload) {
   const giftFee = giftWrap && availablePoints < 250 ? 25000 : 0;
   const total = Math.max(0, subtotal - discount - pointsDiscount + shippingFee + giftFee);
   return {
-    verifiedItems, code, referrer, voucherError,
+    verifiedItems, code, referrer, voucherError, voucher,
     summary: { subtotal, discount, maxRedeemablePoints, pointsUsed, pointsDiscount, shippingFee, giftFee, total, eligibleVouchers },
   };
 }
@@ -1647,7 +1864,7 @@ app.post('/api/orders', async (req, res, next) => {
     if (!error.checkout) return next(error);
     return res.status(400).json({ error: error.message });
   }
-  const { verifiedItems, code, voucherError, referrer, summary } = pricing;
+  const { verifiedItems, code, voucherError, referrer, voucher: usedVoucher, summary } = pricing;
   const { subtotal, discount, pointsUsed, pointsDiscount, shippingFee, giftFee, total } = summary;
   if (voucherError) return res.status(400).json({ error: voucherError });
   if (req.body.expectedTotal !== undefined && req.body.expectedTotal !== total) {
@@ -1668,19 +1885,9 @@ app.post('/api/orders', async (req, res, next) => {
     product.soldCount = (product.soldCount || 0) + item.quantity;
   }
   if (pointsUsed > 0) udb.credits.loyaltyPoints -= pointsUsed;
-  if (referrer) {
-    const refState = getUserState(db, referrer);
-    refState.credits.loyaltyPoints = (Number(refState.credits.loyaltyPoints) || 0) + 500;
-    refState.pointsHistory ||= [];
-    refState.pointsHistory.unshift({
-      id: 'ph-' + Date.now().toString(36), delta: 500,
-      reason: 'Thưởng giới thiệu bạn bè (' + code + ')', createdAt: new Date().toISOString(),
-    });
-    pushNotification(db, {
-      userId: referrer.id, type: 'points', title: '+500 FitPoint thưởng giới thiệu bạn bè!',
-      body: 'Một người bạn vừa đặt hàng bằng mã ' + code + ' của bạn.', link: '/account',
-    });
-  }
+  if (pointsUsed > 0) addPointsHistory(udb, -pointsUsed, 'Dùng điểm thanh toán đơn hàng');
+  if (usedVoucher) usedVoucher.usedCount = (Number(usedVoucher.usedCount) || 0) + 1;
+  // Referral reward is granted only after the friend's order is delivered (see grantDeliveredRewards)
 
   const now = new Date();
   const orderId = `FM-${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(db.orders.length + 1).padStart(3, '0')}`;
@@ -1708,6 +1915,8 @@ app.post('/api/orders', async (req, res, next) => {
     subtotal,
     discount,
     promoCode: code || undefined,
+    voucherId: usedVoucher?.id,
+    referral: referrer ? { referrerId: referrer.id, points: REFERRAL_REWARD_POINTS, status: 'pending' } : undefined,
     pointsUsed,
     pointsDiscount,
     giftWrap: Boolean(giftWrap),
@@ -1804,6 +2013,16 @@ app.patch('/api/orders/:id', (req, res) => {
   if (isUpdatingOperationalStatus) {
     actor = requireStaffOrAdmin(req, res, db);
     if (!actor) return;
+    if (body.status !== undefined && !ORDER_STATUSES.includes(body.status)) {
+      return res.status(400).json({ error: 'Trạng thái đơn hàng không hợp lệ.' });
+    }
+    if (body.paymentStatus !== undefined && !PAYMENT_STATUSES.includes(body.paymentStatus)) {
+      return res.status(400).json({ error: 'Trạng thái thanh toán không hợp lệ.' });
+    }
+    const current = db.orders[idx].status;
+    if ((current === 'cancelled' || current === 'returned') && body.status !== undefined && body.status !== current) {
+      return res.status(409).json({ error: 'Đơn đã hủy hoặc đã hoàn trả không thể mở lại. Vui lòng tạo đơn mới.' });
+    }
   } else {
     const authUser = requireAuth(req, res, db, 'Vui lòng đăng nhập tài khoản để gửi phản hồi đơn hàng.');
     if (!authUser) return;
@@ -1843,7 +2062,7 @@ app.patch('/api/orders/:id', (req, res) => {
         userId: db.orders[idx].userId || 'all',
         type: 'order',
         title: `Đơn ${db.orders[idx].id}: ${stLabels[nextStatus] || nextStatus}`,
-        body: `Cập nhật mới nhất từ Cửa hàng FitMate Quận 1 cho đơn hàng của bạn.`,
+        body: `Cập nhật mới nhất từ FitMate cho đơn hàng của bạn.`,
         link: '/checkout',
       });
     }
@@ -1853,23 +2072,11 @@ app.patch('/api/orders/:id', (req, res) => {
   const willBeRestocked = nextStatus === 'returned' || nextStatus === 'cancelled';
   if (!wasRestocked && willBeRestocked) {
     for (const it of db.orders[idx].items || []) adjustOrderItemStockInDb(db, it, 1);
-  } else if (wasRestocked && !willBeRestocked) {
-    for (const it of db.orders[idx].items || []) adjustOrderItemStockInDb(db, it, -1);
+    releaseOrderBenefits(db, db.orders[idx]);
   }
 
-  // Award Loyalty points ONLY when order reaches 'delivered' (credited directly to order owner!)
-  if (prevStatus !== 'delivered' && nextStatus === 'delivered' && db.orders[idx].userId) {
-    const earnedPts = Math.round((db.orders[idx].total || 0) / 10000);
-    const ownerState = getUserState(db, db.orders[idx].userId);
-    ownerState.credits.loyaltyPoints = (Number(ownerState.credits.loyaltyPoints) || 0) + earnedPts;
-    ownerState.pointsHistory = ownerState.pointsHistory || [];
-    ownerState.pointsHistory.unshift({
-      id: `ph-${Date.now().toString(36)}`,
-      delta: earnedPts,
-      reason: `Tích điểm đơn hoàn tất ${db.orders[idx].id}`,
-      createdAt: new Date().toISOString(),
-    });
-  }
+  // Loyalty points + referral reward only once, when the order first reaches 'delivered'
+  if (prevStatus !== 'delivered' && nextStatus === 'delivered') grantDeliveredRewards(db, db.orders[idx]);
 
   saveDb(db, prevStatus !== 'delivered' && nextStatus === 'delivered' ? {
     ...db.orders[idx].storefrontAttribution, event: 'order_delivered', key: db.orders[idx].id,
@@ -1883,11 +2090,7 @@ app.get('/api/orders/:id/confirmation-email', async (req, res) => {
   const order = (db.orders || []).find((o) => o.id === req.params.id);
   if (!order) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
   const authUser = getAuthUser(req, db);
-  const qPhone = normalizePhone(req.query.phone);
-  const oPhone = normalizePhone(order.customer?.phone);
-  const allowed =
-    (authUser && canUserAccessOrder(authUser, order)) ||
-    (qPhone.length >= 8 && qPhone === oPhone);
+  const allowed = (authUser && canUserAccessOrder(authUser, order)) || guestOwnsOrder(order, req.query.phone);
   if (!allowed) {
     return res.status(403).json({ error: 'Bạn không có quyền xem email xác nhận của đơn hàng này.' });
   }
@@ -1907,11 +2110,7 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
   const order = db.orders[idx];
   const authUser = getAuthUser(req, db);
   const body = req.body || {};
-  const normOrderPhone = String(order.customer?.phone || '').replace(/\s+/g, '');
-  const normBodyPhone = String(body.phone || '').replace(/\s+/g, '');
-  const authorized =
-    (authUser && canUserAccessOrder(authUser, order)) ||
-    (normBodyPhone.length >= 8 && normOrderPhone === normBodyPhone);
+  const authorized = (authUser && canUserAccessOrder(authUser, order)) || guestOwnsOrder(order, body.phone);
 
   if (!authorized) {
     return res.status(403).json({
@@ -1931,6 +2130,7 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
     order.customerNote = body.reason || 'Khách hàng chủ động hủy đơn trên website';
     if (prevStatus !== 'cancelled' && prevStatus !== 'returned') {
       for (const it of order.items || []) adjustOrderItemStockInDb(db, it, 1);
+      releaseOrderBenefits(db, order);
     }
   } else if (body.action === 'update_address') {
     if (order.status !== 'confirmed') {
@@ -1956,7 +2156,12 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
       });
     }
     const targetSizeClean = String(body.targetSize || '').trim();
-    const firstItem = (order.items || [])[0];
+    if (order.exchangeRequest?.status === 'pending') {
+      return res.status(409).json({ error: 'Đơn này đang có một yêu cầu đổi trả chờ xử lý.' });
+    }
+    // The customer picks which line of the order to exchange/return (defaults to the first line)
+    const itemIdx = Math.max(0, Math.min((order.items || []).length - 1, Math.floor(Number(body.itemIndex) || 0)));
+    const firstItem = (order.items || [])[itemIdx];
     const rmaId = `RMA-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     order.exchangeRequest = {
       id: rmaId,
@@ -1987,7 +2192,7 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
       userId: order.userId || 'usr-demo-01',
       type: 'order',
       title: `Đã tiếp nhận yêu cầu đổi trả ${rmaId}`,
-      body: `Nhân viên cửa hàng Q.1 sẽ kiểm tra kho size ${targetSizeClean || 'mới'} và xác nhận đơn ${order.id} trong ít phút.`,
+      body: `Bộ phận CSKH FitMate sẽ kiểm tra kho size ${targetSizeClean || 'mới'} và xác nhận yêu cầu cho đơn ${order.id} sớm nhất.`,
       link: '/account',
     });
   } else {
@@ -2085,7 +2290,7 @@ app.post('/api/rewards/redeem', (req, res) => {
     return res.status(400).json({ error: `Bạn cần ${rw.cost} FitPoint để đổi gói này (hiện có ${currentPts} điểm).` });
   }
   udb.credits.loyaltyPoints = currentPts - rw.cost;
-  const randSuffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const randSuffix = crypto.randomBytes(4).toString('hex').toUpperCase();
   const newCode = `RW${rw.value / 1000}K${randSuffix}`;
   const voucher = {
     id: `vc-${Date.now().toString(36)}`,
@@ -2097,11 +2302,18 @@ app.post('/api/rewards/redeem', (req, res) => {
     value: rw.value,
     minSubtotal: rw.minSubtotal,
     minItems: 1,
-    memberOnly: false,
+    memberOnly: true,
     active: true,
+    // Personal single-use code: hidden from the public list, usable only by this member, once, within 90 days
+    ownerUserId: authUser.id,
+    isPrivate: true,
+    maxUses: 1,
+    usedCount: 0,
+    expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
     createdAt: new Date().toISOString(),
   };
   db.vouchers = [voucher, ...(db.vouchers || [])];
+  authUser.vouchers = [...new Set([...(authUser.vouchers || []), newCode])];
   udb.pointsHistory = [
     {
       id: `ph-${Date.now().toString(36)}`,
@@ -2164,9 +2376,11 @@ app.put('/api/admin/flash-sale', (req, res) => {
     ...(db.flashSaleConfig || {}),
     enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
     title: String(body.title || 'Ưu Đãi Giờ Vàng').trim(),
-    subtitle: String(body.subtitle || 'Số lượng có hạn trong ngày — Giao nhanh từ Cửa hàng Sài Gòn Q.1').trim(),
+    subtitle: String(body.subtitle || 'Số lượng có hạn trong ngày — Giao toàn quốc').trim(),
     endsAt: body.endsAt || new Date(Date.now() + 5 * 3600 * 1000).toISOString(),
-    productIds: Array.isArray(body.productIds) ? body.productIds.slice(0, 8) : [],
+    productIds: Array.isArray(body.productIds) ? body.productIds.filter((id) => typeof id === 'string').slice(0, 8) : [],
+    // % off applied to the real checkout price of the selected products while the sale runs (0 = label only)
+    discountPct: Math.max(0, Math.min(70, Math.round(Number(body.discountPct ?? db.flashSaleConfig?.discountPct) || 0))),
   };
   logAudit(db, actor, 'Cập nhật Flash Sale', db.flashSaleConfig.title, `Trạng thái: ${db.flashSaleConfig.enabled ? 'Đang chạy' : 'Tạm tắt'} · ${db.flashSaleConfig.productIds.length} SP chọn lọc`);
   saveDb(db);
@@ -2210,7 +2424,7 @@ app.post('/api/admin/customers/:id/grant-points', (req, res) => {
   const targetUser = (db.users || []).find((u) => u.id === req.params.id);
   if (!targetUser) return res.status(404).json({ error: 'Không tìm thấy khách hàng.' });
   const pts = Math.max(10, Math.min(2000, Math.round(Number(req.body?.points) || 100)));
-  const reason = String(req.body?.reason || 'Tri ân thành viên FitClub từ Cửa hàng Quận 1').trim();
+  const reason = String(req.body?.reason || 'Tri ân thành viên FitClub').trim();
   const uState = getUserState(db, targetUser);
   uState.credits.loyaltyPoints = (Number(uState.credits.loyaltyPoints) || 0) + pts;
   uState.pointsHistory = [
@@ -2460,6 +2674,16 @@ app.post('/api/admin/rma/:id/resolve', (req, res) => {
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message || 'Không thể xử lý yêu cầu đổi trả.' });
   }
+});
+
+// AI copywriter: draft a product description + SEO texts (admin reviews before saving)
+app.post('/api/admin/products/:id/ai-copy', async (req, res) => {
+  const db = loadDb();
+  if (!requireAdmin(req, res, db)) return;
+  const product = db.products.find((p) => p.id === req.params.id);
+  if (!product) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+  const copy = await generateProductCopy(product, { reviewSummary: summarizeReviewsText(publicProductReviews(db, product.id)) });
+  res.json(copy);
 });
 
 app.post('/api/admin/products/:id/fit-advisory', (req, res) => {
