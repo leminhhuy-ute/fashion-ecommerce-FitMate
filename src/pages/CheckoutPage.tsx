@@ -320,7 +320,7 @@ export function CheckoutPage() {
           ) : (
             <div className="rounded-xl bg-white p-3.5 text-[13.5px] font-semibold text-[#15803D] flex items-center justify-between border border-[#C5D5FF]">
               <span>✓ Đã lưu vào Tủ đồ cá nhân.</span>
-              <Link to="/closet" className="text-[#4658CF] underline">Xem Tủ đồ →</Link>
+              <Link to="/stylist" className="text-[#4658CF] underline">Phối đồ AI với món vừa mua →</Link>
             </div>
           )}
         </div>

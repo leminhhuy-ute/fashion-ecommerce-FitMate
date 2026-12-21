@@ -257,7 +257,7 @@ export function AccountPage() {
               className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13.5px] font-bold text-[#141722] hover:bg-[#F4F5F7]"
             >
               <Sparkles className="h-4 w-4 shrink-0 text-[#2F45C5]" />
-              <span>Mở FitMate Studio (Tủ đồ &amp; Phối)</span>
+              <span>Mở FitMate Studio</span>
             </Link>
 
             {(user.role === 'admin' || user.role === 'staff') && (

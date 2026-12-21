@@ -720,9 +720,6 @@ export function AiStylistPage() {
                       );
                     })}
                   </div>
-                  <Link to="/closet" className="inline-block text-[12px] font-bold text-[#2F45C5] hover:underline">
-                    + Thêm hoặc chỉnh sửa tủ đồ cá nhân →
-                  </Link>
                 </div>
               )}
             </div>

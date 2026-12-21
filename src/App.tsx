@@ -29,22 +29,11 @@ const ProductDetailPage = React.lazy(() =>
 const AboutPage = React.lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 const StoresPage = React.lazy(() => import('./pages/StoresPage').then((m) => ({ default: m.StoresPage })));
 const AiStylistPage = React.lazy(() => import('./pages/AiStylistPage').then((m) => ({ default: m.AiStylistPage })));
-const ClosetPage = React.lazy(() => import('./pages/ClosetPage').then((m) => ({ default: m.ClosetPage })));
-const OutfitValuePage = React.lazy(() =>
-  import('./pages/OutfitValuePage').then((m) => ({ default: m.OutfitValuePage }))
-);
-const CapsuleWardrobePage = React.lazy(() =>
-  import('./pages/CapsuleWardrobePage').then((m) => ({ default: m.CapsuleWardrobePage }))
-);
-const LookFinderPage = React.lazy(() => import('./pages/LookFinderPage').then((m) => ({ default: m.LookFinderPage })));
 const VirtualFittingPage = React.lazy(() =>
   import('./pages/VirtualFittingPage').then((m) => ({ default: m.VirtualFittingPage }))
 );
 const OutfitPollPage = React.lazy(() =>
   import('./pages/OutfitPollPage').then((m) => ({ default: m.OutfitPollPage }))
-);
-const TripPackerPage = React.lazy(() =>
-  import('./pages/TripPackerPage').then((m) => ({ default: m.TripPackerPage }))
 );
 const CheckoutPage = React.lazy(() => import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
 const OrdersPage = React.lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })));
@@ -145,18 +134,17 @@ function StorefrontLayout() {
                 <Route path="/product/:id" element={<ProductDetailPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/stores" element={<StoresPage />} />
-                {/* Unified FitMate Studio Workspace (all 8 smart styling, try-on & wardrobe tools in 1 hub) */}
+                {/* Unified FitMate Studio Workspace (AI stylist, virtual try-on, 3D outfit builder & QR poll) */}
                 <Route path="/studio" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
                 <Route path="/stylist" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
-                <Route path="/closet" element={<StudioHubShell><ClosetPage /></StudioHubShell>} />
-                <Route path="/outfit-value" element={<StudioHubShell><OutfitValuePage /></StudioHubShell>} />
-                <Route path="/capsule" element={<StudioHubShell><CapsuleWardrobePage /></StudioHubShell>} />
-                <Route path="/look-finder" element={<StudioHubShell><LookFinderPage /></StudioHubShell>} />
                 <Route path="/fitting-room" element={<StudioHubShell><VirtualFittingPage /></StudioHubShell>} />
                 <Route path="/poll" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
                 <Route path="/poll/:id" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
-                <Route path="/trip-packer" element={<StudioHubShell><TripPackerPage /></StudioHubShell>} />
                 <Route path="/wardrobe-3d" element={<StudioHubShell><Wardrobe3DPage /></StudioHubShell>} />
+                {/* Removed tools (closet & capsule, trip packer, shop by photo): old links open the Studio instead of a 404 */}
+                {['/closet', '/outfit-value', '/capsule', '/trip-packer', '/look-finder'].map((path) => (
+                  <Route key={path} path={path} element={<Navigate to="/studio" replace />} />
+                ))}
                 {/* Unified Checkout, Order Lookup & Account Hubs */}
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/cart" element={<Navigate to="/checkout" replace />} />

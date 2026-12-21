@@ -577,8 +577,8 @@ export function Navbar() {
                   <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-[#EEF0F6]">
                     <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#596070]">
                       {vi
-                        ? 'Tất cả 6 công cụ thông minh tập trung tại 1 chỗ'
-                        : 'All 6 Smart Styling & Wardrobe Tools in 1 Hub'}
+                        ? `Tất cả ${STUDIO_PRIMARY_TABS.length} công cụ thông minh tập trung tại 1 chỗ`
+                        : `All ${STUDIO_PRIMARY_TABS.length} smart styling tools in 1 hub`}
                     </p>
                     <Link
                       to="/studio"
@@ -850,7 +850,7 @@ export function Navbar() {
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#222637] hover:bg-[#F4F7FF]"
                   >
                     <Sparkles className="h-4 w-4 text-[#4658CF]" />
-                    {vi ? 'FitMate Studio (Phối & Tủ đồ)' : 'FitMate Studio'}
+                    FitMate Studio
                   </Link>
                   <button
                     type="button"

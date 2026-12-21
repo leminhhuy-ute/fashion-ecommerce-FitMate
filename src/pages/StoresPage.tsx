@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Truck, RefreshCw, ShieldCheck, Phone, Clock, PackageCheck, ArrowRight, Luggage, QrCode } from 'lucide-react';
+import { Truck, RefreshCw, ShieldCheck, Phone, Clock, PackageCheck, ArrowRight, QrCode } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 /**
@@ -76,10 +76,6 @@ export function StoresPage() {
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          <Link to="/trip-packer" className="btn-secondary inline-flex items-center gap-2 px-5 text-[13.5px]">
-            <Luggage className="h-4 w-4" />
-            <span>{vi ? 'Xếp Vali Du Lịch' : 'Smart Trip Packer'}</span>
-          </Link>
           <Link to="/poll" className="btn-secondary inline-flex items-center gap-2 px-5 text-[13.5px]">
             <QrCode className="h-4 w-4" />
             <span>{vi ? 'Bình chọn QR' : 'Live QR Poll'}</span>
