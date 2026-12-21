@@ -114,8 +114,8 @@ const JOURNEY_NODES = [
   {
     period: '2026',
     tone: 'pink' as const,
-    titleVi: 'Phòng Thử Đồ AI, Phối đồ 3D & QR Poll',
-    titleEn: 'AI Fitting Studio, 3D Outfit Builder & QR Poll',
+    titleVi: 'Phòng Thử Đồ AI, Tủ đồ 3D & QR Poll',
+    titleEn: 'AI Fitting Studio, 3D Wardrobe & QR Poll',
     descVi: 'Hệ sinh thái mua sắm online khép kín từ ướm thử lên ảnh, hỏi bạn bè qua QR đến Pick-Pack chống nhầm size.',
     descEn: 'Full closed-loop online fashion platform from AI try-on to zero-mistake fulfillment.',
     image: '/images/catalog/prod-39-1.jpg',
@@ -386,8 +386,8 @@ export function AboutPage() {
                   {
                     icon: Sparkles,
                     num: '4 AI',
-                    textVi: 'Công cụ mua sắm online thiết thực: Phối đồ AI, Thử đồ lên ảnh, Phối đồ 3D & Bình chọn QR.',
-                    textEn: 'Practical online shopping tools: AI Stylist, AI Try-On, 3D Outfit Builder & Live QR Polls.',
+                    textVi: 'Công cụ mua sắm online thiết thực: Phối đồ AI, Thử đồ lên ảnh, Tủ đồ 3D & Bình chọn QR.',
+                    textEn: 'Practical online shopping tools: AI Stylist, AI Try-On, 3D Wardrobe & Live QR Polls.',
                   },
                   {
                     icon: PackageCheck,

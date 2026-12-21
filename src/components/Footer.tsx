@@ -119,7 +119,7 @@ export function Footer() {
               <ul className="mt-4 space-y-2.5 text-[13.5px] text-white/70">
                 <li><Link to="/stylist" className="hover:text-white transition">{vi ? 'Phối đồ AI theo dịp & ngân sách' : 'AI Outfit Stylist'}</Link></li>
                 <li><Link to="/fitting-room?mode=ai-photo" className="hover:text-white transition">{vi ? 'Phòng thử đồ trực tuyến' : 'Virtual Fitting Room'}</Link></li>
-                <li><Link to="/wardrobe-3d" className="hover:text-white transition">{vi ? 'Phối đồ 3D theo số đo' : '3D Outfit Builder'}</Link></li>
+                <li><Link to="/wardrobe-3d" className="hover:text-white transition">{vi ? 'Tủ đồ 3D theo số đo' : '3D Wardrobe'}</Link></li>
                 <li><Link to="/poll" className="hover:text-white transition">{vi ? 'Bình chọn phối đồ qua QR' : 'Live QR Outfit Poll'}</Link></li>
               </ul>
             </div>
