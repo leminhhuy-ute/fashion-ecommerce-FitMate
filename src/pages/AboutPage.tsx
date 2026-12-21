@@ -40,8 +40,8 @@ const VALUE_PILLARS = [
     icon: Wand2,
     titleVi: 'CÔNG NGHỆ AI THẬT',
     titleEn: 'PRACTICAL AI',
-    descVi: 'Thử đồ lên ảnh cá nhân, đo số bộ phối Outfit Value, xếp vali du lịch và bình chọn QR cùng bạn bè.',
-    descEn: 'Virtual try-on, deterministic Outfit Value scoring, trip packing, and live QR polls.',
+    descVi: 'Phối đồ AI theo dịp, thử đồ lên ảnh cá nhân, phối đồ trên người mẫu 3D và bình chọn QR cùng bạn bè.',
+    descEn: 'AI outfit stylist, virtual photo try-on, a 3D outfit builder and live QR polls.',
   },
   {
     icon: ShieldCheck,
@@ -114,8 +114,8 @@ const JOURNEY_NODES = [
   {
     period: '2026',
     tone: 'pink' as const,
-    titleVi: 'Phòng Thử Đồ AI, QR Poll & Xếp Vali',
-    titleEn: 'AI Fitting Studio, QR Poll & Trip Packer',
+    titleVi: 'Phòng Thử Đồ AI, Phối đồ 3D & QR Poll',
+    titleEn: 'AI Fitting Studio, 3D Outfit Builder & QR Poll',
     descVi: 'Hệ sinh thái mua sắm online khép kín từ ướm thử lên ảnh, hỏi bạn bè qua QR đến Pick-Pack chống nhầm size.',
     descEn: 'Full closed-loop online fashion platform from AI try-on to zero-mistake fulfillment.',
     image: '/images/catalog/prod-39-1.jpg',
@@ -386,8 +386,8 @@ export function AboutPage() {
                   {
                     icon: Sparkles,
                     num: '4 AI',
-                    textVi: 'Công cụ mua sắm online thiết thực: Phòng Thử Đồ lên ảnh, Trợ lý Xếp Vali, Bình chọn QR & Fit-Twin Reviews.',
-                    textEn: 'Practical online shopping tools: AI Try-On, Smart Trip Packer, Live QR Polls & Fit-Twin Reviews.',
+                    textVi: 'Công cụ mua sắm online thiết thực: Phối đồ AI, Thử đồ lên ảnh, Phối đồ 3D & Bình chọn QR.',
+                    textEn: 'Practical online shopping tools: AI Stylist, AI Try-On, 3D Outfit Builder & Live QR Polls.',
                   },
                   {
                     icon: PackageCheck,
