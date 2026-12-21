@@ -37,9 +37,8 @@ interface TryOnResultData {
 }
 
 const MODEL_PRESETS = [
-  { id: 'male', gender: 'nam', label: 'Mẫu Nam', meta: '1m76 · 68kg', src: '/images/model-studio-male.jpg' },
-  { id: 'female', gender: 'nu', label: 'Mẫu Nữ', meta: '1m64 · 49kg', src: '/images/model-studio-female.jpg' },
-  { id: 'outdoor', gender: 'nu', label: 'Dạo Phố', meta: '1m66 · 50kg', src: '/images/look-model.jpg' },
+  { id: 'male', gender: 'nam', label: 'Mẫu Nam', meta: '1m76 · 68kg', src: '/images/model-studio-male-full.jpg' },
+  { id: 'female', gender: 'nu', label: 'Mẫu Nữ', meta: '1m64 · 49kg', src: '/images/model-studio-female-full.jpg' },
 ];
 
 const LOADING_STAGES = [
@@ -95,7 +94,7 @@ export default function AiPhotoTryOnStudio({
 }: AiPhotoTryOnStudioProps) {
   const { refreshProductsAndCloset, notify } = useApp();
 
-  const [personSrc, setPersonSrc] = useState<string>('/images/model-studio-male.jpg');
+  const [personSrc, setPersonSrc] = useState<string>('/images/model-studio-male-full.jpg');
   const [personLabel, setPersonLabel] = useState<string>('Mẫu Nam');
   const [userChoseCustomModel, setUserChoseCustomModel] = useState<boolean>(false);
   const [generating, setGenerating] = useState(false);
@@ -150,12 +149,12 @@ export default function AiPhotoTryOnStudio({
     if (userChoseCustomModel) return;
     const primary = (upperActive || lowerActive) as Product | undefined;
     if (!primary || !('gender' in primary)) return;
-    if (primary.gender === 'nu' && personSrc === '/images/model-studio-male.jpg') {
-      setPersonSrc('/images/model-studio-female.jpg');
+    if (primary.gender === 'nu' && personSrc === '/images/model-studio-male-full.jpg') {
+      setPersonSrc('/images/model-studio-female-full.jpg');
       setPersonLabel('Mẫu Nữ');
       setResult(null);
-    } else if (primary.gender === 'nam' && personSrc === '/images/model-studio-female.jpg') {
-      setPersonSrc('/images/model-studio-male.jpg');
+    } else if (primary.gender === 'nam' && personSrc === '/images/model-studio-female-full.jpg') {
+      setPersonSrc('/images/model-studio-male-full.jpg');
       setPersonLabel('Mẫu Nam');
       setResult(null);
     }
@@ -315,7 +314,7 @@ export default function AiPhotoTryOnStudio({
                     active ? 'ring-2 ring-[#2F45C5]' : 'ring-1 ring-[#D4D4D8] group-hover:ring-[#141722]'
                   }`}
                 >
-                  <img src={preset.src} alt={preset.label} className="h-full w-full rounded-full object-cover" />
+                  <img src={preset.src} alt={preset.label} className="h-full w-full rounded-full object-cover object-top" />
                 </div>
                 <div className="hidden sm:block leading-tight">
                   <p className={`text-[12px] font-bold ${active ? 'text-[#2F45C5]' : 'text-[#141722]'}`}>{preset.label}</p>
