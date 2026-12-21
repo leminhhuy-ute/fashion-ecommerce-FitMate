@@ -23,17 +23,15 @@ npm run dev
 - **Hybrid AI 4 tầng, Cache, FitMate Credit & Trần ngân sách 1.000.000đ/tháng:** Tách biệt điểm Loyalty và Credit AI; khi hết Credit (`0`) hoặc chạm trần ngân sách `100%`, luồng FAQ/SQL/Mua hàng/Phối quy tắc/3D vẫn hoạt động bình thường.
 - **Dashboard Kinh tế & Quản trị:** Unit Economics (AOV 400K, lãi đóng góp 80K / 20%, điểm hòa vốn 35 đơn/tháng), mô phỏng dòng tiền 22 triệu đồng, thử nghiệm A/B và quản lý tồn kho Ready-stock.
 
-## Triển khai online (dữ liệu bền vững)
+## Triển khai online
 
-Giao diện chạy trên **Vercel**, backend (Express + SQLite) chạy trên **Render** với ổ đĩa lâu dài, nên đơn hàng, tài khoản và tồn kho không bị mất khi máy chủ khởi động lại.
+**Hiện tại:** giao diện và API cùng chạy trên **Vercel** (`api/index.mjs` bọc server Express). SQLite nằm trong `/tmp` của Vercel nên dữ liệu có thể bị đặt lại khi Vercel khởi động lại máy chủ. Biến `FITMATE_DEMO_MODE=1` đang bật trên Vercel để giữ tài khoản demo và nút đăng nhập nhanh cho buổi báo cáo; đặt `0` hoặc xóa biến này trước khi bán thật.
+
+**Khi cần dữ liệu bền vững**, chuyển backend sang **Render** (có ổ đĩa lâu dài):
 
 1. Trên Render chọn **New → Blueprint**, trỏ tới repo này. Render đọc `render.yaml` và tạo dịch vụ `fitmate-api` (gói Starter, có ổ đĩa 1 GB gắn ở `/var/data`).
-2. Điền các biến môi trường Render hỏi:
-   - `FITMATE_SITE_URL`: địa chỉ web trên Vercel (VD `https://fitmate.vercel.app`).
-   - `FITMATE_ADMIN_PASSWORD`, `FITMATE_STAFF_PASSWORD`: mật khẩu cho admin@fitmate.vn và staff@fitmate.vn (tối thiểu 8 ký tự). Chỉ áp dụng khi cơ sở dữ liệu được tạo lần đầu.
-   - `GEMINI_API_KEY`: khóa Google AI Studio (không bắt buộc).
-   - `FITMATE_DEMO_MODE`: đặt `1` nếu muốn giữ tài khoản demo và nút đăng nhập nhanh; để trống khi bán thật.
+2. Điền các biến môi trường Render hỏi: `FITMATE_SITE_URL` (địa chỉ web trên Vercel), `FITMATE_ADMIN_PASSWORD` và `FITMATE_STAFF_PASSWORD` (tối thiểu 8 ký tự, chỉ áp dụng khi cơ sở dữ liệu được tạo lần đầu), `GEMINI_API_KEY` (không bắt buộc), `FITMATE_DEMO_MODE` (đặt `1` nếu muốn giữ tài khoản demo).
 3. Khi Render chạy xong, kiểm tra `https://<tên-dịch-vụ>.onrender.com/api/meta` trả về JSON.
-4. Nếu địa chỉ Render khác `https://fitmate-api.onrender.com`, sửa 2 dòng `destination` trong `vercel.json` rồi deploy lại Vercel.
+4. Trong `vercel.json`, xóa khối `functions`, đổi đích của `/api/(.*)` và `/sitemap.xml` thành địa chỉ Render (VD `{ "source": "/api/:path*", "destination": "https://<tên-dịch-vụ>.onrender.com/api/:path*" }`), thêm dòng `api/` vào `.vercelignore`, rồi deploy lại Vercel.
 
 Chạy thử bản production trên máy: `NODE_ENV=production FITMATE_DEMO_MODE=1 npm start`.
