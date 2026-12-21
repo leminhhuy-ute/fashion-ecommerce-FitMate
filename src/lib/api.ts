@@ -215,10 +215,18 @@ export const api = {
     useAiCompose?: boolean;
     forceAiCompose?: boolean;
   }) => request<any>('/api/ai/stylist', { method: 'POST', body: JSON.stringify(payload) }),
-  sendHybridChat: (message: string, imageDataUrl?: string | null) =>
+  sendHybridChat: (
+    message: string,
+    imageDataUrl?: string | null,
+    history?: Array<{ role: 'user' | 'assistant'; text: string; suggestedProductIds?: string[] }>
+  ) =>
     request<any>('/api/ai/hybrid-chat', {
       method: 'POST',
-      body: JSON.stringify({ message, ...(imageDataUrl ? { imageDataUrl } : {}) }),
+      body: JSON.stringify({
+        message,
+        ...(imageDataUrl ? { imageDataUrl } : {}),
+        ...(history && history.length > 0 ? { history } : {}),
+      }),
     }),
   compareOutfitValue: (productAId: string, productBId: string) =>
     request<any>('/api/ai/outfit-value/compare', {

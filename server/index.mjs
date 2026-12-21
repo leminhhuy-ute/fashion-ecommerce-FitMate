@@ -31,6 +31,7 @@ import { sendOrderConfirmationEmail } from './services/mailer.mjs';
 import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS } from './data/seedData.mjs';
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
 import { getActiveGeminiConfig, saveGeminiConfig, probeGeminiKeyLive } from './ai/geminiTryOn.mjs';
+import { runSmartSalesChatbot } from './ai/salesChatbot.mjs';
 import {
   computeOutfitValue,
   compareOutfitValue,
@@ -1028,14 +1029,16 @@ app.delete('/api/profile/addresses/:id', (req, res) => {
 // DYNAMIC VOUCHERS (Public Active List + Admin CRUD)
 app.get('/api/vouchers', (_req, res) => {
   const db = loadDb();
-  const activeVouchers = (db.vouchers || []).filter((v) => v.active);
+  const activeVouchers = (db.vouchers || []).filter(
+    (v) => v.active && !v.hidden && !v.internal && !v.isPrivate
+  );
   res.json({ vouchers: activeVouchers });
 });
 
 app.post('/api/admin/vouchers', (req, res) => {
   const db = loadDb();
   if (!requireAdmin(req, res, db)) return;
-  const { code, title, description, type, value, minSubtotal, minItems, memberOnly, badge } = req.body || {};
+  const { code, title, description, type, value, minSubtotal, minItems, memberOnly, badge, active, hidden } = req.body || {};
   const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (cleanCode.length < 3) {
     return res.status(400).json({ error: 'Mã giảm giá phải có ít nhất 3 ký tự chữ/số.' });
@@ -1067,7 +1070,8 @@ app.post('/api/admin/vouchers', (req, res) => {
     minSubtotal: Math.max(0, Number(minSubtotal) || 0),
     minItems: Math.max(1, Number(minItems) || 1),
     memberOnly: Boolean(memberOnly),
-    active: true,
+    active: active === false ? false : true,
+    hidden: Boolean(hidden),
     createdAt: new Date().toISOString(),
   };
   db.vouchers.unshift(newVoucher);
@@ -1207,8 +1211,21 @@ app.post('/api/ai/hybrid-chat', async (req, res) => {
   const db = loadDb();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
-  const out = await runHybridAssistant(req.body?.message || '', udb, {
+  const safeHistory = Array.isArray(req.body?.history)
+    ? req.body.history.slice(-12).map((h) => ({
+        role: h?.role === 'assistant' ? 'assistant' : 'user',
+        text: String(h?.text || '').slice(0, 500),
+        suggestedProductIds: Array.isArray(h?.suggestedProductIds)
+          ? h.suggestedProductIds.slice(0, 5).map((id) => String(id))
+          : [],
+      }))
+    : [];
+
+  const out = await runSmartSalesChatbot(req.body?.message || '', udb, {
     imageDataUrl: req.body?.imageDataUrl || null,
+    history: safeHistory,
+    authUser,
+    allOrders: db.orders || [],
   });
   saveDb(db);
   res.json({

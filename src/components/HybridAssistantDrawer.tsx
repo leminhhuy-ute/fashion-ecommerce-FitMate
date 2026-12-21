@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   ImagePlus,
   Sparkles,
+  Camera,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api, formatVnd } from '../lib/api';
@@ -21,6 +22,28 @@ interface ChatMsg {
   imageUrl?: string;
   tierLabel?: string;
   suggestedProducts?: any[];
+  followUpChips?: string[];
+}
+
+function renderFormattedText(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-[#141722]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code key={idx} className="rounded bg-[#F1F3F9] px-1.5 py-0.5 text-[12px] font-semibold text-[#2F45C5]">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 function compressChatPhoto(file: File): Promise<string> {
@@ -55,17 +78,17 @@ function compressChatPhoto(file: File): Promise<string> {
 
 const SAMPLE_QUESTIONS = [
   'Nam cao 1m72 nặng 65kg mặc áo size nào vừa?',
-  'Tìm áo polo công sở dưới 350k',
-  'Chính sách đổi trả & phí vận chuyển',
-  'Tra cứu đơn hàng FM-261124-001',
-  'Gợi ý phối đồ đi làm với quần âu đen',
-  'Tư vấn set đồ hẹn hò cuối tuần lịch sự',
+  'Tìm áo sơ mi nam dưới 400k & hỏi phí ship',
+  'Gợi ý phối đồ đi làm thanh lịch dưới 900k',
+  'Ưu đãi & mã giảm giá hiện có gì?',
+  'Chính sách đổi trả & thanh toán',
+  'Bộ sưu tập hàng mới có gì nổi bật?',
 ];
 
 const WELCOME_MSG: ChatMsg = {
   id: 'welcome',
   role: 'assistant',
-  text: 'Xin chào! Chuyên viên tư vấn trực tuyến của FitMate sẵn sàng hỗ trợ bạn chọn size theo chiều cao & cân nặng, tìm trang phục theo nhu cầu, hoặc bấm biểu tượng ảnh (📷) để gửi ảnh món đồ đang có ở nhà — Gemini Vision sẽ nhìn ảnh và gợi ý phối đồ FITMATE miễn phí!',
+  text: 'Xin chào! Mình là chuyên viên tư vấn bán hàng AI của **FITMATE**. Bạn có thể hỏi tìm sản phẩm, kiểm tra tồn kho theo size, so sánh mẫu, tư vấn phối đồ theo ngân sách, tra cứu đơn hàng cá nhân hoặc gửi ảnh món đồ sẵn có (📷) để mình gợi ý phối đồ chuẩn gu nhé!',
 };
 
 export function HybridAssistantDrawer() {
@@ -117,6 +140,17 @@ export function HybridAssistantDrawer() {
     setInput('');
     setPendingImage(null);
     const displayText = q || 'Nhờ AI nhìn ảnh món đồ này và gợi ý cách phối đồ FITMATE đẹp nhất!';
+
+    // Build compact multi-turn conversation history BEFORE appending the current user turn
+    const historyPayload = messages
+      .filter((m) => m.id !== 'welcome')
+      .slice(-10)
+      .map((m) => ({
+        role: m.role,
+        text: m.text,
+        suggestedProductIds: (m.suggestedProducts || []).map((p: any) => p?.id).filter(Boolean),
+      }));
+
     const userMsg: ChatMsg = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -126,7 +160,7 @@ export function HybridAssistantDrawer() {
     setMessages((prev) => [...prev, userMsg]);
     setSending(true);
     try {
-      const res = await api.sendHybridChat(displayText, imgToSend);
+      const res = await api.sendHybridChat(displayText, imgToSend, historyPayload);
       setMessages((prev) => [
         ...prev,
         {
@@ -135,6 +169,7 @@ export function HybridAssistantDrawer() {
           text: res.reply,
           tierLabel: res.tierLabel,
           suggestedProducts: res.suggestedProducts,
+          followUpChips: Array.isArray(res.followUpChips) ? res.followUpChips : [],
         },
       ]);
       if (res.creditUsed > 0) {
@@ -154,26 +189,28 @@ export function HybridAssistantDrawer() {
     }
   };
 
+  const latestAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
         className="absolute inset-0 bg-[#141722]/40 backdrop-blur-[2px]"
         onClick={() => setAssistantOpen(false)}
       />
-      <aside className="relative z-10 flex h-full w-full max-w-[430px] flex-col border-l border-[#E5E7EB] bg-white shadow-2xl">
+      <aside className="relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-[#E5E7EB] bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between bg-[#141722] px-5 py-4 text-white">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/12">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/12">
               <MessageSquareText className="h-5 w-5 text-white" />
             </div>
-            <div>
-              <h2 className="font-heading text-[15.5px] font-bold leading-tight">
-                Tư Vấn Khách Hàng FitMate {user ? `· ${user.name}` : ''}
+            <div className="min-w-0">
+              <h2 className="truncate font-heading text-[15px] font-bold leading-tight">
+                Trợ Lý FitMate {user ? `· ${user.name}` : ''}
               </h2>
-              <p className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-white/75">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                <span>Trực tuyến · Tư vấn size, phối đồ &amp; đơn hàng</span>
+              <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-white/75">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                <span className="truncate">Trực tuyến · Tư vấn size, phối đồ &amp; đơn hàng</span>
               </p>
             </div>
           </div>
@@ -183,8 +220,8 @@ export function HybridAssistantDrawer() {
               type="button"
               onClick={() => setMessages([WELCOME_MSG])}
               className="flex h-9 w-9 items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white cursor-pointer"
-              title="Làm mới hội thoại"
-              aria-label="Làm mới hội thoại"
+              title="Bắt đầu hội thoại mới"
+              aria-label="Bắt đầu hội thoại mới"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
@@ -203,9 +240,9 @@ export function HybridAssistantDrawer() {
         <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8F9FB] px-5 py-2 text-[11.5px] text-[#596070]">
           <span className="flex items-center gap-1.5 font-semibold text-[#141722]">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            Đổi size tận nơi 15 ngày
+            Đổi size tận nơi 15 ngày · Bảo mật thông tin
           </span>
-          <span>Hotline: 1900.2727.37</span>
+          <span>CSKH: 1900 27 27 37</span>
         </div>
 
         {/* Messages */}
@@ -216,7 +253,7 @@ export function HybridAssistantDrawer() {
               className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
             >
               <div
-                className={`max-w-[90%] rounded-2xl px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-line ${
+                className={`max-w-[92%] rounded-2xl px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-line ${
                   m.role === 'user'
                     ? 'bg-[#141722] text-white rounded-br-sm'
                     : 'border border-[#E5E7EB] bg-white text-[#141722] shadow-2xs rounded-bl-sm'
@@ -235,12 +272,16 @@ export function HybridAssistantDrawer() {
                     {m.tierLabel}
                   </span>
                 )}
-                <p>{m.text}</p>
+                <p>{m.role === 'assistant' ? renderFormattedText(m.text) : m.text}</p>
 
                 {m.suggestedProducts && m.suggestedProducts.length > 0 && (
                   <div className="mt-3 space-y-2 border-t border-[#E5E7EB] pt-2.5">
                     {m.suggestedProducts.slice(0, 3).map((p: any) => {
                       const fullProd = products.find((x) => x.id === p.id) || p;
+                      const availSizes = (p.variants || fullProd?.variants || [])
+                        .filter((v: any) => v.stock > 0)
+                        .map((v: any) => v.size)
+                        .slice(0, 5);
                       return (
                         <div
                           key={p.id}
@@ -254,18 +295,35 @@ export function HybridAssistantDrawer() {
                             <img
                               src={p.image}
                               alt={p.name}
-                              className="h-14 w-11 rounded-md object-cover bg-white shrink-0"
+                              className="h-15 w-12 rounded-md object-cover bg-white shrink-0"
                             />
                             <div className="min-w-0 flex-1">
-                              {p.brand && (
-                                <p className="text-[10px] font-bold uppercase text-[#596070]">{p.brand}</p>
-                              )}
+                              <div className="flex items-center gap-1.5">
+                                {p.brand && (
+                                  <span className="text-[10px] font-bold uppercase text-[#596070]">{p.brand}</span>
+                                )}
+                                {p.colorLabel && (
+                                  <span className="text-[10px] text-[#7A8194]">· {p.colorLabel}</span>
+                                )}
+                              </div>
                               <p className="truncate text-[12.5px] font-bold text-[#141722] group-hover:text-[#2F45C5]">
                                 {p.name}
                               </p>
-                              <p className="price-num text-[12.5px] font-extrabold text-[#141722]">
-                                {formatVnd(p.price)}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="price-num text-[12.5px] font-extrabold text-[#141722]">
+                                  {formatVnd(p.price)}
+                                </span>
+                                {p.originalPrice > p.price && (
+                                  <span className="price-num text-[11px] text-[#8E95A9] line-through">
+                                    {formatVnd(p.originalPrice)}
+                                  </span>
+                                )}
+                                {availSizes.length > 0 && (
+                                  <span className="text-[10.5px] font-semibold text-emerald-700">
+                                    Còn: {availSizes.join(', ')}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </Link>
 
@@ -289,7 +347,20 @@ export function HybridAssistantDrawer() {
                                 className="flex flex-1 items-center justify-center gap-1 rounded-full border border-[#D1D5DB] bg-white py-1.5 text-[11.5px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
                               >
                                 <Shirt className="h-3 w-3" />
-                                Mặc thử
+                                Ghép ảnh
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  loadOutfitIntoFitting([fullProd]);
+                                  setAssistantOpen(false);
+                                  navigate('/fitting-room?mode=camera');
+                                }}
+                                className="flex items-center justify-center gap-1 rounded-full border border-[#DCE3F5] bg-[#EEF3FF] px-2.5 py-1.5 text-[11.5px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white cursor-pointer transition"
+                                title="Thử trực tiếp bằng Camera Live AR"
+                              >
+                                <Camera className="h-3 w-3" />
+                                AR
                               </button>
                             </div>
                           )}
@@ -299,6 +370,22 @@ export function HybridAssistantDrawer() {
                   </div>
                 )}
               </div>
+
+              {/* Contextual Follow-up Quick Chips on the latest assistant reply */}
+              {m.role === 'assistant' && m.id === latestAssistantId && m.followUpChips && m.followUpChips.length > 0 && !sending && (
+                <div className="mt-2 flex flex-wrap gap-1.5 max-w-[92%]">
+                  {m.followUpChips.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => sendMessage(chip)}
+                      className="rounded-full border border-[#DCE3F5] bg-white px-3 py-1 text-[11.5px] font-semibold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white cursor-pointer transition"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
 
@@ -310,7 +397,7 @@ export function HybridAssistantDrawer() {
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#141722] [animation-delay:120ms]" />
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#141722] [animation-delay:240ms]" />
                 </span>
-                <span>Đang kiểm tra thông tin cho bạn...</span>
+                <span>Đang tra cứu dữ liệu kho &amp; tư vấn cho bạn...</span>
               </div>
             </div>
           )}
@@ -336,7 +423,7 @@ export function HybridAssistantDrawer() {
             <div className="mb-2 flex items-center gap-2 rounded-xl border border-[#DCE4FF] bg-[#F5F8FF] p-2">
               <img src={pendingImage} alt="Ảnh đính kèm" className="h-12 w-12 rounded-lg object-cover bg-white" />
               <div className="flex-1 min-w-0">
-                <p className="text-[11.5px] font-bold text-[#2F45C5]">Ảnh đính kèm · Gemini Vision (Miễn phí)</p>
+                <p className="text-[11.5px] font-bold text-[#2F45C5]">Ảnh đính kèm · Tư vấn phối đồ AI Vision</p>
                 <p className="text-[11px] text-[#596070] truncate">Nhập câu hỏi hoặc bấm Gửi ngay để nhờ phối đồ</p>
               </div>
               <button
@@ -359,8 +446,8 @@ export function HybridAssistantDrawer() {
           >
             <label
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#D1D5DB] bg-[#F8F9FB] text-[#141722] hover:border-[#2F45C5] hover:text-[#2F45C5] transition cursor-pointer"
-              title="Tải ảnh món đồ ở nhà để AI Vision gợi ý phối đồ miễn phí"
-              aria-label="Tải ảnh món đồ hỏi AI Vision"
+              title="Tải ảnh món đồ ở nhà để AI gợi ý phối đồ"
+              aria-label="Tải ảnh món đồ hỏi AI"
             >
               <ImagePlus className="h-4.5 w-4.5" />
               <input type="file" accept="image/*" onChange={handleAttachPhoto} className="hidden" />
@@ -368,7 +455,7 @@ export function HybridAssistantDrawer() {
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={pendingImage ? 'VD: Quần này phối áo nào đi hẹn hò?' : 'Nhập chiều cao/cân nặng, tìm đồ hoặc gửi ảnh...'}
+              placeholder={pendingImage ? 'VD: Món này phối quần nào đi hẹn hò?' : 'Hỏi size, tìm đồ, so sánh mẫu, đổi trả, tra đơn...'}
               className="h-11 flex-1 rounded-full border border-[#D1D5DB] bg-[#F8F9FB] px-4 text-[13.5px] text-[#141722] focus:border-[#141722] focus:bg-white focus:outline-none"
             />
             <button
