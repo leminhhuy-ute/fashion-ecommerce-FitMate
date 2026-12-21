@@ -539,7 +539,7 @@ export function HomePage() {
               <span>{vi ? 'Tra cứu đơn hàng' : 'Track Order'}</span>
             </Link>
             <Link to="/about" className="btn-primary inline-flex items-center gap-1.5 px-5 text-[13.5px]">
-              <span>{vi ? 'Về FITMATE 101' : 'About FITMATE 101'}</span>
+              <span>{vi ? 'Giới thiệu về FitMate' : 'About FitMate'}</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
