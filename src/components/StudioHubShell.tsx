@@ -27,8 +27,8 @@ export const STUDIO_PRIMARY_TABS = [
   {
     key: 'wardrobe-3d',
     to: '/wardrobe-3d',
-    labelVi: 'Phối đồ 3D',
-    labelEn: '3D Outfit',
+    labelVi: 'Tủ đồ 3D',
+    labelEn: '3D Wardrobe',
     descVi: 'Kéo áo, quần, giày lên người mẫu 3D theo số đo',
     descEn: 'Dress a 3D mannequin built from your size',
     icon: Box,
