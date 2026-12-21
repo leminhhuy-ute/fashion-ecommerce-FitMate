@@ -20,7 +20,6 @@ import { api, formatVnd } from '../lib/api';
 import type { FlashSaleConfig } from '../types';
 
 const QUICK_STORY_CIRCLES = [
-  { labelVi: 'Quà Noel', labelEn: 'Xmas Sale', image: '/images/banners/xmas-atelier-split.jpg', to: '/shop?promo=true', holiday: true },
   { labelVi: 'Áo Khoác', labelEn: 'Outerwear', image: '/images/catalog/prod-66-1.jpg', to: '/shop?category=outerwear' },
   { labelVi: 'Sơ Mi', labelEn: 'Shirts', image: '/images/catalog/prod-05-1.jpg', to: '/shop?sub=Áo%20sơ%20mi' },
   { labelVi: 'Áo Thun', labelEn: 'Tees', image: '/images/catalog/prod-25-1.jpg', to: '/shop?sub=Áo%20thun' },
@@ -162,36 +161,24 @@ export function HomePage() {
       </nav>
 
       {/* =================================================================
-          2. QUIET QUICK-CATEGORY STRIP (WITH FESTIVE XMAS LEAD CIRCLE)
+          2. QUIET QUICK-CATEGORY STRIP
       ================================================================= */}
       <section className="mx-auto max-w-[1440px] border-b border-[#EFEFF2] px-4 py-4 sm:px-6 sm:py-6 lg:px-10">
         <div className="flex items-center justify-start sm:justify-center gap-5 sm:gap-8 overflow-x-auto pb-1 no-scrollbar">
-          {QUICK_STORY_CIRCLES.map((item: any) => (
+          {QUICK_STORY_CIRCLES.map((item) => (
             <Link
               key={item.labelVi}
               to={item.to}
               className="group flex shrink-0 flex-col items-center gap-2"
             >
-              <div
-                className={`h-16 w-16 rounded-full p-[3px] transition ${
-                  item.holiday
-                    ? 'border-2 border-[#9E1D15] bg-[#FFF5F2]'
-                    : 'border border-[#E2E4EC] group-hover:border-[#141722]'
-                }`}
-              >
+              <div className="h-16 w-16 rounded-full border border-[#E2E4EC] p-[3px] transition group-hover:border-[#141722]">
                 <img
                   src={item.image}
                   alt={vi ? item.labelVi : item.labelEn}
                   className="h-full w-full rounded-full object-cover bg-[#F4F4F2] transition-transform duration-300 group-hover:scale-[1.04]"
                 />
               </div>
-              <span
-                className={`text-[12.5px] transition ${
-                  item.holiday
-                    ? 'font-extrabold text-[#9E1D15]'
-                    : 'font-medium text-[#141722] group-hover:text-[#2F45C5]'
-                }`}
-              >
+              <span className="text-[12.5px] font-medium text-[#141722] transition group-hover:text-[#2F45C5]">
                 {vi ? item.labelVi : item.labelEn}
               </span>
             </Link>
