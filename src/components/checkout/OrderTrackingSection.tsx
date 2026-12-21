@@ -148,6 +148,7 @@ export function OrderTrackingSection({
   onClearExternalEmailPreview,
 }: OrderTrackingSectionProps) {
   const [orderLookup, setOrderLookup] = useState('');
+  const [lookupPhone, setLookupPhone] = useState('');
   const [guestLookupOrders, setGuestLookupOrders] = useState<Order[]>([]);
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -171,23 +172,25 @@ export function OrderTrackingSection({
   } | null>(null);
   const [actionReason, setActionReason] = useState<string>('Đặt nhầm size, muốn đặt lại');
   const [actionTargetSize, setActionTargetSize] = useState<string>('L');
+  const [actionItemIndex, setActionItemIndex] = useState<number>(0);
   const [actionNewAddr, setActionNewAddr] = useState<string>('');
   const [actionBusy, setActionBusy] = useState(false);
 
   const handleGuestLookupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = orderLookup.trim();
-    if (q.length < 6) {
-      setLookupError('Vui lòng nhập đầy đủ Mã đơn hàng (VD: FM-261124-001) hoặc Số điện thoại nhận hàng (9–11 số).');
+    const phone = lookupPhone.replace(/\D+/g, '');
+    if (q.length < 6 || phone.length < 9) {
+      setLookupError('Vui lòng nhập cả Mã đơn hàng (VD: FM-261124-001) và Số điện thoại đã dùng khi đặt đơn.');
       return;
     }
     setLookingUp(true);
     setLookupError(null);
     try {
-      const res = await api.lookupOrders(q);
+      const res = await api.lookupOrders(q, phone);
       setGuestLookupOrders(res.orders || []);
       if (!res.orders?.length) {
-        setLookupError(`Không tìm thấy đơn hàng khớp với "${q}". Vui lòng kiểm tra lại Mã đơn hoặc SĐT.`);
+        setLookupError('Không tìm thấy đơn hàng khớp với Mã đơn và Số điện thoại này. Vui lòng kiểm tra lại.');
       }
     } catch (err: any) {
       setLookupError(err.message || 'Không thể tra cứu đơn hàng lúc này.');
@@ -225,7 +228,7 @@ export function OrderTrackingSection({
             </h2>
             {!user && (
               <p className="mt-0.5 text-[13.5px] text-[#5A6075]">
-                Vì lý do bảo mật thông tin khách hàng, vui lòng nhập đúng Mã đơn (VD: <strong>FM-261124-001</strong>) hoặc Số điện thoại nhận hàng để tra cứu, hoặc{' '}
+                Vì lý do bảo mật thông tin khách hàng, vui lòng nhập Mã đơn (VD: <strong>FM-261124-001</strong>) và Số điện thoại đã dùng khi đặt đơn để tra cứu, hoặc{' '}
                 <button
                   type="button"
                   onClick={() => openAuthModal('login')}
@@ -246,15 +249,28 @@ export function OrderTrackingSection({
               className="h-10 w-full sm:w-72 rounded-xl border border-[#D5DCF0] bg-white px-3.5 text-[13.5px] text-[#222637] focus:border-[#4658CF] focus:outline-none"
             />
           ) : (
-            <form onSubmit={handleGuestLookupSubmit} className="flex w-full sm:w-auto gap-2">
+            <form onSubmit={handleGuestLookupSubmit} className="flex w-full flex-wrap sm:w-auto sm:flex-nowrap gap-2">
               <input
                 value={orderLookup}
                 onChange={(e) => {
                   setOrderLookup(e.target.value);
                   setLookupError(null);
                 }}
-                placeholder="Nhập mã đơn FM-... hoặc SĐT..."
-                className="h-11 flex-1 sm:w-72 rounded-xl border border-[#D5DCF0] bg-white px-3.5 text-[14px] text-[#222637] focus:border-[#4658CF] focus:outline-none"
+                aria-label="Mã đơn hàng"
+                placeholder="Mã đơn FM-..."
+                className="h-11 flex-1 min-w-[150px] sm:w-48 rounded-xl border border-[#D5DCF0] bg-white px-3.5 text-[14px] text-[#222637] focus:border-[#4658CF] focus:outline-none"
+              />
+              <input
+                value={lookupPhone}
+                onChange={(e) => {
+                  setLookupPhone(e.target.value);
+                  setLookupError(null);
+                }}
+                type="tel"
+                inputMode="tel"
+                aria-label="Số điện thoại đặt hàng"
+                placeholder="SĐT đặt hàng"
+                className="h-11 flex-1 min-w-[130px] sm:w-40 rounded-xl border border-[#D5DCF0] bg-white px-3.5 text-[14px] text-[#222637] focus:border-[#4658CF] focus:outline-none"
               />
               <button
                 type="submit"
@@ -554,6 +570,22 @@ export function OrderTrackingSection({
 
                         {activeActionOrder.mode === 'exchange' && (
                           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4 items-end">
+                            {(ord.items || []).length > 1 && (
+                              <div className="sm:col-span-4">
+                                <label className="text-[12px] font-bold text-[#141722]">Sản phẩm cần đổi / trả</label>
+                                <select
+                                  value={actionItemIndex}
+                                  onChange={(e) => setActionItemIndex(Number(e.target.value))}
+                                  className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
+                                >
+                                  {ord.items.map((it, i) => (
+                                    <option key={`${it.productId}-${it.size}-${i}`} value={i}>
+                                      {it.name} · {it.color ? `${it.color} · ` : ''}Size {it.size} × {it.quantity}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
                             <div className="sm:col-span-2">
                               <label className="text-[12px] font-bold text-[#141722]">Lý do đổi / trả 15 ngày</label>
                               <select
@@ -592,6 +624,7 @@ export function OrderTrackingSection({
                                       action: 'exchange',
                                       reason: actionReason,
                                       targetSize: actionTargetSize,
+                                      itemIndex: Math.min(actionItemIndex, Math.max(0, (ord.items || []).length - 1)),
                                       phone: ord.customer.phone,
                                     });
                                     if (placedOrder?.id === ord.id) setPlacedOrder(res.order);

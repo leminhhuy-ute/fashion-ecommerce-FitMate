@@ -239,7 +239,7 @@ export function AboutPage() {
       <section className="bg-[#F4F5F7] pb-20 lg:pb-24">
         {/* Overlapping 3-Card Story Hub Switcher */}
         <div className="relative z-20 mx-auto -mt-12 sm:-mt-14 max-w-[1280px] px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
             {[
               {
                 key: 'story' as const,

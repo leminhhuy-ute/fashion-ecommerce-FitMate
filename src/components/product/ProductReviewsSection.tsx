@@ -10,6 +10,8 @@ interface ProductReviewsSectionProps {
   setReviews: React.Dispatch<React.SetStateAction<ProductReview[]>>;
   fitBreakdown: { tightPct: number; perfectPct: number; loosePct: number };
   setFitBreakdown?: React.Dispatch<React.SetStateAction<{ tightPct: number; perfectPct: number; loosePct: number }>>;
+  reviewSummary?: string | null;
+  verifiedPct?: number;
   activeVariants: Product['variants'];
   selectedSize: string;
   heightCm: number;
@@ -30,6 +32,8 @@ export function ProductReviewsSection({
   setReviews,
   fitBreakdown,
   setFitBreakdown,
+  reviewSummary,
+  verifiedPct = 0,
   activeVariants,
   selectedSize,
   heightCm,
@@ -114,7 +118,10 @@ export function ProductReviewsSection({
             <p className="font-bold text-emerald-700">
               ✓ {fitBreakdown.perfectPct}% {vi ? 'mặc Chuẩn size' : 'True to Size'}
             </p>
-            <p>{vi ? '100% đánh giá từ đơn hàng thực tế.' : '100% verified buyers.'}</p>
+            {verifiedPct > 0 && (
+              <p>{vi ? `${verifiedPct}% đánh giá từ đơn hàng đã giao.` : `${verifiedPct}% from delivered orders.`}</p>
+            )}
+            {reviewSummary && <p className="max-w-[340px] text-[#141722]">{reviewSummary}</p>}
           </div>
         </div>
 

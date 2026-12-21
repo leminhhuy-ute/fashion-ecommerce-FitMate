@@ -28,7 +28,6 @@ export const FITMATE_SHOP_KB = {
   shipping: {
     freeshipMin: 399000,
     standardFee: 25000,
-    expressHcm: 'Giao Hỏa tốc 2H nội thành TP. Hồ Chí Minh',
     standardTime: '1–3 ngày nội thành TP.HCM · 2–4 ngày toàn quốc',
     inspection: 'Hỗ trợ kiểm tra ngoại quan sản phẩm khi nhận hàng',
   },
@@ -157,13 +156,8 @@ function canChatUserAccessOrder(authUser, order, providedPhoneDigits = '') {
   if (authUser) {
     // Even for staff/admin using the storefront chatbot, restrict to their OWN personal orders
     // so chatbot can never be abused as a backdoor to dump other customers' PII.
+    // Only orders placed from this account: email/phone typed on an order are unverified.
     if (order.userId && order.userId === authUser.id) return true;
-    const uEmail = String(authUser.email || '').trim().toLowerCase();
-    const oEmail = String(order.customer?.email || '').trim().toLowerCase();
-    if (uEmail && oEmail && uEmail === oEmail) return true;
-    const uPhone = normalizePhoneDigits(authUser.phone);
-    const oPhone = normalizePhoneDigits(order.customer?.phone);
-    if (uPhone.length >= 9 && uPhone === oPhone) return true;
   }
   // Guest verification: MUST provide matching phone number alongside explicit order ID
   if (providedPhoneDigits.length >= 9) {
@@ -712,16 +706,14 @@ ${ragContextText}`;
   }
   contents.push({ role: 'user', parts: userParts });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    apiKey
-  )}`;
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 14000);
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents,
@@ -1205,7 +1197,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   // --- INTENT I: POLICIES & STORE INFO (Can combine cleanly in multi-intent messages!) ---
   if (intents.includes('shipping_policy')) {
     sections.push(
-      `**Vận chuyển**: Miễn phí giao hàng toàn quốc đơn từ **399.000đ** (dưới 399.000đ phí đồng giá **25.000đ**). ${FITMATE_SHOP_KB.shipping.expressHcm}; giao tiêu chuẩn **${FITMATE_SHOP_KB.shipping.standardTime}**, được kiểm tra hàng khi nhận.`
+      `**Vận chuyển**: Miễn phí giao hàng toàn quốc đơn từ **399.000đ** (dưới 399.000đ phí đồng giá **25.000đ**). Hiện FitMate áp dụng giao tiêu chuẩn **${FITMATE_SHOP_KB.shipping.standardTime}**, được kiểm tra hàng khi nhận.`
     );
     ragFacts.push(`VẬN CHUYỂN: ${JSON.stringify(FITMATE_SHOP_KB.shipping)}`);
   }

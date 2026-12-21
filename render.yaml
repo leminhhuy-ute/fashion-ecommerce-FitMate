@@ -1,0 +1,35 @@
+# Render Blueprint: FitMate backend (Express + SQLite) on a persistent disk.
+# The Vercel project only serves the React frontend and forwards /api/* here (see vercel.json).
+services:
+  - type: web
+    name: fitmate-api
+    runtime: node
+    plan: starter            # a persistent disk needs a paid instance (Starter ~7 USD/month)
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.mjs
+    healthCheckPath: /api/meta
+    disk:
+      name: fitmate-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: FITMATE_DB_PATH
+        value: /var/data/fitmate.db
+      # Requests arrive through Vercel's rewrite and then Render's proxy: trust both hops for the client IP
+      - key: FITMATE_TRUST_PROXY
+        value: "2"
+      - key: FITMATE_SITE_URL
+        sync: false          # your Vercel site, e.g. https://fitmate.vercel.app
+      - key: FITMATE_ADMIN_PASSWORD
+        sync: false          # at least 8 characters
+      - key: FITMATE_STAFF_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FITMATE_DEMO_MODE
+        sync: false          # 1 = keep demo accounts and demo login buttons

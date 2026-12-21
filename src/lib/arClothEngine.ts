@@ -25,6 +25,9 @@ export interface FullPoseAnchor {
   rightKnee: Vec2;
   leftAnkle: Vec2;
   rightAnkle: Vec2;
+  /** Optional wrists (live webcam) — lets long sleeves bend at the elbow */
+  leftWrist?: Vec2;
+  rightWrist?: Vec2;
   /** Positive when user turns left shoulder closer to camera, negative when right shoulder closer */
   yawHint: number;
   detected: boolean;
@@ -58,6 +61,15 @@ export interface ClothRenderOptions {
   yOffsetPx: number;
   tuckMode: 'untucked' | 'tucked';
   ambientGain: number; // ~0.78..1.18 sampled from live camera/photo
+  /** Skinned sleeves: each sleeve rotates with the real upper arm & bends at the elbow */
+  articulatedSleeves?: boolean;
+  /**
+   * Real lighting comes from the compositor (shading transfer from the camera frame),
+   * so skip the synthetic brightness filter, fake cylinder gradients and drop shadow.
+   */
+  physicalLighting?: boolean;
+  /** Half-width (stage px) of the user's real shoulders measured on the body mask — garments widen to cover it */
+  silhouetteShoulderHalf?: number;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -571,6 +583,333 @@ function drawMeshGrid(
   }
 }
 
+function smoothstep(e0: number, e1: number, x: number): number {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function signedAngle(a: Vec2, b: Vec2): number {
+  return Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
+}
+
+function normalize(v: Vec2): Vec2 {
+  const l = Math.hypot(v.x, v.y) || 1;
+  return { x: v.x / l, y: v.y / l };
+}
+
+function rotateAround(p: Vec2, pivot: Vec2, angle: number): Vec2 {
+  if (angle === 0) return p;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const x = p.x - pivot.x;
+  const y = p.y - pivot.y;
+  return { x: pivot.x + x * c - y * s, y: pivot.y + x * s + y * c };
+}
+
+/** Piecewise-bilinear lookup inside the coarse 4x4 body mesh. */
+function sampleCoarse(uCols: number[], vRows: number[], grid: Vec2[][], u: number, v: number): Vec2 {
+  let i = 0;
+  while (i < uCols.length - 2 && u > uCols[i + 1]) i++;
+  let j = 0;
+  while (j < vRows.length - 2 && v > vRows[j + 1]) j++;
+  const s = (u - uCols[i]) / Math.max(1e-6, uCols[i + 1] - uCols[i]);
+  const t = (v - vRows[j]) / Math.max(1e-6, vRows[j + 1] - vRows[j]);
+  const top = lerpVec(grid[j][i], grid[j][i + 1], s);
+  const bot = lerpVec(grid[j + 1][i], grid[j + 1][i + 1], s);
+  return lerpVec(top, bot, t);
+}
+
+/** A sleeve cut out of the flat-lay sprite, described in sprite pixels. */
+interface SleevePart {
+  canvas: HTMLCanvasElement;
+  /** armhole / shoulder-seam end of the sleeve axis */
+  start: Vec2;
+  /** cuff end of the sleeve axis */
+  end: Vec2;
+  halfWidth: number;
+}
+
+interface TorsoSide {
+  /** shoulder-seam top, armpit, hem corner (sprite px) */
+  P0: Vec2;
+  P1: Vec2;
+  P2: Vec2;
+  boundary: (y: number) => number;
+}
+
+interface ArticulatedParts {
+  torso: HTMLCanvasElement;
+  left: SleevePart;
+  right: SleevePart;
+  short: boolean;
+  sideL: TorsoSide;
+  sideR: TorsoSide;
+}
+
+const partsCache = new WeakMap<PreparedGarmentSprite, ArticulatedParts | null>();
+
+/**
+ * Splits a flat-lay top into torso + two sleeves so the sleeves can ride on the real arm bones.
+ * The torso keeps a filled-in copy of the fabric that was under each sleeve, so raising an arm
+ * never opens a hole in the shirt's side.
+ */
+function getArticulatedParts(sprite: PreparedGarmentSprite): ArticulatedParts | null {
+  if (partsCache.has(sprite)) return partsCache.get(sprite)!;
+  let result: ArticulatedParts | null = null;
+  try {
+    result = buildArticulatedParts(sprite);
+  } catch {
+    result = null;
+  }
+  partsCache.set(sprite, result);
+  return result;
+}
+
+function buildArticulatedParts(sprite: PreparedGarmentSprite): ArticulatedParts | null {
+  const W = sprite.width;
+  const H = sprite.height;
+  const sCtx = sprite.canvas.getContext('2d', { willReadFrequently: true });
+  if (!sCtx || W < 40 || H < 40) return null;
+  const src = sCtx.getImageData(0, 0, W, H);
+  const S = src.data;
+  const short = sprite.sleeveSpread > 1.32;
+  // Short sleeves barely move with the arm and their flat-lay cut is unreliable: keep them on the torso mesh
+  if (short) return null;
+  const opaque = (x: number, y: number) => S[(y * W + x) * 4 + 3] > 60;
+  const cx = Math.floor(W / 2);
+
+  // Edges of the central opaque run (the run that contains the garment's centre line)
+  const runEdge = (y: number, left: boolean): number => {
+    const yy = clamp(Math.round(y), 0, H - 1);
+    let x = cx;
+    if (!opaque(x, yy)) {
+      // tolerate a placket gap / neckline at centre
+      let found = -1;
+      for (let d = 1; d < W * 0.12; d++) {
+        const xx = left ? cx - d : cx + d;
+        if (xx >= 0 && xx < W && opaque(xx, yy)) {
+          found = xx;
+          break;
+        }
+      }
+      if (found < 0) return -1;
+      x = found;
+    }
+    if (left) {
+      while (x > 0 && opaque(x - 1, yy)) x--;
+    } else {
+      while (x < W - 1 && opaque(x + 1, yy)) x++;
+    }
+    return x;
+  };
+
+  const sideLine = (left: boolean) => {
+    const sign = left ? 1 : -1; // +1 = inward for the left side
+    const edge = (y: number) => {
+      const e = runEdge(y, left);
+      return e < 0 ? -1 : left ? e : W - 1 - e; // distance from the outer image border
+    };
+    const yTop = H * 0.13;
+    const topD = Math.max(0, edge(yTop));
+    // Armpit: first row where the central run's edge jumps inward (sleeve separates from torso)
+    let armY = -1;
+    let armD = -1;
+    let minD = topD;
+    for (let y = Math.floor(H * 0.16); y < H * 0.7; y++) {
+      const d = edge(y);
+      if (d < 0) continue;
+      if (d - minD > W * 0.03) {
+        // must persist a few rows (ignore ragged cut-out edges)
+        const d2 = edge(y + 3);
+        const d3 = edge(y + 6);
+        if (d2 - minD > W * 0.025 && d3 - minD > W * 0.025) {
+          armY = y;
+          armD = Math.min(d, d2, d3);
+          break;
+        }
+      }
+      minD = Math.min(minD, d);
+    }
+    const hemD0 = edge(H * 0.95);
+    const hemD = hemD0 >= 0 ? hemD0 : topD + W * 0.03;
+    if (armY < 0) {
+      // sleeves lie flush with the torso: assume the classic armhole depth
+      armY = H * (short ? 0.3 : 0.26);
+      armD = Math.max(topD + W * 0.04, Math.min(hemD, topD + W * 0.1));
+    }
+    const toX = (d: number) => (left ? d : W - 1 - d);
+    const P0 = { x: toX(topD + W * 0.015), y: yTop };
+    const P1 = { x: toX(armD), y: armY };
+    const P2 = { x: toX(Math.max(hemD, armD - W * 0.04)), y: H - 1 };
+    // boundary x at a given row (inward distance), polyline P0 -> P1 -> P2
+    const boundary = (y: number) => {
+      if (y <= P1.y) return lerp(P0.x, P1.x, clamp((y - P0.y) / Math.max(1, P1.y - P0.y), 0, 1));
+      return lerp(P1.x, P2.x, clamp((y - P1.y) / Math.max(1, P2.y - P1.y), 0, 1));
+    };
+    return { P0, P1, P2, boundary, sign };
+  };
+
+  const owner = new Uint8Array(W * H); // 0 torso, 1 left sleeve, 2 right sleeve
+  const sides = [sideLine(true), sideLine(false)];
+  sides.forEach((sd, k) => {
+    const id = k + 1;
+    for (let y = Math.ceil(sd.P0.y); y < H; y++) {
+      const bx = sd.boundary(y);
+      for (let x = 0; x < W; x++) {
+        const outside = k === 0 ? x < bx : x > bx;
+        if (outside && S[(y * W + x) * 4 + 3] > 6) owner[y * W + x] = id;
+      }
+    }
+  });
+
+  const makeSleeve = (k: number): SleevePart | null => {
+    const sd = sides[k];
+    const id = k + 1;
+    const start = lerpVec(sd.P0, sd.P1, 0.5);
+    // farthest sleeve pixels from the armhole = cuff
+    let maxD = 0;
+    let count = 0;
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        if (owner[y * W + x] !== id) continue;
+        count++;
+        const d = Math.hypot(x - start.x, y - start.y);
+        if (d > maxD) maxD = d;
+      }
+    }
+    if (count < 40 || maxD < H * 0.12) return null;
+    let ex = 0;
+    let ey = 0;
+    let en = 0;
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        if (owner[y * W + x] !== id) continue;
+        if (Math.hypot(x - start.x, y - start.y) < maxD * 0.86) continue;
+        ex += x;
+        ey += y;
+        en++;
+      }
+    }
+    if (!en) return null;
+    const end = { x: ex / en, y: ey / en };
+    const ax = end.x - start.x;
+    const ay = end.y - start.y;
+    const L = Math.max(1, Math.hypot(ax, ay));
+    let maxN = 0;
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        if (owner[y * W + x] !== id) continue;
+        const n = Math.abs((x - start.x) * ay - (y - start.y) * ax) / L;
+        if (n > maxN) maxN = n;
+      }
+    }
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    return { canvas: c, start, end, halfWidth: Math.max(W * 0.04, maxN / 1.3) };
+  };
+  const left = makeSleeve(0);
+  const right = makeSleeve(1);
+  if (!left || !right) return null;
+
+  const torso = document.createElement('canvas');
+  torso.width = W;
+  torso.height = H;
+  const tCtx = torso.getContext('2d')!;
+  const tImg = tCtx.createImageData(W, H);
+  const lImg = new ImageData(W, H);
+  const rImg = new ImageData(W, H);
+  const T = tImg.data;
+  for (let i = 0; i < W * H; i++) {
+    const o = i * 4;
+    const dst = owner[i] === 1 ? lImg.data : owner[i] === 2 ? rImg.data : T;
+    dst[o] = S[o];
+    dst[o + 1] = S[o + 1];
+    dst[o + 2] = S[o + 2];
+    dst[o + 3] = S[o + 3];
+  }
+  // Erode 2px so cut-out halos (dark outlines from product photos) never show mid-body at the sleeve seams
+  erodeAlpha(T, W, H, 2);
+  erodeAlpha(lImg.data, W, H, 2);
+  erodeAlpha(rImg.data, W, H, 2);
+  tCtx.putImageData(tImg, 0, 0);
+  left.canvas.getContext('2d')!.putImageData(lImg, 0, 0);
+  right.canvas.getContext('2d')!.putImageData(rImg, 0, 0);
+  return { torso, left, right, short, sideL: sides[0], sideR: sides[1] };
+}
+
+function erodeAlpha(px: Uint8ClampedArray, W: number, H: number, passes: number) {
+  const a = new Uint8Array(W * H);
+  for (let p = 0; p < passes; p++) {
+    for (let i = 0; i < W * H; i++) a[i] = px[i * 4 + 3];
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        if (!a[i]) continue;
+        const m = Math.min(a[i - 1], a[i + 1], a[i - W], a[i + W]);
+        if (m < a[i]) px[i * 4 + 3] = m;
+      }
+    }
+  }
+}
+
+/**
+ * Strip mesh mapping a sleeve (sprite axis start->end) onto the real arm polyline
+ * (shoulder seam -> elbow -> wrist), bending smoothly at the elbow.
+ */
+function buildSleeveStrip(
+  sl: SleevePart,
+  anchor: Vec2,
+  elbow: Vec2,
+  wrist: Vec2 | null,
+  widthScale: number,
+  armWidth: number
+): { src: Vec2[][]; dst: Vec2[][] } {
+  const ax = { x: sl.end.x - sl.start.x, y: sl.end.y - sl.start.y };
+  const Ls = Math.max(1, Math.hypot(ax.x, ax.y));
+  const aDir = { x: ax.x / Ls, y: ax.y / Ls };
+  const aN = { x: -aDir.y, y: aDir.x };
+
+  const upper = { x: elbow.x - anchor.x, y: elbow.y - anchor.y };
+  const upperLen = Math.max(4, Math.hypot(upper.x, upper.y));
+  const uDir = { x: upper.x / upperLen, y: upper.y / upperLen };
+  let fDir = uDir;
+  if (wrist) {
+    const f = { x: wrist.x - elbow.x, y: wrist.y - elbow.y };
+    const fl = Math.hypot(f.x, f.y);
+    if (fl > upperLen * 0.25) fDir = { x: f.x / fl, y: f.y / fl };
+  }
+  // Long sleeves end at the wrist: fit the sleeve length to the real arm, not to the flat-lay
+  const foreLen = wrist ? Math.max(upperLen * 0.6, Math.hypot(wrist.x - elbow.x, wrist.y - elbow.y)) : upperLen * 0.95;
+  const Ld = (upperLen + foreLen) * 1.04;
+  const elbowT = upperLen / Ld;
+  void widthScale;
+  // taper: generous at the armhole, slimmer toward the cuff (follows the real arm)
+
+  const T = [-0.06, 0.08, 0.2, 0.32, 0.44, 0.54, 0.64, 0.74, 0.86, 1.0, 1.15];
+  const N = [-1.4, -0.45, 0.45, 1.4];
+  const src: Vec2[][] = [];
+  const dst: Vec2[][] = [];
+  for (const t of T) {
+    const sRow: Vec2[] = [];
+    const dRow: Vec2[] = [];
+    const along = t * Ld;
+    const c = along <= upperLen ? addVec(anchor, scaleVec(uDir, along)) : addVec(elbow, scaleVec(fDir, along - upperLen));
+    const k = smoothstep(elbowT - 0.12, elbowT + 0.12, t);
+    const dir = normalize({ x: uDir.x * (1 - k) + fDir.x * k, y: uDir.y * (1 - k) + fDir.y * k });
+    const nrm = { x: -dir.y, y: dir.x };
+    const wScale = (armWidth * lerp(1.12, 0.82, clamp(t, 0, 1))) / sl.halfWidth;
+    for (const n of N) {
+      const nPx = n * sl.halfWidth;
+      sRow.push(addVec(addVec(sl.start, scaleVec(aDir, t * Ls)), scaleVec(aN, nPx)));
+      dRow.push(addVec(c, scaleVec(nrm, nPx * wScale)));
+    }
+    src.push(sRow);
+    dst.push(dRow);
+  }
+  return { src, dst };
+}
+
 /**
  * Renders a body-fitted 4x4 Mesh-Warped Upper Garment (Shirts, Polos, Tees, Jackets)
  * with cylindrical 3D torso lighting, collar shadow & subtle elbow-aware sleeve drape.
@@ -624,13 +963,19 @@ export function renderMeshWarpedUpper(
   const turnScale = clamp(frontalRatio / 0.70, 0.72, 1.05);
 
   // Auto-calibrated outer width based on sprite's measured shoulder span & sleeve spread
-  const bodyShoulderHalf = (shW * 0.68) * opts.scaleAdj;
-  const spriteFullHalf = ((shW * 0.72) / clamp(sprite.shoulderSpanFrac, 0.52, 0.88)) * opts.scaleAdj * Math.max(0.84, turnScale);
+  // Silhouette fit: never leave the user's own shoulders peeking out past the garment
+  const fitF = opts.silhouetteShoulderHalf
+    ? clamp(opts.silhouetteShoulderHalf / (shW * 0.68 * opts.scaleAdj * 1.18), 1, 1.12)
+    : 1;
+  const bodyShoulderHalf = (shW * 0.68) * opts.scaleAdj * fitF;
+  const spriteFullHalf = ((shW * 0.72) / clamp(sprite.shoulderSpanFrac, 0.52, 0.88)) * opts.scaleAdj * Math.max(0.84, turnScale) * (1 + (fitF - 1) * 0.5);
+  const shoulderLift = opts.physicalLighting ? -0.04 : 0.03;
   const outerSleeveExtra = Math.max(shW * 0.14, spriteFullHalf - bodyShoulderHalf);
 
   // Slight elbow-follow blend so sleeves track gently when arms move slightly outward
-  const leftArmOut = clamp(((ls.x - le.x) * rx.x + (ls.y - le.y) * rx.y) / shW, -0.08, 0.30);
-  const rightArmOut = clamp(((re.x - rs.x) * rx.x + (re.y - rs.y) * rx.y) / shW, -0.08, 0.30);
+  const articulated = !!opts.articulatedSleeves;
+  const leftArmOut = articulated ? 0 : clamp(((ls.x - le.x) * rx.x + (ls.y - le.y) * rx.y) / shW, -0.08, 0.30);
+  const rightArmOut = articulated ? 0 : clamp(((re.x - rs.x) * rx.x + (re.y - rs.y) * rx.y) / shW, -0.08, 0.30);
 
   // Vertical target anchors from collar -> chest -> waist -> bottom hem
   const collarTopYOffset = -torsoH * (0.04 + sprite.collarDipFrac * 0.42);
@@ -642,7 +987,12 @@ export function renderMeshWarpedUpper(
   const hemOuterHalf =
     opts.tuckMode === 'tucked'
       ? waistHalf * 1.06
-      : Math.max(waistHalf * 1.18, spriteFullHalf * clamp(sprite.hemSpanFrac / sprite.chestSpanFrac, 0.68, 0.98));
+      : Math.max(
+          waistHalf * 1.18,
+          spriteFullHalf * clamp(sprite.hemSpanFrac / sprite.chestSpanFrac, 0.68, 0.98),
+          // boxy tees: hem never narrower than the body (no "poncho" flare)
+          opts.physicalLighting ? bodyShoulderHalf * 1.02 : 0
+        );
 
   // Source UV coordinates (4 cols x 4 rows)
   const sw = sprite.width;
@@ -664,10 +1014,10 @@ export function renderMeshWarpedUpper(
   const dstGrid: Vec2[][] = [
     // Row 0: Collar / Trapezius — outer corners slope gently DOWN to match natural human shoulders (zero sharp corner flares!)
     [
-      addVec(addVec(shMid, scaleVec(rx, -(bodyShoulderHalf + outerSleeveExtra * 0.74) * leftScale)), scaleVec(dy, torsoH * 0.03)),
+      addVec(addVec(shMid, scaleVec(rx, -(bodyShoulderHalf + outerSleeveExtra * 0.74) * leftScale)), scaleVec(dy, torsoH * shoulderLift)),
       addVec(row0Mid, scaleVec(rx, -bodyShoulderHalf * 0.64 * leftScale)),
       addVec(row0Mid, scaleVec(rx, bodyShoulderHalf * 0.64 * rightScale)),
-      addVec(addVec(shMid, scaleVec(rx, (bodyShoulderHalf + outerSleeveExtra * 0.74) * rightScale)), scaleVec(dy, torsoH * 0.03)),
+      addVec(addVec(shMid, scaleVec(rx, (bodyShoulderHalf + outerSleeveExtra * 0.74) * rightScale)), scaleVec(dy, torsoH * shoulderLift)),
     ],
     // Row 1: Upper chest / Deltoids / Upper sleeve
     [
@@ -694,11 +1044,73 @@ export function renderMeshWarpedUpper(
 
   // Render warped garment mesh into clean scratch buffer
   sCtx.save();
-  if (Math.abs(opts.ambientGain - 1) > 0.03) {
+  if (!opts.physicalLighting && Math.abs(opts.ambientGain - 1) > 0.03) {
     sCtx.filter = `brightness(${opts.ambientGain.toFixed(2)}) contrast(1.03)`;
   }
-  drawMeshGrid(sCtx, sprite.canvas, srcGrid, dstGrid);
+  const parts = articulated ? getArticulatedParts(sprite) : null;
+  if (parts) {
+    // ---- Torso fitted to the real shoulder line (sleeves are rendered separately on the arms)
+    const vS = clamp(Math.max(parts.sideL.P0.y, parts.sideR.P0.y) / sh, 0.06, 0.3);
+    const vM = 0.56;
+    // outer shoulder surface sits well past the joint; widen further to the measured silhouette
+    const shoulderHalf = Math.max(
+      shW * 0.7 * opts.scaleAdj,
+      Math.min(shW * 1.0, (opts.silhouetteShoulderHalf || 0) * 1.03)
+    );
+    const shoulderC = addVec(shMid, scaleVec(dy, -torsoH * 0.09));
+    const hemC = hemCenter;
+    const hemHalf =
+      opts.tuckMode === 'tucked'
+        ? Math.max(hipW * 0.62, shW * 0.5) * opts.scaleAdj
+        : Math.max(hipW * 0.7, shoulderHalf * 0.86);
+    const kv = Math.hypot(hemC.x - shoulderC.x, hemC.y - shoulderC.y) / Math.max(1, (1 - vS) * sh);
+    const rowCenters = [
+      addVec(shoulderC, scaleVec(dy, -vS * sh * kv)),
+      shoulderC,
+      lerpVec(shoulderC, hemC, (vM - vS) / (1 - vS)),
+      hemC,
+    ];
+    // row 0 narrower => natural trapezius slope instead of square 'epaulette' corners
+    const rowHalves = [shoulderHalf * 0.8, shoulderHalf, lerp(shoulderHalf, hemHalf, 0.62) * 0.97, hemHalf];
+    const rowsV = [0, vS, vM, 1];
+    const cols = [0, 0.3, 0.7, 1];
+    const tSrc: Vec2[][] = rowsV.map((v) => {
+      const y = v * sh;
+      const yy = Math.max(y, parts.sideL.P0.y);
+      const bl = parts.sideL.boundary(yy);
+      const br = parts.sideR.boundary(Math.max(y, parts.sideR.P0.y));
+      return cols.map((c) => ({ x: lerp(bl, br, c), y }));
+    });
+    const tDst: Vec2[][] = rowsV.map((_, r) =>
+      cols.map((c) => {
+        const side = c < 0.5 ? leftScale : rightScale;
+        return addVec(rowCenters[r], scaleVec(rx, rowHalves[r] * (2 * c - 1) * side));
+      })
+    );
+    drawMeshGrid(sCtx, parts.torso, tSrc, tDst);
+
+    // ---- Sleeves ride on the arm bones (shoulder -> elbow -> wrist)
+    const spriteShoulderW = Math.max(1, parts.sideR.boundary(vS * sh) - parts.sideL.boundary(vS * sh));
+    const kx = (shoulderHalf * 2) / spriteShoulderW;
+    const toPx = (p: Vec2 | undefined) => (p ? addVec({ x: p.x * w, y: p.y * h }, off) : null);
+    for (const [part, joint, elbow, wrist, sgn] of [
+      [parts.left, ls, le, toPx(pose.leftWrist), -1],
+      [parts.right, rs, re, toPx(pose.rightWrist), 1],
+    ] as Array<[SleevePart, Vec2, Vec2, Vec2 | null, number]>) {
+      // armhole centre sits just outside the shoulder joint
+      const anchor = addVec(addVec(joint, scaleVec(rx, sgn * shW * 0.1)), scaleVec(dy, -torsoH * 0.01));
+      const strip = buildSleeveStrip(part, anchor, elbow, wrist, kx, shW * 0.17 * opts.scaleAdj);
+      drawMeshGrid(sCtx, part.canvas, strip.src, strip.dst);
+    }
+  } else {
+    drawMeshGrid(sCtx, sprite.canvas, srcGrid, dstGrid);
+  }
   sCtx.restore();
+
+  if (opts.physicalLighting) {
+    targetCtx.drawImage(scratchCanvas, 0, 0);
+    return;
+  }
 
   // Apply realistic 3D cylindrical torso drape shading & subtle under-collar ambient occlusion strictly inside garment alpha
   sCtx.save();
@@ -831,12 +1243,17 @@ export function renderMeshWarpedLower(
   ];
 
   sCtx.save();
-  if (Math.abs(opts.ambientGain - 1) > 0.03) {
+  if (!opts.physicalLighting && Math.abs(opts.ambientGain - 1) > 0.03) {
     sCtx.filter = `brightness(${opts.ambientGain.toFixed(2)}) contrast(1.03)`;
   }
   drawMeshGrid(sCtx, sprite.canvas, leftSrc, leftDst);
   drawMeshGrid(sCtx, sprite.canvas, rightSrc, rightDst);
   sCtx.restore();
+
+  if (opts.physicalLighting) {
+    targetCtx.drawImage(scratchCanvas, 0, 0);
+    return;
+  }
 
   // Subtle 3D leg shading & waistband shadow
   sCtx.save();
@@ -857,3 +1274,4 @@ export function renderMeshWarpedLower(
   targetCtx.drawImage(scratchCanvas, 0, 0);
   targetCtx.restore();
 }
+

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Snowflake } from 'lucide-react';
 import { formatVnd } from '../../lib/api';
 import type { Product } from '../../types';
+import { FitMateLogo } from '../FitMateLogo';
 
 interface HeroBannerCarouselProps {
   vi: boolean;
@@ -14,7 +15,7 @@ const SLIDE_THEMES: Array<{ id: string; lightControls: boolean }> = [
   { id: 'atelier-womenswear', lightControls: true },
   { id: 'all-the-shoes', lightControls: true },
   { id: 'essentials-tee-promo', lightControls: true },
-  { id: 'winter-street', lightControls: false },
+  { id: 'winter-ice', lightControls: true },
 ];
 
 const ALL_SHOES_LINEUP = [
@@ -55,6 +56,44 @@ const ALL_SHOES_LINEUP = [
     sizeClass: 'w-[145px] sm:w-[175px] lg:w-[192px] xl:w-[218px]',
   },
 ];
+
+// Slide 2: the three looks are real catalogue photos rendered as cards (crisp at any width, never cropped by the frame)
+const ATELIER_LOOKS = [
+  { id: 'prod-36', image: '/images/catalog/prod-36-1.jpg', offsetClass: '' },
+  { id: 'prod-100', image: '/images/catalog/prod-100-1.jpg', offsetClass: 'translate-y-4 lg:translate-y-6' },
+  { id: 'prod-42', image: '/images/catalog/prod-42-1.jpg', offsetClass: '' },
+];
+
+// Slide 5: winter outerwear. Each tile names a real product feature from the catalogue.
+const WINTER_FEATURES = [
+  { id: 'prod-55', image: '/images/catalog/prod-55-1.jpg', labelVi: 'Phao giữ nhiệt', labelEn: 'Insulated puffer', posClass: 'object-center' },
+  { id: 'prod-58', image: '/images/catalog/prod-58-3.jpg', labelVi: 'Chống gió 2 lớp', labelEn: '2-layer windproof', posClass: 'object-center' },
+  { id: 'prod-53', image: '/images/catalog/prod-53-2.jpg', labelVi: 'Len dệt kim', labelEn: 'Knit cardigan', posClass: 'object-[50%_30%]' },
+];
+
+const WINTER_LOOKS = {
+  center: { id: 'prod-53', image: '/images/catalog/prod-53-1.jpg' },
+  right: { id: 'prod-55', image: '/images/catalog/prod-55-3.jpg' },
+};
+
+// Playfair Display (SIL OFL) initials, drawn as paths so the banner needs no extra font download
+const SERIF_W_PATH =
+  'M907 708V688Q888 684 865.0 665.5Q842 647 828 601L639 -5Q637 -5 635.0 -5.0Q633 -5 631 -5Q629 -5 627.0 -5.0Q625 -5 623 -5L411 624Q398 663 382.0 675.0Q366 687 352 688V708Q370 707 397.0 706.0Q424 705 449 705Q488 705 522.0 706.0Q556 707 577 708V688Q547 687 529.5 682.0Q512 677 509.5 660.0Q507 643 519 604L668 143L654 131L786 546Q804 601 802.5 631.5Q801 662 780.0 674.5Q759 687 717 688V708Q746 707 776.0 706.0Q806 705 832 705Q858 705 875.0 706.0Q892 707 907 708ZM208 708V688Q182 686 170.5 678.0Q159 670 159.5 652.5Q160 635 170 604L325 131L300 106L440 553L455 529L290 -5Q288 -5 286.0 -5.0Q284 -5 282 -5Q280 -5 278.0 -5.0Q276 -5 274 -5L62 624Q49 663 29.0 675.0Q9 687 -7 688V708Q13 707 42.5 706.0Q72 705 100 705Q133 705 161.5 706.0Q190 707 208 708Z';
+
+const SERIF_D_PATH =
+  'M315 708Q494 708 581.0 618.5Q668 529 668 362Q668 253 625.5 171.5Q583 90 502.0 45.0Q421 0 306 0Q291 0 266.0 1.0Q241 2 214.5 2.5Q188 3 166 3Q131 3 97.0 2.5Q63 2 42 0V20Q76 22 93.5 28.0Q111 34 117.0 52.0Q123 70 123 106V602Q123 639 117.0 656.5Q111 674 93.5 680.5Q76 687 42 688V708Q63 707 97.0 705.5Q131 704 164 705Q199 706 243.0 707.0Q287 708 315 708ZM290 690Q244 690 230.0 673.0Q216 656 216 604V104Q216 52 230.5 35.0Q245 18 291 18Q400 18 460.0 57.5Q520 97 544.0 173.0Q568 249 568 358Q568 470 541.5 543.5Q515 617 454.5 653.5Q394 690 290 690ZM363 366V346H9V366Z';
+
+function SerifInitial({ letter, className }: { letter: 'D' | 'W'; className?: string }) {
+  return letter === 'W' ? (
+    <svg aria-hidden="true" viewBox="-7 0 914 713" className={className}>
+      <path transform="matrix(1 0 0 -1 0 708)" d={SERIF_W_PATH} fill="currentColor" />
+    </svg>
+  ) : (
+    <svg aria-hidden="true" viewBox="0 0 723 708" className={className}>
+      <path transform="matrix(1 0 0 -1 0 708)" d={SERIF_D_PATH} fill="currentColor" />
+    </svg>
+  );
+}
 
 function PromoSparkle({ className }: { className?: string }) {
   return (
@@ -101,6 +140,13 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
   const goPrev = () => setSlideIdx((prev) => (prev - 1 + SLIDE_THEMES.length) % SLIDE_THEMES.length);
   const goNext = () => setSlideIdx((prev) => (prev + 1) % SLIDE_THEMES.length);
   const isLightNav = SLIDE_THEMES[slideIdx]?.lightControls;
+  const outerwearFrom = useMemo(
+    () =>
+      products
+        .filter((p) => p.category === 'outerwear' && p.price > 0)
+        .reduce((min, p) => (min === 0 || p.price < min ? p.price : min), 0),
+    [products]
+  );
 
   return (
     <section
@@ -259,39 +305,33 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
         </div>
 
         {/* =================================================================
-            SLIDE 2: KEPT ORIGINAL FITMATE ATELIER WOMENSWEAR BANNER
+            SLIDE 2: FITMATE ATELIER WOMENSWEAR — 3 REAL CATALOGUE LOOKS
+            (cards instead of one baked image: true colours, nothing cut off)
         ================================================================= */}
         <div
           inert={slideIdx !== 1}
-          className={`absolute inset-0 motion-safe:transition-opacity duration-300 bg-[#F3EFE9] ${
+          className={`absolute inset-0 motion-safe:transition-opacity duration-300 bg-gradient-to-r from-[#F5F1EB] via-[#F1ECE5] to-[#E8E2D8] ${
             slideIdx === 1 ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
           }`}
         >
-          <img
-            src="/images/banners/banner-womenswear.jpg"
-            loading="lazy"
-            alt={vi ? 'FITMATE ATELIER — Thanh Lịch Tối Giản Chuẩn Phom Tôn Dáng' : 'FITMATE Atelier Tailored Womenswear'}
-            className="h-full w-full object-cover object-right lg:object-center"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#F3EFE9]/95 via-[#F3EFE9]/82 to-[#F3EFE9]/25 lg:from-[#F3EFE9]/92 lg:via-[#F3EFE9]/35 lg:to-transparent" />
-
-          <div className="absolute inset-0 mx-auto flex max-w-[1440px] items-center px-6 sm:px-10 lg:px-14">
-            <div className="max-w-[340px] sm:max-w-[460px] lg:max-w-[520px] space-y-4">
+          <div className="relative mx-auto grid h-full max-w-[1440px] grid-cols-1 content-center gap-6 px-6 sm:grid-cols-12 sm:items-center sm:gap-6 sm:px-10 lg:px-14 xl:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="space-y-3 sm:col-span-6 sm:space-y-4 lg:col-span-5 xl:col-span-1">
               <span className="inline-block rounded-full bg-[#141722] px-4 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.16em] text-white">
                 {vi ? 'FITMATE ATELIER · THIẾT KẾ NỮ' : 'FITMATE ATELIER · WOMENSWEAR'}
               </span>
 
-              <h2 className="editorial-display text-[32px] sm:text-[46px] lg:text-[52px] font-black leading-[1.06] text-[#141722]">
-                {vi ? 'Thanh Lịch Tối Giản\nChuẩn Phom Tôn Dáng' : 'Effortless Tailored\nWomenswear'}
+              <h2 className="editorial-display text-[30px] sm:text-[27px] md:text-[34px] lg:text-[40px] xl:text-[50px] font-black leading-[1.08] text-[#141722]">
+                <span className="block text-balance">{vi ? 'Thanh Lịch Tối Giản' : 'Effortless Tailored'}</span>
+                <span className="block text-balance">{vi ? 'Chuẩn Phom Tôn Dáng' : 'Womenswear'}</span>
               </h2>
 
-              <p className="max-w-[420px] text-[14.5px] sm:text-[15.5px] leading-relaxed text-[#4B5563]">
+              <p className="hidden max-w-[420px] text-[14.5px] leading-relaxed text-[#4B5563] sm:block lg:text-[15.5px]">
                 {vi
                   ? 'Áo kiểu mềm thoáng, quần âu ống suông và đầm dạo phố thiết kế riêng cho vóc dáng Việt.'
                   : 'Airy blouses and wide-leg tailoring crafted exclusively for modern Vietnamese silhouettes.'}
               </p>
 
-              <div className="pt-2">
+              <div className="pt-1 sm:pt-2">
                 <Link
                   to="/shop?gender=nu"
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#141722] px-7 text-[13.5px] font-extrabold text-white hover:bg-[#2F45C5] transition"
@@ -300,6 +340,32 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
+            </div>
+
+            <div className="flex items-start justify-center gap-2.5 sm:col-span-6 sm:gap-3 lg:col-span-7 lg:-mt-10 lg:justify-end lg:gap-4 xl:col-span-1 xl:gap-5">
+              {ATELIER_LOOKS.map((look) => {
+                const product = products.find(({ id }) => id === look.id);
+                return (
+                  <Link
+                    key={look.id}
+                    to={product ? `/product/${product.id}` : '/shop?gender=nu'}
+                    aria-label={product ? `${product.name} · ${formatVnd(product.price)}` : vi ? 'Xem BST Đồ Nữ' : 'Explore Atelier'}
+                    className={`group relative block aspect-[6/11] w-[30%] max-w-[118px] overflow-hidden rounded-xl bg-white ring-1 ring-[#141722]/15 shadow-[0_22px_44px_-22px_rgba(20,23,34,0.45)] transition-transform duration-500 hover:-translate-y-1 sm:w-[31%] sm:max-w-none lg:w-[206px] lg:rounded-2xl xl:w-[220px] ${look.offsetClass}`}
+                  >
+                    <img
+                      src={look.image}
+                      alt=""
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                    />
+                    {product && (
+                      <span className="pointer-events-none absolute inset-x-2 bottom-2 hidden truncate rounded-full bg-white/95 px-3 py-1.5 text-center text-[11.5px] font-bold text-[#141722] opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100 lg:block">
+                        {formatVnd(product.price)}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -624,47 +690,147 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
         </div>
 
         {/* =================================================================
-            SLIDE 5: FULL-BLEED CHRISTMAS EVENING OUTERWEAR LIFESTYLE
+            SLIDE 5: WINTER OUTERWEAR — ICE PANEL + TWO LOOK CARDS + LIGHT PANEL
+            Split layout: frozen texture on the left (title + feature tiles), two portrait
+            looks straddling the edge, a light panel on the right with the call to action.
         ================================================================= */}
         <div
           inert={slideIdx !== 4}
-          className={`absolute inset-0 motion-safe:transition-opacity duration-300 ${
+          className={`absolute inset-0 overflow-hidden bg-gradient-to-b from-[#F6F8FA] to-[#E7ECF0] motion-safe:transition-opacity duration-300 [--px:24px] [--pr:0px] [--gap:10px] [--cw:150px] [--ch:200px] [--top:96px] sm:[--px:40px] md:[--cw:182px] md:[--ch:252px] md:[--top:112px] lg:[--px:56px] lg:[--cw:232px] lg:[--ch:320px] lg:[--top:98px] xl:[--pr:16px] xl:[--cw:282px] xl:[--ch:378px] xl:[--top:80px] ${
             slideIdx === 4 ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
           }`}
         >
-          <img
-            src="/images/banners/xmas-lifestyle-hero.jpg"
-            loading="lazy"
-            alt={vi ? 'Bộ sưu tập Áo khoác & Len Thu Đông FITMATE' : 'FITMATE Winter Outerwear Collection'}
-            className="h-full w-full object-cover object-right lg:object-center"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#120D0A]/92 via-[#120D0A]/62 to-transparent lg:from-[#120D0A]/85 lg:via-[#120D0A]/30 lg:to-transparent" />
+          {/* Frozen texture: full-bleed on phones, ends behind the first look card from tablets up */}
+          <div className="pointer-events-none absolute inset-y-0 left-0 right-0 md:right-[calc(max(0px,(100%-1440px)/2)+var(--px)+var(--pr)+var(--cw)+var(--gap)+var(--cw)*0.27)]">
+            <img
+              src="/images/banners/winter-ice.jpg"
+              alt=""
+              loading="lazy"
+              className="h-full w-full object-cover object-left"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#052231]/70 via-[#052231]/35 to-[#052231]/10 md:from-[#052231]/62 md:via-[#052231]/22 md:to-transparent" />
+          </div>
 
-          <div className="absolute inset-0 mx-auto flex max-w-[1440px] items-center px-6 sm:px-10 lg:px-14">
-            <div className="max-w-[340px] sm:max-w-[470px] lg:max-w-[530px] space-y-4">
-              <span className="inline-block rounded-lg bg-[#D8F382] px-3.5 py-1 text-[12px] font-black uppercase tracking-[0.14em] text-[#141722]">
+          <div className="relative mx-auto flex h-full max-w-[1440px] flex-col justify-center px-[var(--px)]">
+            {/* Left: title + feature tiles */}
+            <div className="relative z-10 text-white">
+              <span className="inline-block rounded-full border border-white/40 bg-white/15 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-white backdrop-blur-[2px]">
                 {vi ? 'FITMATE URBAN · HÀNG MỚI VỀ' : 'FITMATE URBAN · NEW ARRIVALS'}
               </span>
 
-              <h2 className="editorial-display text-[36px] sm:text-[50px] lg:text-[58px] font-black uppercase tracking-[-0.03em] leading-[1.02] text-white">
-                {vi ? 'ÁO KHOÁC &\nLEN THU ĐÔNG' : 'WINTER\nOUTERWEAR'}
+              <h2
+                className="mt-3 lg:mt-4"
+                aria-label={vi ? 'Áo khoác và len thu đông — Đông ấm nhẹ' : 'Winter jackets and knits — light and warm'}
+              >
+                <span aria-hidden="true" className="flex items-end drop-shadow-[0_8px_22px_rgba(2,22,33,0.45)]">
+                  <SerifInitial letter={vi ? 'D' : 'W'} className="h-[96px] w-auto shrink-0 md:h-[118px] lg:h-[146px] xl:h-[190px]" />
+                  <span className="-ml-[2px] flex flex-col pb-[0.04em] lg:-ml-1">
+                    <span className="mb-[16px] font-heading text-[12px] font-extrabold uppercase leading-none tracking-[0.08em] md:mb-[20px] md:text-[14px] lg:mb-[25px] lg:text-[16px] xl:mb-[32px] xl:text-[20px]">
+                      {vi ? 'Áo khoác & Len' : 'Jackets & Knits'}
+                    </span>
+                    <span className="font-heading text-[56px] font-extrabold uppercase leading-[0.8] tracking-[-0.03em] md:text-[68px] lg:text-[84px] xl:text-[110px]">
+                      {vi ? 'ÔNG' : 'INTER'}
+                    </span>
+                  </span>
+                </span>
+                <span aria-hidden="true" className="mt-1 block pl-[0.1em] text-[26px] font-extralight leading-none tracking-[0.02em] text-white/95 md:text-[30px] lg:text-[36px] xl:text-[44px]">
+                  {vi ? 'ấm nhẹ · gọn phom' : 'light · warm · sharp'}
+                </span>
               </h2>
 
-              <p className="max-w-[430px] text-[14.5px] sm:text-[16px] leading-relaxed text-white/90">
-                {vi
-                  ? 'Áo khoác dạ mịn, gile chần bông và cardigan dệt kim ấm nhẹ — giữ phom gọn gàng cho thời tiết se lạnh cuối năm.'
-                  : 'Brushed overshirts, quilted vests, and knit cardigans tailored for cool evening layers.'}
-              </p>
-
-              <div className="pt-2">
-                <Link
-                  to="/shop?category=outerwear"
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-white px-7 text-[13.5px] font-extrabold uppercase tracking-wide text-[#141722] hover:bg-[#D8F382] transition"
-                >
-                  <span>{vi ? 'Khám phá BST Áo Khoác' : 'Shop Outerwear'}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+              <div className="mt-5 hidden w-fit gap-2 rounded-xl border border-white/25 bg-[#052231]/30 p-2 backdrop-blur-[2px] md:flex lg:mt-6 lg:gap-2.5">
+                {WINTER_FEATURES.map((feature) => {
+                  const product = products.find(({ id }) => id === feature.id);
+                  return (
+                    <Link
+                      key={feature.id}
+                      to={product ? `/product/${product.id}` : '/shop?category=outerwear'}
+                      aria-label={product ? `${product.name} · ${formatVnd(product.price)}` : vi ? feature.labelVi : feature.labelEn}
+                      className="group relative block h-[112px] w-[96px] overflow-hidden rounded-lg ring-1 ring-white/30 lg:h-[128px] lg:w-[110px] xl:h-[150px] xl:w-[128px]"
+                    >
+                      <img
+                        src={feature.image}
+                        alt=""
+                        loading="lazy"
+                        className={`h-full w-full object-cover ${feature.posClass} transition-transform duration-500 group-hover:scale-[1.06]`}
+                      />
+                      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#03141D]/90 via-[#03141D]/55 to-transparent px-1.5 pb-2 pt-7 text-center text-[10.5px] font-extrabold uppercase leading-tight tracking-wide text-white lg:text-[11.5px]">
+                        {vi ? feature.labelVi : feature.labelEn}
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
+            </div>
+
+            {/* Two portrait looks: below the title on phones, anchored right from tablets up */}
+            <div className="relative z-10 mt-5 flex gap-2.5 md:absolute md:right-[calc(var(--px)+var(--pr))] md:top-[var(--top)] md:mt-0 md:gap-[var(--gap)]">
+              {([WINTER_LOOKS.center, WINTER_LOOKS.right] as const).map((look, idx) => {
+                const product = products.find(({ id }) => id === look.id);
+                return (
+                  <div key={look.id} className="relative w-1/2 max-w-[180px] md:w-[var(--cw)] md:max-w-none">
+                    {idx === 1 && (
+                      <p className="absolute bottom-full right-0 mb-3 hidden text-right text-[10.5px] font-extrabold uppercase leading-tight tracking-[0.14em] text-[#141722] md:block xl:text-[11.5px]">
+                        FITMATE URBAN
+                        <br />
+                        {vi ? 'THU ĐÔNG 2026' : 'FALL–WINTER 2026'}
+                      </p>
+                    )}
+                    <Link
+                      to={product ? `/product/${product.id}` : '/shop?category=outerwear'}
+                      aria-label={product ? `${product.name} · ${formatVnd(product.price)}` : vi ? 'Khám phá BST Áo Khoác' : 'Shop Outerwear'}
+                      className="group relative block h-[200px] overflow-hidden rounded-md bg-[#DDE3E8] shadow-[0_26px_50px_-22px_rgba(3,25,38,0.6)] md:h-[var(--ch)]"
+                    >
+                      <img
+                        src={look.image}
+                        alt=""
+                        loading="lazy"
+                        className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
+                      {product && (
+                        <span className="pointer-events-none absolute inset-x-2 bottom-2 hidden truncate rounded-full bg-white/95 px-3 py-1.5 text-center text-[11.5px] font-bold text-[#141722] opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100 lg:block">
+                          {formatVnd(product.price)}
+                        </span>
+                      )}
+                    </Link>
+                    {idx === 1 && (
+                      <div className="absolute right-0 top-[calc(100%+16px)] hidden items-center justify-between gap-3 md:left-[calc(-1*(var(--gap)+var(--cw)*0.27)+14px)] md:flex">
+                        <Link
+                          to="/shop?category=outerwear"
+                          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] bg-[#D3202F] px-3.5 text-[12px] font-black uppercase tracking-[0.06em] text-white shadow-[0_8px_18px_-8px_rgba(211,32,47,0.7)] transition hover:bg-[#141722] lg:px-4"
+                        >
+                          {vi ? 'Khám phá ngay' : 'Explore now'}
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                        <span className="shrink-0 xl:hidden">
+                          <FitMateLogo variant="icon" tone="dark" />
+                        </span>
+                        <span className="hidden shrink-0 xl:block">
+                          <FitMateLogo tone="dark" />
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Phones: call to action under the looks */}
+            <div className="relative z-10 mt-4 flex items-center gap-3 md:hidden">
+              <Link
+                to="/shop?category=outerwear"
+                className="inline-flex h-11 items-center gap-1.5 rounded-[4px] bg-[#D3202F] px-5 text-[12.5px] font-black uppercase tracking-[0.08em] text-white shadow-lg transition hover:bg-[#141722]"
+              >
+                {vi ? 'Khám phá ngay' : 'Explore now'}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              {outerwearFrom > 0 && (
+                <span className="text-[11px] font-extrabold uppercase leading-tight tracking-[0.12em] text-white/90">
+                  {vi ? 'Áo khoác từ' : 'Jackets from'}
+                  <br />
+                  <span className="price-num text-[13px] normal-case tracking-normal">{formatVnd(outerwearFrom)}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>

@@ -1,5 +1,22 @@
 import { formatVnd, formatDateVi } from './api';
 
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  confirmed: 'Đã xác nhận',
+  packing: 'Đang đóng gói',
+  shipping: 'Đang giao hàng',
+  delivered: 'Đã giao',
+  returned: 'Đã đổi / trả',
+  cancelled: 'Đã hủy',
+};
+
+function paymentMethodLabel(method?: string) {
+  const m = String(method || '').toUpperCase();
+  if (m.includes('MOMO')) return 'Ví MoMo';
+  if (m.includes('VNPAY')) return 'VNPay';
+  if (m === 'VIETQR' || m === 'BANK_QR') return 'Chuyển khoản VietQR';
+  return 'Thanh toán khi nhận hàng (COD)';
+}
+
 export function printFitMateInvoice(order: any) {
   if (!order) return;
   const esc = (v: any) =>
@@ -83,8 +100,8 @@ export function printFitMateInvoice(order: any) {
       </div>
       <div>
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#6B7280;margin-bottom:4px;">Thanh toán & Giao nhận</div>
-        <div>Phương thức: <strong>${esc(order.paymentMethod === 'vietqr' || order.paymentMethod === 'bank_qr' ? 'Chuyển khoản VietQR' : order.paymentMethod === 'momo' ? 'Ví MoMo' : 'Thanh toán khi nhận hàng (COD)')}</strong></div>
-        <div>Trạng thái: <strong>${esc(order.status)}</strong></div>
+        <div>Phương thức: <strong>${esc(paymentMethodLabel(order.paymentMethod))}</strong></div>
+        <div>Trạng thái: <strong>${esc(ORDER_STATUS_LABELS[order.status] || order.status)}</strong></div>
         <div>Bảo hành đổi size: <strong>15 ngày tận nơi</strong></div>
       </div>
     </div>

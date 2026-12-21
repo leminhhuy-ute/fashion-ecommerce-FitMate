@@ -17,7 +17,9 @@ const FLAKES = Array.from({ length: 24 }, (_, i) => {
 export function getSnowEnabled(): boolean {
   try {
     const val = localStorage.getItem(STORAGE_KEY);
-    return val === null ? true : val === '1';
+    if (val !== null) return val === '1';
+    // Default: on for desktop only (on phones the flakes sit over product photos and cost battery)
+    return window.matchMedia('(min-width: 768px) and (prefers-reduced-motion: no-preference)').matches;
   } catch {
     return true;
   }

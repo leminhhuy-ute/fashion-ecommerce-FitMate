@@ -16,7 +16,7 @@ import { api } from '../lib/api';
 /**
  * FitMate FitClub Auth Modal — inspired by Coolmate's clean CoolClub Login/Register Modal
  * - Single combined Email/SĐT login input + password eye toggle
- * - Quick social login (Google / Facebook / Zalo Demo)
+ * - Quick social login (Google / Facebook, demo mode only)
  * - In-place switch between Login, Register (with FitClub perks + privacy consent), and Forgot Password
  * - Keeps FitMate 5.0 rule: Guest checkout is always allowed; sign-in unlocks FitClub voucher & sync!
  */
@@ -28,7 +28,10 @@ export function AuthModal() {
     loginWithCredentials,
     registerAccount,
     loginWithSocialDemo,
+    meta,
   } = useApp();
+  // Demo shortcuts (shared demo accounts, fake social login) only exist when the server runs in demo mode
+  const demoMode = meta?.demoMode === true;
 
   const [view, setView] = useState<'login' | 'register' | 'forgot'>('login');
   const [showPass, setShowPass] = useState(false);
@@ -165,12 +168,12 @@ export function AuthModal() {
         </div>
 
         {/* Social Quick Login Row (shown for Login & Register) */}
-        {view !== 'forgot' && (
+        {view !== 'forgot' && demoMode && (
           <div className="mt-5">
             <p className="text-center text-[12.5px] font-semibold text-[#596070]">
               Tiếp tục nhanh với tài khoản mạng xã hội
             </p>
-            <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={submitting}
@@ -181,17 +184,6 @@ export function AuthModal() {
                   G
                 </span>
                 Google
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => loginWithSocialDemo('zalo')}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-[#D5DCF0] bg-white text-[13px] font-bold text-[#222637] hover:border-[#0068FF] hover:bg-[#EEF6FF] transition cursor-pointer"
-              >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0068FF] text-[10px] font-extrabold text-white">
-                  Z
-                </span>
-                Zalo
               </button>
               <button
                 type="button"
@@ -269,6 +261,7 @@ export function AuthModal() {
               </div>
             </div>
 
+            {demoMode && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F9FB] border border-[#E5E7EB] px-3 py-2 text-[11.5px]">
               <span className="text-[#596070]">Truy cập nhanh:</span>
               <div className="flex flex-wrap gap-1.5">
@@ -295,6 +288,7 @@ export function AuthModal() {
                 </button>
               </div>
             </div>
+            )}
 
             <button
               type="submit"
@@ -379,13 +373,13 @@ export function AuthModal() {
 
             <div>
               <label htmlFor="reg-pass" className="text-[13px] font-semibold text-[#222637]">
-                Mật khẩu (tối thiểu 6 ký tự) *
+                Mật khẩu (tối thiểu 8 ký tự) *
               </label>
               <div className="relative mt-1">
                 <input
                   id="reg-pass"
                   required
-                  minLength={6}
+                  minLength={8}
                   type={showPass ? 'text' : 'password'}
                   value={regPass}
                   onChange={(e) => setRegPass(e.target.value)}

@@ -1157,3 +1157,243 @@ test('24. Smart Sales Chatbot: Backend-Enforced RBAC Order Lookup & Private/Inac
   assert.ok(!crossUserLookup.json.reply.includes('Đã xác nhận'), 'Another user must NEVER access Minh Khôi order');
   assert.match(crossUserLookup.json.reply, /không tìm thấy|bảo mật/i);
 });
+
+// =========================================================================
+// 25–30. Security & money fixes (referral farming, personal vouchers, order privacy, demo login)
+// =========================================================================
+async function registerShopper(label, phone) {
+  const r = await req('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: `Khách ${label}`, email: `${label}-${Date.now()}@fitmate.vn`, phone, password: 'password123' }),
+  });
+  assert.equal(r.status, 201);
+  return { token: r.json.token, user: r.json.user, auth: { Authorization: `Bearer ${r.json.token}` } };
+}
+
+async function pointsOf(auth) {
+  return (await req('/api/profile', { headers: auth })).json.credits.loyaltyPoints;
+}
+
+function orderBody(phone, extra = {}) {
+  return JSON.stringify({
+    customer: { name: 'Khách Kiểm Thử', phone, address: '12 Đường Kiểm Thử, TP HCM' },
+    paymentMethod: 'COD',
+    items: [{ productId: 'prod-01', size: 'M', quantity: 1 }],
+    ...extra,
+  });
+}
+
+test('25. Referral code cannot be used by its owner and pays out only after the friend’s order is delivered', async () => {
+  const owner = await registerShopper('ref-owner', '0912000001');
+  const code = owner.user.referralCode;
+
+  const selfUse = await req('/api/orders', { method: 'POST', headers: owner.auth, body: orderBody('0912000001', { promoCode: code }) });
+  assert.equal(selfUse.status, 400);
+  assert.match(selfUse.json.error, /chính bạn/);
+
+  // Guest using the owner's own phone is also self-use
+  const selfGuest = await req('/api/orders', { method: 'POST', body: orderBody('0912000001', { promoCode: code }) });
+  assert.equal(selfGuest.status, 400);
+
+  const friend = await registerShopper('ref-friend', '0912000002');
+  const before = await pointsOf(owner.auth);
+  const ord = await req('/api/orders', { method: 'POST', headers: friend.auth, body: orderBody('0912000002', { promoCode: code }) });
+  assert.equal(ord.status, 201);
+  assert.equal(ord.json.order.discount, 50000);
+  assert.equal(await pointsOf(owner.auth), before, 'no referral points before delivery');
+
+  // Second order from the same friend can't reuse a referral code
+  const again = await req('/api/orders', { method: 'POST', headers: friend.auth, body: orderBody('0912000002', { promoCode: code }) });
+  assert.equal(again.status, 400);
+
+  const delivered = await req(`/api/orders/${ord.json.order.id}`, {
+    method: 'PATCH', headers: { Authorization: `Bearer ${staffToken}` }, body: JSON.stringify({ status: 'delivered' }),
+  });
+  assert.equal(delivered.status, 200);
+  assert.equal(await pointsOf(owner.auth), before + 500);
+});
+
+test('26. Cancelling a referral order pays nothing; cancelling returns spent points', async () => {
+  const owner = await registerShopper('ref-owner2', '0912000003');
+  const friend = await registerShopper('ref-friend2', '0912000004');
+  const before = await pointsOf(owner.auth);
+  const ord = await req('/api/orders', { method: 'POST', headers: friend.auth, body: orderBody('0912000004', { promoCode: owner.user.referralCode }) });
+  assert.equal(ord.status, 201);
+  const cancel = await req(`/api/orders/${ord.json.order.id}/customer-action`, {
+    method: 'POST', headers: friend.auth, body: JSON.stringify({ action: 'cancel' }),
+  });
+  assert.equal(cancel.status, 200);
+  assert.equal(await pointsOf(owner.auth), before);
+
+  // Member pays partly with points, then cancels: points come back
+  const ptsBefore = await pointsOf({ Authorization: `Bearer ${memberToken}` });
+  assert.ok(ptsBefore >= 10);
+  const paid = await req('/api/orders', {
+    method: 'POST', headers: { Authorization: `Bearer ${memberToken}` },
+    body: orderBody('0908662418', { usePoints: 10 }),
+  });
+  assert.equal(paid.status, 201);
+  assert.equal(paid.json.order.pointsUsed, 10);
+  assert.equal(await pointsOf({ Authorization: `Bearer ${memberToken}` }), ptsBefore - 10);
+  await req(`/api/orders/${paid.json.order.id}/customer-action`, {
+    method: 'POST', headers: { Authorization: `Bearer ${memberToken}` }, body: JSON.stringify({ action: 'cancel' }),
+  });
+  assert.equal(await pointsOf({ Authorization: `Bearer ${memberToken}` }), ptsBefore);
+});
+
+test('27. Delivered points are granted once and taken back on return; closed orders cannot be reopened', async () => {
+  const buyer = await registerShopper('loyal', '0912000005');
+  const ord = await req('/api/orders', { method: 'POST', headers: buyer.auth, body: orderBody('0912000005') });
+  const id = ord.json.order.id;
+  const staff = { Authorization: `Bearer ${staffToken}` };
+  const patch = (status) => req(`/api/orders/${id}`, { method: 'PATCH', headers: staff, body: JSON.stringify({ status }) });
+
+  assert.equal((await patch('delivered')).status, 200);
+  const afterDelivered = await pointsOf(buyer.auth);
+  assert.ok(afterDelivered > 0);
+  await patch('shipping');
+  await patch('delivered');
+  assert.equal(await pointsOf(buyer.auth), afterDelivered, 'points must not be granted twice');
+
+  assert.equal((await patch('returned')).status, 200);
+  assert.equal(await pointsOf(buyer.auth), 0);
+  assert.equal((await patch('confirmed')).status, 409);
+  assert.equal((await patch('lost-in-space')).status, 400);
+});
+
+test('28. Redeemed vouchers are personal, hidden from the public list and single-use', async () => {
+  const member = { Authorization: `Bearer ${memberToken}` };
+  await req('/api/admin/customers/usr-demo-01/grant-points', {
+    method: 'POST', headers: { Authorization: `Bearer ${adminToken}` }, body: JSON.stringify({ points: 200 }),
+  });
+  const redeem = await req('/api/rewards/redeem', { method: 'POST', headers: member, body: JSON.stringify({ rewardId: 'rw-30k' }) });
+  assert.equal(redeem.status, 201);
+  const code = redeem.json.voucher.code;
+
+  const pub = await req('/api/vouchers');
+  assert.ok(!pub.json.vouchers.some((v) => v.code === code), 'personal code must not be public');
+  const mine = await req('/api/vouchers', { headers: member });
+  assert.ok(mine.json.vouchers.some((v) => v.code === code));
+
+  const items = [{ productId: 'prod-01', size: 'M', quantity: 1 }, { productId: 'prod-02', size: 'M', quantity: 1 }];
+  const stranger = await req('/api/orders', {
+    method: 'POST', headers: { Authorization: `Bearer ${memberBToken}` }, body: orderBody('0909888777', { promoCode: code, items }),
+  });
+  assert.equal(stranger.status, 400);
+
+  const first = await req('/api/orders', { method: 'POST', headers: member, body: orderBody('0908662418', { promoCode: code, items }) });
+  assert.equal(first.status, 201, JSON.stringify(first.json));
+  assert.equal(first.json.order.discount, 30000);
+  const second = await req('/api/orders', { method: 'POST', headers: member, body: orderBody('0908662418', { promoCode: code, items }) });
+  assert.equal(second.status, 400, 'single-use code cannot be used twice');
+});
+
+test('29. Guest order lookup needs order code + phone, and guest actions need the matching phone', async () => {
+  const ord = await req('/api/orders', { method: 'POST', body: orderBody('0912000006') });
+  assert.equal(ord.status, 201);
+  const id = ord.json.order.id;
+
+  assert.equal((await req('/api/orders/lookup?q=0912000006')).status, 400);
+  assert.equal((await req(`/api/orders/lookup?orderId=${id}`)).status, 400);
+  const wrong = await req(`/api/orders/lookup?orderId=${id}&phone=0999999999`);
+  assert.equal(wrong.json.orders.length, 0);
+  const right = await req(`/api/orders/lookup?orderId=${id}&phone=0912000006`);
+  assert.equal(right.json.orders.length, 1);
+
+  const hijack = await req(`/api/orders/${id}/customer-action`, {
+    method: 'POST', body: JSON.stringify({ action: 'update_address', newAddress: 'Địa chỉ của kẻ gian 99', phone: '0999999999' }),
+  });
+  assert.equal(hijack.status, 403);
+
+  // Registering an account with the guest's phone does not unlock the guest's orders
+  const squatter = await registerShopper('squatter', '0912000006');
+  const list = await req('/api/orders', { headers: squatter.auth });
+  assert.ok(!list.json.orders.some((o) => o.id === id));
+});
+
+test('30. Login errors no longer reveal demo passwords and short passwords are rejected', async () => {
+  const bad = await req('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier: 'nobody@fitmate.vn', password: 'x' }) });
+  assert.equal(bad.status, 401);
+  assert.ok(!/123456|admin123|staff123/.test(bad.text));
+  const weak = await req('/api/auth/register', {
+    method: 'POST', body: JSON.stringify({ name: 'Mật Khẩu Yếu', email: `weak-${Date.now()}@fitmate.vn`, phone: '0912000007', password: '1234567' }),
+  });
+  assert.equal(weak.status, 400);
+});
+
+test('31. Cost price never reaches shoppers; staff still see it', async () => {
+  const pub = await req('/api/products');
+  assert.ok(pub.json.products.length > 0);
+  assert.ok(pub.json.products.every((p) => !Object.hasOwn(p, 'costPrice')));
+  assert.ok(!Object.hasOwn((await req('/api/products/prod-01')).json.product, 'costPrice'));
+  const staff = await req('/api/products', { headers: { Authorization: `Bearer ${staffToken}` } });
+  assert.ok(staff.json.products.some((p) => Object.hasOwn(p, 'costPrice')));
+  const ord = await req('/api/orders', { method: 'POST', body: orderBody('0912000008') });
+  assert.equal(ord.status, 201);
+  assert.ok(ord.json.order.items.every((it) => !Object.hasOwn(it, 'costPrice')));
+});
+
+test('32. Flash Sale discount changes the real checkout price; new products get no invented original price', async () => {
+  const admin = { Authorization: `Bearer ${adminToken}` };
+  const base = (await req('/api/products/prod-01')).json.product.price;
+  const put = await req('/api/admin/flash-sale', {
+    method: 'PUT', headers: admin,
+    body: JSON.stringify({ enabled: true, title: 'Test', productIds: ['prod-01'], discountPct: 20, endsAt: new Date(Date.now() + 3600e3).toISOString() }),
+  });
+  assert.equal(put.status, 200);
+  const expected = Math.round((base * 0.8) / 1000) * 1000;
+  const shown = (await req('/api/products/prod-01')).json.product;
+  assert.equal(shown.price, expected);
+  assert.equal(shown.originalPrice >= base, true);
+  const quote = await req('/api/orders/quote', { method: 'POST', body: JSON.stringify({ items: [{ productId: 'prod-01', size: 'M', quantity: 1 }] }) });
+  assert.equal(quote.json.subtotal, expected);
+  await req('/api/admin/flash-sale', { method: 'PUT', headers: admin, body: JSON.stringify({ enabled: false, productIds: [], discountPct: 0 }) });
+  assert.equal((await req('/api/products/prod-01')).json.product.price, base);
+
+  const created = await req('/api/products', {
+    method: 'POST', headers: admin,
+    body: JSON.stringify({ name: 'Áo Kiểm Thử Giá', category: 'top', price: 250000, sizes: ['M'] }),
+  });
+  if (created.status === 201) {
+    const p = created.json.product;
+    assert.equal(p.originalPrice, 250000, 'no fake strike-through price');
+  }
+});
+
+test('33. Exchange request targets the chosen order line; a member can review a product only once', async () => {
+  const buyer = await registerShopper('rma', '0912000009');
+  const ord = await req('/api/orders', {
+    method: 'POST', headers: buyer.auth,
+    body: orderBody('0912000009', { items: [{ productId: 'prod-01', size: 'M', quantity: 1 }, { productId: 'prod-02', size: 'M', quantity: 1 }] }),
+  });
+  assert.equal(ord.status, 201);
+  const second = ord.json.order.items[1];
+  const ex = await req(`/api/orders/${ord.json.order.id}/customer-action`, {
+    method: 'POST', headers: buyer.auth, body: JSON.stringify({ action: 'exchange', targetSize: 'L', itemIndex: 1 }),
+  });
+  assert.equal(ex.status, 200);
+  const rma = (await req('/api/admin/rma', { headers: { Authorization: `Bearer ${adminToken}` } })).json;
+  const list = rma.requests || rma.rmaRequests || rma.rma || [];
+  const mine = list.find((r) => r.orderId === ord.json.order.id);
+  assert.ok(mine, 'rma created');
+  assert.equal(mine.productId, second.productId);
+
+  const r1 = await req('/api/products/prod-05/reviews', { method: 'POST', headers: buyer.auth, body: JSON.stringify({ rating: 5, comment: 'Vải mát, mặc vừa' }) });
+  assert.equal(r1.status, 201);
+  const r2 = await req('/api/products/prod-05/reviews', { method: 'POST', headers: buyer.auth, body: JSON.stringify({ rating: 1, comment: 'Spam lần hai' }) });
+  assert.equal(r2.status, 409);
+});
+
+test('34. Product page gets a review digest and AI copy drafts work without an API key', async () => {
+  const detail = await req('/api/products/prod-05');
+  assert.equal(detail.status, 200);
+  assert.ok('reviewSummary' in detail.json);
+  assert.ok(typeof detail.json.verifiedPct === 'number');
+
+  const copy = await req('/api/admin/products/prod-01/ai-copy', { method: 'POST', headers: { Authorization: `Bearer ${adminToken}` } });
+  assert.equal(copy.status, 200);
+  assert.ok(copy.json.description.length > 20);
+  assert.ok(copy.json.seoTitle.length <= 70);
+  const denied = await req('/api/admin/products/prod-01/ai-copy', { method: 'POST', headers: { Authorization: `Bearer ${memberToken}` } });
+  assert.equal(denied.status, 403);
+});
