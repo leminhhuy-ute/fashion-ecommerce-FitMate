@@ -572,18 +572,18 @@ export function Navbar() {
               {studioMenuOpen && (
                 <div
                   onMouseEnter={handleStudioEnter}
-                  className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-[440px] rounded-b-2xl border border-t-0 border-[#DCE5FF] bg-white p-4 shadow-[0_24px_48px_-16px_rgba(20,23,34,0.18)]"
+                  className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-[420px] overflow-hidden whitespace-normal rounded-b-2xl border border-t-0 border-[#DCE5FF] bg-white p-4 shadow-[0_24px_48px_-16px_rgba(20,23,34,0.18)]"
                 >
-                  <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-[#EEF0F6]">
-                    <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#596070]">
+                  <div className="flex items-center justify-between gap-3 px-1 pb-2.5 mb-2 border-b border-[#EEF0F6]">
+                    <p className="min-w-0 truncate text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#596070]">
                       {vi
-                        ? `Tất cả ${STUDIO_PRIMARY_TABS.length} công cụ thông minh tập trung tại 1 chỗ`
-                        : `All ${STUDIO_PRIMARY_TABS.length} smart styling tools in 1 hub`}
+                        ? `FITMATE STUDIO · ${STUDIO_PRIMARY_TABS.length} CÔNG CỤ`
+                        : `FITMATE STUDIO · ${STUDIO_PRIMARY_TABS.length} TOOLS`}
                     </p>
                     <Link
                       to="/studio"
                       onClick={() => setStudioMenuOpen(false)}
-                      className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2F45C5] hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-bold text-[#2F45C5] hover:underline"
                     >
                       <span>{vi ? 'Mở Studio' : 'Open Studio'}</span>
                       <ArrowRight className="h-3.5 w-3.5" />
