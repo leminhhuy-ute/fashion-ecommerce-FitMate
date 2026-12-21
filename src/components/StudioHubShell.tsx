@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Sparkles, Wand2, QrCode, Box } from 'lucide-react';
+import { Sparkles, Wand2, Box } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const STUDIO_PRIMARY_TABS = [
@@ -33,16 +33,6 @@ export const STUDIO_PRIMARY_TABS = [
     descEn: 'Dress a 3D mannequin built from your size',
     icon: Box,
     match: (p: string) => p.startsWith('/wardrobe-3d'),
-  },
-  {
-    key: 'poll',
-    to: '/poll',
-    labelVi: 'Bình chọn QR',
-    labelEn: 'Live QR Poll',
-    descVi: 'Đặt Bộ A vs Bộ B, quét QR nhờ bạn chọn',
-    descEn: 'Compare 2 looks via scannable QR votes',
-    icon: QrCode,
-    match: (p: string) => p.startsWith('/poll'),
   },
 ];
 

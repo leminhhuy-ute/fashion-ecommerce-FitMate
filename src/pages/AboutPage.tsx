@@ -40,8 +40,8 @@ const VALUE_PILLARS = [
     icon: Wand2,
     titleVi: 'CÔNG NGHỆ AI THẬT',
     titleEn: 'PRACTICAL AI',
-    descVi: 'Phối đồ AI theo dịp, thử đồ lên ảnh cá nhân, phối đồ trên người mẫu 3D và bình chọn QR cùng bạn bè.',
-    descEn: 'AI outfit stylist, virtual photo try-on, a 3D outfit builder and live QR polls.',
+    descVi: 'Phối đồ AI theo dịp, thử đồ lên ảnh cá nhân, Tủ đồ 3D và chia sẻ bộ phối lấy ý kiến bạn bè qua QR.',
+    descEn: 'AI outfit stylist, virtual photo try-on, 3D wardrobe, and instant QR outfit sharing for friend feedback.',
   },
   {
     icon: ShieldCheck,
@@ -385,9 +385,9 @@ export function AboutPage() {
                   },
                   {
                     icon: Sparkles,
-                    num: '4 AI',
-                    textVi: 'Công cụ mua sắm online thiết thực: Phối đồ AI, Thử đồ lên ảnh, Tủ đồ 3D & Bình chọn QR.',
-                    textEn: 'Practical online shopping tools: AI Stylist, AI Try-On, 3D Wardrobe & Live QR Polls.',
+                    num: '3 AI',
+                    textVi: 'Công cụ mua sắm online thiết thực: Phối đồ AI, Thử đồ Ảo & Tủ đồ 3D (kèm chia sẻ góp ý qua QR).',
+                    textEn: 'Practical online shopping tools: AI Stylist, Virtual Try-On & 3D Wardrobe with instant QR sharing.',
                   },
                   {
                     icon: PackageCheck,

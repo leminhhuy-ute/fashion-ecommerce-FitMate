@@ -1397,3 +1397,47 @@ test('34. Product page gets a review digest and AI copy drafts work without an A
   const denied = await req('/api/admin/products/prod-01/ai-copy', { method: 'POST', headers: { Authorization: `Bearer ${memberToken}` } });
   assert.equal(denied.status, 403);
 });
+
+test('35. Single-outfit QR share for friend feedback & serverless cold-start URL recovery', async () => {
+  // Create a single-outfit share (no optionB required) with preview image
+  const createRes = await req('/api/polls', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
+    body: JSON.stringify({
+      mode: 'single',
+      question: 'Bộ này đi chơi tối thứ 7 ổn chưa mọi người?',
+      occasion: 'Đi chơi',
+      optionALabel: 'Bộ dạo phố tối giản',
+      optionAItemIds: ['prod-01', 'prod-69'],
+      previewImage: '/images/model-studio-male-full.jpg',
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  assert.equal(createRes.json.poll.mode, 'single');
+  assert.equal(createRes.json.poll.optionAItems.length, 2);
+  assert.equal(createRes.json.poll.optionBItems.length, 0);
+  assert.equal(createRes.json.poll.previewImage, '/images/model-studio-male-full.jpg');
+
+  // Friend posts feedback without logging in
+  const fbRes = await req(`/api/polls/${createRes.json.poll.id}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({
+      choice: 'A',
+      voterKey: 'friend-phone-99',
+      voterName: 'Minh Anh',
+      comment: 'Quá hợp luôn, chốt đơn liền đi!',
+    }),
+  });
+  assert.equal(fbRes.status, 200);
+  assert.equal(fbRes.json.poll.votesA, 1);
+  assert.equal(fbRes.json.poll.comments.length, 1);
+  assert.equal(fbRes.json.poll.comments[0].voterName, 'Minh Anh');
+
+  // Cold-start recovery: unknown poll ID with ?items=... query auto-reconstructs cleanly
+  const coldRes = await req('/api/polls/POLL-COLDTEST-01?items=prod-01,prod-69&q=G%C3%B3p%20%C3%BD%20gi%C3%BAp%20m%C3%ACnh&by=Huy');
+  assert.equal(coldRes.status, 200);
+  assert.equal(coldRes.json.poll.id, 'POLL-COLDTEST-01');
+  assert.equal(coldRes.json.poll.mode, 'single');
+  assert.equal(coldRes.json.poll.optionAItems.length, 2);
+  assert.equal(coldRes.json.poll.creatorName, 'Huy');
+});

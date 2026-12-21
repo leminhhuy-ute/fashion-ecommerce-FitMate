@@ -138,8 +138,8 @@ function StorefrontLayout() {
                 <Route path="/studio" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
                 <Route path="/stylist" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
                 <Route path="/fitting-room" element={<StudioHubShell><VirtualFittingPage /></StudioHubShell>} />
-                <Route path="/poll" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
-                <Route path="/poll/:id" element={<StudioHubShell><OutfitPollPage /></StudioHubShell>} />
+                <Route path="/poll" element={<OutfitPollPage />} />
+                <Route path="/poll/:id" element={<OutfitPollPage />} />
                 <Route path="/wardrobe-3d" element={<StudioHubShell><Wardrobe3DPage /></StudioHubShell>} />
                 {/* Removed tools (closet & capsule, trip packer, shop by photo): old links open the Studio instead of a 404 */}
                 {['/closet', '/outfit-value', '/capsule', '/trip-packer', '/look-finder'].map((path) => (

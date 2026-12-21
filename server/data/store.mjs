@@ -199,12 +199,14 @@ function getSqlite() {
       id TEXT PRIMARY KEY,
       creator_name TEXT NOT NULL,
       user_id TEXT,
+      mode TEXT NOT NULL DEFAULT 'compare',
       question TEXT NOT NULL,
       occasion TEXT,
       option_a_label TEXT NOT NULL,
       option_a_item_ids_json TEXT NOT NULL,
       option_b_label TEXT NOT NULL,
       option_b_item_ids_json TEXT NOT NULL,
+      preview_image TEXT,
       status TEXT NOT NULL DEFAULT 'open',
       created_at TEXT NOT NULL
     );
@@ -219,6 +221,14 @@ function getSqlite() {
       UNIQUE(poll_id, voter_key)
     );
   `);
+  // Safe additive migration for existing SQLite databases
+  const pollCols = new Set(conn.prepare('PRAGMA table_info(outfit_polls)').all().map((c) => c.name));
+  if (!pollCols.has('mode')) {
+    conn.exec("ALTER TABLE outfit_polls ADD COLUMN mode TEXT NOT NULL DEFAULT 'compare';");
+  }
+  if (!pollCols.has('preview_image')) {
+    conn.exec('ALTER TABLE outfit_polls ADD COLUMN preview_image TEXT;');
+  }
   ensureDefaultDemoPoll(conn);
   sqliteConn = conn;
   return conn;
@@ -304,16 +314,22 @@ function formatPollRow(conn, row) {
     )
     .all(row.id);
 
+  const optionAItemIds = JSON.parse(row.option_a_item_ids_json || '[]');
+  const optionBItemIds = JSON.parse(row.option_b_item_ids_json || '[]');
+  const resolvedMode = row.mode === 'single' || optionBItemIds.length === 0 ? 'single' : 'compare';
+
   return {
     id: row.id,
     creatorName: row.creator_name,
     userId: row.user_id || null,
+    mode: resolvedMode,
     question: row.question,
     occasion: row.occasion || 'Phối đồ hàng ngày',
     optionALabel: row.option_a_label,
-    optionAItemIds: JSON.parse(row.option_a_item_ids_json || '[]'),
-    optionBLabel: row.option_b_label,
-    optionBItemIds: JSON.parse(row.option_b_item_ids_json || '[]'),
+    optionAItemIds,
+    optionBLabel: row.option_b_label || '',
+    optionBItemIds,
+    previewImage: row.preview_image || null,
     status: row.status || 'open',
     createdAt: row.created_at,
     votesA,
@@ -343,36 +359,62 @@ export function getOutfitPollById(pollId) {
 }
 
 export function createOutfitPoll({
+  id: customId = null,
+  mode = null,
   creatorName = 'Thành viên FitMate',
   userId = null,
   question,
   occasion = 'Phối đồ đi chơi',
-  optionALabel = 'Bộ A',
+  optionALabel = 'Bộ phối của mình',
   optionAItemIds = [],
-  optionBLabel = 'Bộ B',
+  optionBLabel = '',
   optionBItemIds = [],
+  previewImage = null,
 }) {
   const conn = getSqlite();
-  const id = `POLL-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const safeCustomId =
+    typeof customId === 'string' && /^POLL-[A-Z0-9-]{4,32}$/.test(customId.trim())
+      ? customId.trim()
+      : null;
+  const id =
+    safeCustomId ||
+    `POLL-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const cleanBIds = Array.isArray(optionBItemIds) ? optionBItemIds.slice(0, 6) : [];
+  const resolvedMode = mode === 'single' || cleanBIds.length === 0 ? 'single' : 'compare';
+  const safePreview =
+    typeof previewImage === 'string' &&
+    previewImage.length <= 380000 &&
+    (previewImage.startsWith('data:image/') || previewImage.startsWith('/images/'))
+      ? previewImage
+      : null;
   const createdAt = new Date().toISOString();
   conn
     .prepare(
-      `INSERT INTO outfit_polls (
-        id, creator_name, user_id, question, occasion,
+      `INSERT OR IGNORE INTO outfit_polls (
+        id, creator_name, user_id, mode, question, occasion,
         option_a_label, option_a_item_ids_json, option_b_label, option_b_item_ids_json,
-        status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
+        preview_image, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
     )
     .run(
       id,
       String(creatorName || 'Thành viên FitMate').trim().slice(0, 60),
       userId || null,
-      String(question || 'Mình nên chốt bộ phối đồ nào đẹp hơn?').trim().slice(0, 180),
+      resolvedMode,
+      String(
+        question ||
+          (resolvedMode === 'single'
+            ? 'Mình vừa phối bộ này trên FitMate, mọi người xem thử và góp ý giúp mình nhé!'
+            : 'Mình nên chốt bộ phối đồ nào đẹp hơn?')
+      )
+        .trim()
+        .slice(0, 180),
       String(occasion || 'Phối đồ hàng ngày').trim().slice(0, 60),
-      String(optionALabel || 'Bộ A').trim().slice(0, 60),
+      String(optionALabel || (resolvedMode === 'single' ? 'Bộ phối của mình' : 'Bộ A')).trim().slice(0, 60),
       JSON.stringify(optionAItemIds.slice(0, 6)),
-      String(optionBLabel || 'Bộ B').trim().slice(0, 60),
-      JSON.stringify(optionBItemIds.slice(0, 6)),
+      String(optionBLabel || (resolvedMode === 'single' ? '' : 'Bộ B')).trim().slice(0, 60),
+      JSON.stringify(cleanBIds),
+      safePreview,
       createdAt
     );
   return getOutfitPollById(id);
