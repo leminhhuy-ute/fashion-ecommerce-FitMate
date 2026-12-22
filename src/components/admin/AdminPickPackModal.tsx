@@ -1,237 +1,111 @@
-import React, { useState, useMemo } from 'react';
-import { X, Check, PackageCheck, Truck, ShieldAlert } from 'lucide-react';
-import { api, formatVnd } from '../../lib/api';
+import React, { useState } from 'react';
+import { Check, TriangleAlert } from 'lucide-react';
+import { api } from '../../lib/api';
 import type { Order } from '../../types';
+import { Button, Field, Modal, errorText, inputClass, type Notify } from './adminUi';
 
-interface AdminPickPackModalProps {
+const CARRIERS = [
+  { value: 'GHN', label: 'Giao Hàng Nhanh (GHN)' },
+  { value: 'GHTK', label: 'Giao Hàng Tiết Kiệm (GHTK)' },
+  { value: 'ViettelPost', label: 'Viettel Post' },
+  { value: 'Ahamove 2H', label: 'Ahamove, giao trong 2 giờ' },
+];
+
+export function AdminPickPackModal({ order, risk, onClose, onCompleted, notify }: {
   order: Order;
+  risk?: Order['codRisk'];
   onClose: () => void;
   onCompleted: () => Promise<void>;
-  notify: (msg: string, tone?: 'success' | 'info' | 'warning') => void;
-}
-
-const CARRIERS = ['GHN', 'GHTK', 'ViettelPost', 'Ahamove 2H'];
-
-export function AdminPickPackModal({ order, onClose, onCompleted, notify }: AdminPickPackModalProps) {
-  const itemKeys = useMemo(
-    () => (order.items || []).map((it, idx) => `${idx}:${it.productId}:${it.size}`),
-    [order.items]
-  );
-  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>({});
-  const [carrier, setCarrier] = useState<string>(order.shippingSpeed === 'express_2h' ? 'Ahamove 2H' : 'GHN');
-  const [trackingCode, setTrackingCode] = useState<string>(order.fulfillment?.trackingCode || '');
-  const [note, setNote] = useState<string>('');
+  notify: Notify;
+}) {
+  const keys = order.items.map((item, index) => `${index}:${item.productId}:${item.size}`);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [carrier, setCarrier] = useState(order.shippingSpeed === 'express_2h' ? 'Ahamove 2H' : 'GHN');
+  const [trackingCode, setTrackingCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const left = keys.length - checked.size;
+  const warning = risk || order.codRisk;
 
-  const verifiedKeys = itemKeys.filter((k) => checkedMap[k]);
-  const allVerified = itemKeys.length > 0 && verifiedKeys.length === itemKeys.length;
+  const toggle = (key: string) =>
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
 
-  const toggleItem = (key: string) => {
-    setCheckedMap((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!allVerified) {
-      notify('Vui lòng tích kiểm đủ 100% mã SKU và kích cỡ trước khi xuất kho!', 'warning');
-      return;
-    }
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (left) return;
     setBusy(true);
     try {
-      const res = await api.packAndShipOrder(order.id, {
-        verifiedKeys,
-        carrier,
-        trackingCode: trackingCode.trim() || undefined,
-        note: note.trim() || undefined,
-      });
+      await api.packAndShipOrder(order.id, { verifiedKeys: keys, carrier, trackingCode: trackingCode.trim() || undefined });
       await onCompleted();
-      notify(
-        `Đã kiểm đủ size đơn ${order.id} & bàn giao ${res.order.fulfillment.carrier} (Mã: ${res.order.fulfillment.trackingCode})!`
-      );
+      notify(`Đơn ${order.id} đã chuyển sang Đang giao.`);
       onClose();
-    } catch (err: any) {
-      notify(err.message || 'Không thể xác nhận đóng gói đơn hàng.', 'warning');
-    } finally {
+    } catch (error) {
+      notify(errorText(error, 'Chưa lưu được. Vui lòng thử lại.'), 'warning');
       setBusy(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
-      <form
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto"
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-[#F1F2F6] pb-3.5">
-          <div>
-            <p className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#2F45C5]">
-              KHO VẬN ONLINE · PICK-PACK-SHIP CHỐNG NHẦM SIZE
-            </p>
-            <h2 className="mt-0.5 font-heading text-[20px] font-extrabold text-[#141722]">
-              Kiểm hàng &amp; Bàn giao vận chuyển · {order.id}
-            </h2>
-            <p className="text-[12.5px] text-[#596070]">
-              {order.customer.name} · {order.customer.phone} · {formatVnd(order.total)}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F5F7] text-[#141722] hover:bg-[#E5E7EB] cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* COD Risk Reminder inside Pick-Pack workflow */}
-        {order.codRisk && order.codRisk.level !== 'low' && (
-          <div
-            className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-[12.5px] ${
-              order.codRisk.level === 'high'
-                ? 'border-red-200 bg-red-50 text-red-900'
-                : 'border-amber-200 bg-amber-50 text-amber-950'
-            }`}
-          >
-            <ShieldAlert className="mt-0.5 h-4.5 w-4.5 shrink-0" />
-            <div>
-              <p className="font-extrabold">Cảnh báo {order.codRisk.label}:</p>
-              <p>{order.codRisk.reason}</p>
-            </div>
-          </div>
+    <Modal title="Kiểm và đóng gói" subtitle={`Đơn ${order.id} · ${order.customer.name}`} onClose={onClose} locked
+      footer={
+        <>
+          <Button onClick={onClose}>Quay lại</Button>
+          <Button tone="primary" type="submit" form="pack-form" busy={busy} disabled={left > 0}>
+            {left ? `Còn ${left} món chưa kiểm` : 'Đã giao cho hãng vận chuyển'}
+          </Button>
+        </>
+      }>
+      <form id="pack-form" onSubmit={submit} className="space-y-5">
+        {warning && warning.level !== 'low' && (
+          <p className="flex gap-2 rounded-lg bg-[#FFF8E6] px-3 py-2.5 text-[14.5px] text-[#4A2F07]">
+            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span><strong>Nên gọi khách trước khi gửi.</strong> {warning.reason}</span>
+          </p>
         )}
-
-        {/* Mandatory Line-by-Line SKU + Size Verification Checklist */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[12.5px] font-extrabold uppercase tracking-wider text-[#141722]">
-              1. Kiểm đối chiếu từng món trước khi niêm phong ({verifiedKeys.length}/{itemKeys.length})
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const next: Record<string, boolean> = {};
-                itemKeys.forEach((k) => (next[k] = true));
-                setCheckedMap(next);
-              }}
-              className="text-[12px] font-bold text-[#2F45C5] hover:underline cursor-pointer"
-            >
-              Tích kiểm tất cả
-            </button>
-          </div>
-
+        <fieldset>
+          <legend className="mb-2 text-[15px] font-semibold">Cầm từng món, so đúng màu và size rồi bấm chọn</legend>
           <div className="space-y-2">
-            {(order.items || []).map((it, idx) => {
-              const key = itemKeys[idx];
-              const checked = !!checkedMap[key];
+            {order.items.map((item, index) => {
+              const on = checked.has(keys[index]);
               return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => toggleItem(key)}
-                  className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition cursor-pointer ${
-                    checked ? 'border-emerald-400 bg-emerald-50/60' : 'border-[#E5E7EB] bg-[#FAF9F7] hover:border-[#141722]'
-                  }`}
-                >
-                  <img src={it.image} alt={it.name} className="h-13 w-11 rounded-lg object-cover bg-white shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13.5px] font-bold text-[#141722]">{it.name}</p>
-                    <p className="text-[12px] text-[#596070]">
-                      SKU: <strong className="font-mono text-[#141722]">{it.sku}</strong> · Màu:{' '}
-                      <strong>{it.color}</strong> ·{' '}
-                      <span className="rounded bg-[#141722] px-1.5 py-0.5 font-extrabold text-white">
-                        Size {it.size}
-                      </span>{' '}
-                      × <strong>{it.quantity}</strong>
-                    </p>
-                  </div>
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
-                      checked ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#D4D4D8] bg-white'
-                    }`}
-                  >
-                    {checked && <Check className="h-3.5 w-3.5" />}
+                <label key={keys[index]} className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 p-2.5 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-[#2F45C5]/40 ${on ? 'border-[#0B7A43] bg-[#F0FAF4]' : 'border-[#E1E4EC] hover:border-[#9AA1B2]'}`}>
+                  <input type="checkbox" checked={on} onChange={() => toggle(keys[index])} className="sr-only" />
+                  <img src={item.image} alt="" className="h-20 w-15 shrink-0 rounded-lg bg-[#F1F3F7] object-cover" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14.5px] leading-snug text-[#414757]">{item.name}</span>
+                    <span className="mt-1 block font-heading text-[17px] font-bold">Size {item.size} · {item.color}</span>
+                    <span className="block text-[14px] text-[#414757]">Lấy <strong className={item.quantity > 1 ? 'rounded bg-[#FEF0C7] px-1 text-[15px]' : ''}>{item.quantity} cái</strong> · Mã {item.sku}</span>
                   </span>
-                </button>
+                  <span aria-hidden className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-[#0B7A43] bg-[#0B7A43] text-white' : 'border-[#9AA1B2]'}`}>
+                    {on && <Check className="h-5 w-5" />}
+                  </span>
+                </label>
               );
             })}
           </div>
-        </div>
-
-        {/* Carrier & Tracking Code */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-[12px] font-bold uppercase tracking-wider text-[#596070]">
-              2. Đơn vị vận chuyển
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {CARRIERS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setCarrier(c)}
-                  className={`h-9 rounded-lg border text-[12.5px] font-bold transition cursor-pointer ${
-                    carrier === c
-                      ? 'border-[#141722] bg-[#141722] text-white'
-                      : 'border-[#E5E7EB] bg-white text-[#141722] hover:border-[#141722]'
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div>
-              <label className="mb-1 block text-[12px] font-bold uppercase tracking-wider text-[#596070]">
-                Mã vận đơn (bỏ trống sẽ tự sinh)
-              </label>
-              <input
-                value={trackingCode}
-                onChange={(e) => setTrackingCode(e.target.value)}
-                placeholder="VD: GHN-FM261288"
-                className="h-9 w-full rounded-lg border border-[#D4D4D8] px-3 font-mono text-[13px] text-[#141722]"
-              />
-            </div>
-            <div>
-              <input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Ghi chú đóng gói (VD: Đã bọc chống sốc, kèm thiệp)"
-                className="h-9 w-full rounded-lg border border-[#D4D4D8] px-3 text-[12.5px] text-[#141722]"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2.5 border-t border-[#F1F2F6] pt-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full border border-[#D4D4D8] px-4 py-2 text-[13px] font-bold text-[#141722] cursor-pointer"
-          >
-            Đóng
-          </button>
-          <button
-            type="submit"
-            disabled={!allVerified || busy}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#2F45C5] px-5 text-[13.5px] font-bold text-white hover:bg-[#141722] disabled:cursor-not-allowed disabled:opacity-45 transition cursor-pointer"
-          >
-            {allVerified ? <Truck className="h-4 w-4" /> : <PackageCheck className="h-4 w-4" />}
-            <span>
-              {busy
-                ? 'Đang xuất kho...'
-                : allVerified
-                ? `Xuất kho & Bàn giao ${carrier}`
-                : `Cần kiểm đủ ${itemKeys.length - verifiedKeys.length} món nữa`}
-            </span>
-          </button>
+        </fieldset>
+        {(order.customerNote || order.giftWrap) && (
+          <p className="rounded-lg bg-[#F1F3F7] px-3 py-2.5 text-[14.5px]">
+            {order.giftWrap && <><strong>Gói quà.</strong> {order.giftMessage && `Lời nhắn: “${order.giftMessage}” `}</>}
+            {order.customerNote && <><strong>Khách dặn:</strong> {order.customerNote}</>}
+          </p>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Hãng vận chuyển">
+            {(props) => (
+              <select {...props} value={carrier} onChange={(event) => setCarrier(event.target.value)} className={inputClass}>
+                {CARRIERS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+              </select>
+            )}
+          </Field>
+          <Field label="Mã vận đơn" hint="Hãng cấp khi nhận hàng. Chưa có thì để trống, nhập sau cũng được.">
+            {(props) => <input {...props} value={trackingCode} onChange={(event) => setTrackingCode(event.target.value.toUpperCase())} className={inputClass} autoComplete="off" />}
+          </Field>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

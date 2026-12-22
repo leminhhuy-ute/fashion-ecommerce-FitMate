@@ -776,8 +776,8 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   }
 
   // Sanitize ENTIRE product catalog up front (strips costPrice & internal fields everywhere!)
-  const sanitizedCatalog = (db.products || []).map(sanitizeProductForChatbot).filter(Boolean);
-  const rawCatalog = db.products || [];
+  const rawCatalog = (db.products || []).filter((product) => !product.discontinued);
+  const sanitizedCatalog = rawCatalog.map(sanitizeProductForChatbot).filter(Boolean);
   const userCloset = db.closet || [];
   const userProfile = db.profile || null;
   const memory = extractSessionMemory(history, userProfile, userCloset, sanitizedCatalog);

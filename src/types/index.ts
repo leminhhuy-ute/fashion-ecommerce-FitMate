@@ -128,6 +128,8 @@ export interface Product {
   description: string;
   totalStock?: number;
   inStock?: boolean;
+  discontinued?: boolean;
+  discontinuedAt?: string;
   personalFit?: {
     score: number;
     badge: string;
@@ -245,6 +247,9 @@ export interface Voucher {
   memberOnly: boolean;
   active: boolean;
   createdAt?: string;
+  maxUses?: number;
+  usedCount?: number;
+  expiresAt?: string;
 }
 
 export interface UserProfile {
@@ -311,6 +316,7 @@ export interface FlashSaleConfig {
   subtitle: string;
   endsAt: string;
   productIds: string[];
+  discountPct?: number;
 }
 
 export interface ProductReview {
@@ -425,6 +431,45 @@ export interface AuthUser {
   tier: string;
   referralCode?: string;
   vouchers: string[];
+  createdAt: string;
+  /** Signed in with a temporary password from the admin: the back office stays closed until it is changed. */
+  mustChangePassword?: boolean;
+}
+
+export interface StaffAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'staff' | 'admin';
+  locked: boolean;
+  mustChangePassword: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  actionsThisWeek: number;
+  recentActions: Array<{ id: string; action: string; target: string; createdAt: string }>;
+}
+
+export interface InventoryLedgerEntry {
+  id: string;
+  productId: string;
+  productName: string;
+  size: string;
+  delta: number;
+  stockAfter: number;
+  reason: string;
+  actor: string;
+  createdAt: string;
+}
+
+export interface RestockAlert {
+  id: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  size: string;
+  colorSlug?: string;
+  color: string;
   createdAt: string;
 }
 

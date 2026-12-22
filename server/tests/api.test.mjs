@@ -819,7 +819,8 @@ test('Guest COD uses a server quote, rejects incomplete details and invalid vouc
     method: 'PATCH', headers: { Authorization: 'Bearer ' + staffToken }, body: JSON.stringify({ status }),
   });
   assert.equal((await move('delivered')).status, 200);
-  assert.equal((await move('shipping')).status, 200);
+  // Đơn đã giao không quay lại bước cũ, và sự kiện giao hàng chỉ được ghi một lần.
+  assert.equal((await move('shipping')).status, 409);
   assert.equal((await move('delivered')).status, 200);
   const records = getRawSqliteConnection().prepare(
     'SELECT event, utm_source, utm_medium, utm_campaign FROM storefront_funnel WHERE session_id = ? ORDER BY event'
@@ -1717,4 +1718,99 @@ test('Smart search reads unaccented Vietnamese and treats a named color as a req
   const red = await search('áo đỏ');
   assert.ok(red.products.length > 0);
   assert.ok(red.products.every((item) => item.variants.some((variant) => /đỏ/i.test(variant.color))));
+});
+
+const as = (token, method = 'GET', body) => ({
+  method, headers: { Authorization: 'Bearer ' + token }, ...(body ? { body: JSON.stringify(body) } : {}),
+});
+
+test('A discontinued product leaves the shop but keeps its record, and can be sold again', async () => {
+  const id = 'prod-05';
+  const selling = (token, value) => req(`/api/admin/products/${id}/selling`, as(token, 'PATCH', { selling: value }));
+  assert.equal((await selling(memberToken, false)).status, 403);
+  assert.equal((await selling(staffToken, false)).status, 403);
+  assert.equal((await selling(adminToken, false)).status, 200);
+  const listed = async () => (await req('/api/products')).json.products.some((product) => product.id === id);
+  assert.equal(await listed(), false);
+  const detail = (await req('/api/products/' + id)).json.product;
+  assert.equal(detail.discontinued, true);
+  assert.ok(detail.variants.every((variant) => variant.stock === 0));
+  const office = (await req('/api/admin/products', as(staffToken))).json.products.find((product) => product.id === id);
+  assert.ok(office.totalStock > 0);
+  const size = office.variants.find((variant) => variant.stock > 0).size;
+  const quote = () => req('/api/orders/quote', { method: 'POST', body: JSON.stringify({ items: [{ productId: id, size, quantity: 1 }] }) });
+  const refused = await quote();
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /ngừng bán/);
+  assert.equal((await req(`/api/products/${id}/restock-alert`, as(memberToken, 'POST', { size, color: detail.colorLabel }))).status, 400);
+  assert.equal((await selling(adminToken, true)).status, 200);
+  assert.equal(await listed(), true);
+  assert.equal((await quote()).status, 200);
+});
+
+test('Admins manage staff accounts; a temporary password opens nothing until it is changed', async () => {
+  const login = (identifier, password) => req('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) });
+  const person = { name: 'Nguyễn Thị Lan', email: 'lan.kho@example.com', phone: '0933111222', role: 'staff' };
+  assert.equal((await req('/api/admin/staff', as(staffToken, 'POST', person))).status, 403);
+  assert.equal((await req('/api/admin/staff', as(adminToken, 'POST', { ...person, role: 'owner' }))).status, 400);
+  const created = await req('/api/admin/staff', as(adminToken, 'POST', person));
+  assert.equal(created.status, 201);
+  assert.equal('passwordHash' in created.json.staff, false);
+  assert.equal((await req('/api/admin/staff', as(adminToken, 'POST', person))).status, 409);
+
+  const { staff, temporaryPassword } = created.json;
+  const token = (await login(person.email, temporaryPassword)).json.token;
+  const blocked = await req('/api/admin/products', as(token));
+  assert.deepEqual([blocked.status, blocked.json.code], [403, 'PASSWORD_CHANGE_REQUIRED']);
+  const change = (newPassword) => req('/api/auth/change-password', as(token, 'POST', { currentPassword: temporaryPassword, newPassword }));
+  assert.equal((await change(temporaryPassword)).status, 400);
+  assert.equal((await change('lan-kho-2026')).status, 200);
+  assert.equal((await req('/api/admin/products', as(token))).status, 200);
+
+  const patch = (id, body) => req('/api/admin/staff/' + id, as(adminToken, 'PATCH', body));
+  assert.equal((await patch(staff.id, { role: 'admin' })).json.staff.role, 'admin');
+  assert.equal((await req('/api/admin/staff', as(token))).status, 200);
+  await patch(staff.id, { role: 'staff' });
+  assert.equal((await req('/api/admin/staff', as(token))).status, 403);
+  assert.equal((await patch(staff.id, { locked: true })).json.staff.locked, true);
+  assert.equal((await req('/api/admin/products', as(token))).status, 401);
+  assert.equal((await login(person.email, 'lan-kho-2026')).json.code, 'ACCOUNT_LOCKED');
+  await patch(staff.id, { locked: false });
+  const again = (await login(person.email, 'lan-kho-2026')).json.token;
+  const reset = await req(`/api/admin/staff/${staff.id}/reset-password`, as(adminToken, 'POST'));
+  assert.equal((await req('/api/admin/products', as(again))).status, 401);
+  assert.equal((await login(person.email, reset.json.temporaryPassword)).status, 200);
+
+  const self = (await req('/api/admin/staff', as(adminToken))).json.staff.find((entry) => entry.email === 'admin@fitmate.vn');
+  assert.equal((await patch(self.id, { locked: true })).status, 409);
+  assert.equal((await patch(self.id, { role: 'staff' })).status, 409);
+});
+
+test('Staff see operational data only, receive goods by adding, and ship without an invented tracking code', async () => {
+  const mine = (await req('/api/admin/analytics', as(staffToken))).json;
+  for (const key of ['kpis', 'onlinePnl', 'dailySales', 'topProducts', 'aiBudgetStatus']) assert.equal(key in mine, false, key);
+  assert.deepEqual(mine.vouchers, []);
+  assert.ok((await req('/api/admin/analytics', as(adminToken))).json.kpis);
+
+  const read = async () => (await req('/api/admin/products', as(staffToken))).json.products
+    .find((product) => product.id === 'prod-01').colorOptions[1];
+  const option = await read();
+  const size = option.variants[0].size;
+  const update = { productId: 'prod-01', colorSlug: option.slug, size, delta: 4 };
+  assert.equal((await req('/api/admin/inventory/bulk', as(staffToken, 'PATCH', { updates: [update] }))).json.applied.length, 1);
+  assert.equal((await read()).variants[0].stock, option.variants[0].stock + 4);
+
+  const placed = (await req('/api/orders', { method: 'POST', body: JSON.stringify({
+    items: [{ productId: 'prod-01', size, colorSlug: option.slug, quantity: 1 }], paymentMethod: 'COD',
+    customer: { name: 'Trần Thu Hà', phone: '0912345678', address: '12 Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh' },
+  }) })).json.order;
+  const track = (trackingCode) => req(`/api/admin/orders/${placed.id}/tracking`, as(staffToken, 'PATCH', { trackingCode }));
+  assert.equal((await track('GHN12345')).status, 409);
+  const ship = () => req(`/api/admin/orders/${placed.id}/pack-ship`, as(staffToken, 'POST', { verifiedKeys: [`0:prod-01:${size}`], carrier: 'GHN' }));
+  const shipped = await ship();
+  assert.deepEqual([shipped.json.order.status, shipped.json.order.fulfillment.trackingCode], ['shipping', '']);
+  assert.equal((await ship()).status, 409);
+  assert.equal((await track('ghn12345')).json.order.fulfillment.trackingCode, 'GHN12345');
+  const delivered = await req('/api/orders/' + placed.id, as(staffToken, 'PATCH', { status: 'delivered' }));
+  assert.equal(delivered.json.order.paymentStatus, 'paid');
 });

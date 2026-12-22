@@ -157,7 +157,7 @@ export function Footer() {
           </p>
           {user?.role === 'admin' && (
             <Link to="/admin" className="rounded-full bg-white px-4 py-2 font-bold text-[#141722] transition-colors hover:bg-[#FFD95C]">
-              Seller Center
+              Trang quản trị
             </Link>
           )}
         </div>

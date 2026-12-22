@@ -2374,7 +2374,9 @@ export function computeCodRiskForOrder(order, allOrders = []) {
 // 5. FITMATE 5.0 ECONOMIC DASHBOARD, UNIT ECONOMICS, CASHFLOW & A/B (Phần 14-16)
 // =========================================================================
 export function computeAdminAnalytics(db) {
-  const { products, orders, telemetry, aiBudget, credits } = db;
+  const { orders, telemetry, aiBudget, credits } = db;
+  // Stock and size advice covers what the shop still sells; past orders may name products it no longer does
+  const products = db.products.filter((p) => !p.discontinued);
   const rmaRequests = db.rmaRequests || [];
   const productReviews = db.productReviews || {};
 
@@ -2483,67 +2485,56 @@ export function computeAdminAnalytics(db) {
     })
     .filter(Boolean);
 
-  const topProducts = [...products]
-    .sort((a, b) => b.soldCount - a.soldCount)
-    .slice(0, 6)
-    .map((p) => ({
-      id: p.id,
-      sku: p.sku,
-      name: p.name,
-      soldCount: p.soldCount,
-      tryOnCount: p.tryOnCount,
-      stock: getTotalStock(p),
-      revenue: p.soldCount * p.price,
-      conversionRate: p.tryOnCount > 0 ? Math.min(95, Math.round((p.soldCount / p.tryOnCount) * 100)) : 0,
-    }));
-
   const cacheHitRate =
     aiBudget.totalQueries > 0 ? Math.round((aiBudget.cacheHits / aiBudget.totalQueries) * 100) : 0;
   const budgetPct = Math.min(100, Math.round((aiBudget.spentVnd / aiBudget.monthlyCapVnd) * 100));
 
-  // Visual Chart 1: 7-Day Revenue Trend (realistic baseline + live orders folded in)
-  const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-  const basePattern = [1450000, 1890000, 1620000, 2340000, 2780000, 3150000, 0];
-  const nowMs = Date.now();
-  const dailyRevenue7d = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(nowMs - (6 - i) * 86400000);
-    const key = d.toISOString().slice(0, 10);
-    const dayOrders = orders.filter(
-      (o) => o.status !== 'cancelled' && o.status !== 'returned' && String(o.createdAt || '').slice(0, 10) === key
-    );
-    const liveSum = dayOrders.reduce((s, o) => s + (o.total || 0), 0);
-    const rev = liveSum > 0 ? liveSum + (i < 6 ? Math.round(basePattern[i] * 0.4) : 0) : (i === 6 ? Math.max(980000, totalRevenue) : basePattern[i]);
-    return {
-      date: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`,
-      dayLabel: dayNames[d.getDay()],
-      revenue: rev,
-      orders: Math.max(dayOrders.length, i === 6 ? completedOrders.length : Math.round(rev / 480000)),
-    };
+  // Sales per day in Vietnam time, from real orders only: a day without orders shows zero
+  const vnDay = (ms) => new Date(ms + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const salesByDay = new Map();
+  for (const o of completedOrders) {
+    const createdMs = Date.parse(o.createdAt);
+    if (!Number.isFinite(createdMs)) continue;
+    const day = salesByDay.get(vnDay(createdMs)) || { revenue: 0, orders: 0 };
+    day.revenue += o.total || 0;
+    day.orders += 1;
+    salesByDay.set(vnDay(createdMs), day);
+  }
+  const dailySales = Array.from({ length: 30 }, (_, i) => {
+    const date = vnDay(Date.now() - (29 - i) * 86400000);
+    return { date, ...(salesByDay.get(date) || { revenue: 0, orders: 0 }) };
   });
 
-  // Visual Chart 2: Revenue & Units Breakdown by Category
-  const catMeta = [
-    { key: 'top', label: 'Áo (Sơ mi · Polo · Thun)' },
-    { key: 'outerwear', label: 'Áo khoác & Hoodie' },
-    { key: 'bottom', label: 'Quần (Jeans · Âu · Short)' },
-    { key: 'footwear', label: 'Giày Sneaker' },
-    { key: 'accessory', label: 'Balo & Phụ kiện' },
-  ];
-  const catTotals = catMeta.map((cm) => {
-    const items = products.filter((p) => p.category === cm.key);
-    const units = items.reduce((s, p) => s + (p.soldCount || 0), 0);
-    const revenue = items.reduce((s, p) => s + (p.soldCount || 0) * (p.price || 0), 0);
-    return { key: cm.key, label: cm.label, units, revenue };
-  });
-  const totalCatRev = Math.max(1, catTotals.reduce((s, c) => s + c.revenue, 0));
-  const categoryMix = catTotals
+  // Units and revenue by category and by product, from the same orders
+  const productById = new Map(db.products.map((p) => [p.id, p]));
+  const catLabels = {
+    top: 'Áo', outerwear: 'Áo khoác & Hoodie', bottom: 'Quần', footwear: 'Giày', accessory: 'Balo & Phụ kiện',
+  };
+  const soldByCategory = new Map();
+  const soldByProduct = new Map();
+  for (const item of completedOrders.flatMap((o) => o.items || [])) {
+    const units = Number(item.quantity) || 1;
+    const revenue = units * (Number(item.price) || 0);
+    const product = productById.get(item.productId);
+    const category = item.category || product?.category || 'accessory';
+    const cat = soldByCategory.get(category) || { key: category, label: catLabels[category] || category, units: 0, revenue: 0 };
+    cat.units += units;
+    cat.revenue += revenue;
+    soldByCategory.set(category, cat);
+    const best = soldByProduct.get(item.productId) || { id: item.productId, name: item.name, sku: item.sku, image: product?.image || item.image, units: 0, revenue: 0 };
+    best.units += units;
+    best.revenue += revenue;
+    soldByProduct.set(item.productId, best);
+  }
+  const totalCatRev = Math.max(1, [...soldByCategory.values()].reduce((s, c) => s + c.revenue, 0));
+  const categoryMix = [...soldByCategory.values()]
     .map((c) => ({ ...c, pct: Math.round((c.revenue / totalCatRev) * 100) }))
     .sort((a, b) => b.revenue - a.revenue);
+  const topProducts = [...soldByProduct.values()].sort((a, b) => b.units - a.units || b.revenue - a.revenue).slice(0, 6);
 
   // =========================================================================
   // TRUE ONLINE UNIT ECONOMICS / P&L (COGS + Voucher + Freeship Subsidy + Gateway + RMA + AI)
   // =========================================================================
-  const productById = new Map(products.map((p) => [p.id, p]));
   const rmaByOrderId = new Set(rmaRequests.map((r) => r.orderId));
   let pnlGrossRevenue = 0;
   let pnlVoucherDiscount = 0;
@@ -2762,7 +2753,7 @@ export function computeAdminAnalytics(db) {
   }
 
   return {
-    dailyRevenue7d,
+    dailySales,
     categoryMix,
     kpis: {
       totalRevenue,

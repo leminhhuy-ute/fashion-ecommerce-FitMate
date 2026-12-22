@@ -229,6 +229,12 @@ function getSqlite() {
   if (!pollCols.has('preview_image')) {
     conn.exec('ALTER TABLE outfit_polls ADD COLUMN preview_image TEXT;');
   }
+  const userCols = new Set(conn.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  if (!userCols.has('locked')) conn.exec('ALTER TABLE users ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;');
+  if (!userCols.has('must_change_password')) {
+    conn.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!userCols.has('last_login_at')) conn.exec('ALTER TABLE users ADD COLUMN last_login_at TEXT;');
   ensureDefaultDemoPoll(conn);
   sqliteConn = conn;
   return conn;
@@ -1388,6 +1394,9 @@ function hydrateFromRelationalTables(conn) {
     passwordHash: r.password_hash,
     vouchers: JSON.parse(r.vouchers_json || '[]'),
     createdAt: r.created_at,
+    locked: Boolean(r.locked),
+    mustChangePassword: Boolean(r.must_change_password),
+    lastLoginAt: r.last_login_at || null,
   }));
 
   const nowMs = Date.now();
@@ -1579,13 +1588,15 @@ export function saveDb(db, storefrontEvent) {
   try {
     // 1. Users
     const insUser = conn.prepare(`
-      INSERT INTO users (id, email, phone, name, role, tier, referral_code, address, password_hash, vouchers_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, email, phone, name, role, tier, referral_code, address, password_hash, vouchers_json, created_at,
+        locked, must_change_password, last_login_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         email = excluded.email, phone = excluded.phone, name = excluded.name,
         role = excluded.role, tier = excluded.tier, referral_code = excluded.referral_code,
         address = excluded.address, password_hash = excluded.password_hash,
-        vouchers_json = excluded.vouchers_json
+        vouchers_json = excluded.vouchers_json, locked = excluded.locked,
+        must_change_password = excluded.must_change_password, last_login_at = excluded.last_login_at
     `);
     const userIds = [];
     for (const u of db.users || []) {
@@ -1601,7 +1612,10 @@ export function saveDb(db, storefrontEvent) {
         u.address || '',
         u.passwordHash || '',
         JSON.stringify(u.vouchers || []),
-        u.createdAt || now
+        u.createdAt || now,
+        u.locked ? 1 : 0,
+        u.mustChangePassword ? 1 : 0,
+        u.lastLoginAt || null
       );
     }
     if (userIds.length > 0) {

@@ -176,6 +176,12 @@ export function CartDrawer() {
                           </button>
                         </div>
 
+                        {products.length > 0 && !fullProd && (
+                          <p className="mt-1 text-[12.5px] font-semibold text-red-700">
+                            {vi ? 'Món này đã ngừng bán, hãy bỏ khỏi giỏ.' : 'No longer sold. Please remove it.'}
+                          </p>
+                        )}
+
                         {/* Color Badge + Inline Size Switcher */}
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12px]">
                           <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F4F5F7] px-2 py-0.5 font-medium text-[#141722]">
