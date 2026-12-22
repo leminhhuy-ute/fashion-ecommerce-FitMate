@@ -23,7 +23,8 @@ import {
 import { useApp } from '../context/AppContext';
 import { FitMateLogo } from './FitMateLogo';
 import { NotificationBell } from './NotificationBell';
-import { getSnowEnabled, toggleSnowEnabled } from './HolidaySnowfall';
+import { getSnowEnabled, isSnowSeason, toggleSnowEnabled } from './HolidaySnowfall';
+import { matchesSearch } from '../lib/searchText';
 import { STUDIO_PRIMARY_TABS, isStudioRoute } from './StudioHubShell';
 import { formatVnd } from '../lib/api';
 import type { AppLang } from '../lib/i18n';
@@ -259,7 +260,7 @@ function getMegaMenus(vi: boolean): Record<
  *     Logo · NAM · NỮ · PHỤ KIỆN · VIDEO REVIEW · PHỐI ĐỒ · THỬ ĐỒ AI · TỦ ĐỒ ∨ · Search · Account · Wishlist · Cart
  */
 export function Navbar() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const {
     meta,
@@ -300,12 +301,9 @@ export function Navbar() {
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
 
   const liveSearchMatches = React.useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q) return [];
+    if (!searchText.trim()) return [];
     return products
-      .filter((p) =>
-        `${p.name} ${p.brand || ''} ${p.subCategory} ${p.colorLabel} ${p.sku}`.toLowerCase().includes(q)
-      )
+      .filter((p) => matchesSearch(`${p.name} ${p.brand || ''} ${p.subCategory} ${p.colorLabel} ${p.sku}`, searchText))
       .slice(0, 6);
   }, [products, searchText]);
 
@@ -317,6 +315,11 @@ export function Navbar() {
     setSearchOpen(false);
     setMobileOpen(false);
   }, [pathname]);
+
+  // The box always shows the search the catalog is running, and is empty when there is none
+  useEffect(() => {
+    setSearchText(new URLSearchParams(search).get('q') ?? '');
+  }, [pathname, search]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -351,6 +354,8 @@ export function Navbar() {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const q = searchText.trim();
+    setSearchOpen(false);
+    setMobileOpen(false);
     navigate(q ? `/shop?q=${encodeURIComponent(q)}` : '/shop');
   };
 
@@ -432,15 +437,17 @@ export function Navbar() {
 
           {/* Snowfall, order tracking and language */}
           <div className="flex flex-1 items-center justify-end gap-4 xl:gap-6">
-            <button
-              type="button"
-              onClick={() => setSnowOn(toggleSnowEnabled())}
-              aria-pressed={snowOn}
-              className={`inline-flex cursor-pointer items-center gap-1.5 transition hover:text-[#FFD95C] ${snowOn ? '' : 'text-white/60'}`}
-            >
-              <Snowflake aria-hidden="true" className={`h-3 w-3 ${snowOn ? 'text-[#FFD95C]' : ''}`} />
-              {vi ? 'Tuyết Noel' : 'Holiday snow'}
-            </button>
+            {isSnowSeason() && (
+              <button
+                type="button"
+                onClick={() => setSnowOn(toggleSnowEnabled())}
+                aria-pressed={snowOn}
+                className={`inline-flex cursor-pointer items-center gap-1.5 transition hover:text-[#FFD95C] ${snowOn ? '' : 'text-white/60'}`}
+              >
+                <Snowflake aria-hidden="true" className={`h-3 w-3 ${snowOn ? 'text-[#FFD95C]' : ''}`} />
+                {vi ? 'Tuyết Noel' : 'Holiday snow'}
+              </button>
+            )}
             <Link
               to="/orders"
               className={`transition hover:text-[#FFD95C] ${pathname === '/orders' ? 'font-semibold text-white' : ''}`}
@@ -830,7 +837,7 @@ export function Navbar() {
                   <div className="rounded-xl bg-[#141722] p-3 mb-1.5 text-white">
                     <p className="font-heading text-[14px] font-extrabold truncate">{user.name}</p>
                     <p className="text-[11.5px] font-semibold text-amber-300">
-                      {user.tier} · {credits?.loyaltyPoints ?? 120} {vi ? 'điểm FitPoint' : 'FitPoints'}
+                      {user.tier} · {credits?.loyaltyPoints ?? 0} {vi ? 'điểm FitPoint' : 'FitPoints'}
                     </p>
                   </div>
                   <Link
@@ -1073,15 +1080,17 @@ export function Navbar() {
               <span>{vi ? 'VN' : 'EN'}</span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setSnowOn(toggleSnowEnabled())}
-            aria-pressed={snowOn}
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E4E7F1] px-3 py-2 text-sm font-medium ${snowOn ? 'text-[#2F45C5]' : 'text-[#565E70]'}`}
-          >
-            <Snowflake aria-hidden="true" className="h-4 w-4" />
-            {vi ? 'Tuyết Noel' : 'Holiday snow'}
-          </button>
+          {isSnowSeason() && (
+            <button
+              type="button"
+              onClick={() => setSnowOn(toggleSnowEnabled())}
+              aria-pressed={snowOn}
+              className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E4E7F1] px-3 py-2 text-sm font-medium ${snowOn ? 'text-[#2F45C5]' : 'text-[#565E70]'}`}
+            >
+              <Snowflake aria-hidden="true" className="h-4 w-4" />
+              {vi ? 'Tuyết Noel' : 'Holiday snow'}
+            </button>
+          )}
 
           {/* Mobile Search */}
           <form onSubmit={handleSearchSubmit} className="flex gap-2">

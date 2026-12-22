@@ -1,15 +1,22 @@
 import { hasBuyableVariant } from '../lib/variants';
 import { catalogDate, collections } from '../../server/services/catalogPages.mjs';
-import { useState, useMemo, useEffect } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, RotateCcw, X, Play, LayoutGrid, Columns3, ChevronDown, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
 import { api, formatVnd } from '../lib/api';
+import { matchesSearch } from '../lib/searchText';
+import { useDismiss } from '../lib/useDismiss';
 
 const SIZES = ['all', 'S', 'M', 'L', 'XL', '39', '40', '41', '42', 'Free'];
 
-const FILTER_SESSION_KEY = 'fitmate_shop_filters_v53';
+// Old links used the English names
+const urlGender = (params: URLSearchParams) =>
+  ({ male: 'nam', female: 'nu' } as Record<string, string>)[params.get('gender') || ''] ?? params.get('gender');
+const urlCategory = (params: URLSearchParams) => params.get('category') === 'shoes' ? 'footwear' : params.get('category');
+
+const FILTER_SESSION_KEY = 'fitmate_shop_filters_v54';
 
 /**
  * FitMate 5.3 Catalog Page (100% Real 122-Item Vietnamese Fashion Catalog + TikTok/Shorts Video Filter)
@@ -18,12 +25,12 @@ const FILTER_SESSION_KEY = 'fitmate_shop_filters_v53';
  */
 export function ShopPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { pathname } = useLocation();
+  const { pathname, search, key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
   const collection = Object.hasOwn(collections, pathname) ? collections[pathname] : undefined;
-  const { products, wishlistIds, lang, setProfileModalOpen } = useApp();
+  const { products, loading, wishlistIds, lang, setProfileModalOpen } = useApp();
   const vi = lang === 'vi';
-  const [smartMatchIds, setSmartMatchIds] = useState<string[] | null>(null);
-  const [smartChips, setSmartChips] = useState<string[]>([]);
+  const [smart, setSmart] = useState<{ query: string; ids: string[] | null; chips: string[] } | null>(null);
 
   const GENDERS = [
     { key: 'all', label: vi ? 'Tất cả' : 'All' },
@@ -72,46 +79,37 @@ export function ShopPage() {
     { key: 'pink', label: vi ? 'Hồng' : 'Pink', hex: '#E5B8C0' },
     { key: 'orange', label: vi ? 'Cam' : 'Orange', hex: '#F0643B' },
     { key: 'espresso', label: vi ? 'Nâu' : 'Brown', hex: '#5C4E43' },
+    { key: 'purple', label: vi ? 'Tím' : 'Purple', hex: '#8E7BB5' },
   ];
 
+  // Going back to the catalog (or reloading it) brings back the filters it had. Any other visit starts from the link.
   const saved = useMemo(() => {
     try {
-      const raw = sessionStorage.getItem(FILTER_SESSION_KEY);
-      return raw ? JSON.parse(raw) : {};
+      const last = JSON.parse(sessionStorage.getItem(FILTER_SESSION_KEY) || '{}');
+      return navigationType === 'POP' && last.url === pathname + search ? last : {};
     } catch {
       return {};
     }
   }, []);
 
-  const hasUrlFilter = Boolean(collection) ||
-    searchParams.has('gender') ||
-    searchParams.has('category') ||
-    searchParams.has('sub') ||
-    searchParams.has('occasion') ||
-    searchParams.has('brand') ||
-    searchParams.has('promo') ||
-    searchParams.has('hasVideo') ||
-    searchParams.has('wishlist') ||
-    searchParams.has('q');
-
-  const [query, setQuery] = useState<string>(searchParams.get('q') ?? (hasUrlFilter ? '' : saved.query ?? ''));
-  const [gender, setGender] = useState<string>(searchParams.get('gender') ?? (hasUrlFilter ? 'all' : saved.gender ?? 'all'));
-  const [category, setCategory] = useState<string>(searchParams.get('category') ?? (hasUrlFilter ? 'all' : saved.category ?? 'all'));
-  const [subCategory, setSubCategory] = useState<string>(searchParams.get('sub') ?? 'all');
-  const [occasion, setOccasion] = useState<string>(searchParams.get('occasion') ?? 'all');
-  const [brand, setBrand] = useState<string>(searchParams.get('brand') ?? (hasUrlFilter ? 'all' : saved.brand ?? 'all'));
-  const [size, setSize] = useState<string>(hasUrlFilter ? 'all' : saved.size ?? 'all');
-  const [color, setColor] = useState<string>(hasUrlFilter ? 'all' : saved.color ?? 'all');
-  const [style, setStyle] = useState<string>(hasUrlFilter ? 'all' : saved.style ?? 'all');
-  const [maxPrice, setMaxPrice] = useState<number>(hasUrlFilter ? 1800000 : saved.maxPrice ?? 1800000);
-  const [onlyInStock, setOnlyInStock] = useState<boolean>(hasUrlFilter ? false : saved.onlyInStock ?? false);
-  const [onlyWishlist, setOnlyWishlist] = useState<boolean>(searchParams.get('wishlist') === 'true');
-  const [onlyPromo, setOnlyPromo] = useState<boolean>(searchParams.get('promo') === 'true');
-  const [onlyVideo, setOnlyVideo] = useState<boolean>(searchParams.get('hasVideo') === 'true');
+  const [query, setQuery] = useState<string>(saved.query ?? searchParams.get('q') ?? '');
+  const [gender, setGender] = useState<string>(saved.gender ?? urlGender(searchParams) ?? 'all');
+  const [category, setCategory] = useState<string>(saved.category ?? urlCategory(searchParams) ?? 'all');
+  const [subCategory, setSubCategory] = useState<string>(saved.subCategory ?? searchParams.get('sub') ?? 'all');
+  const [occasion, setOccasion] = useState<string>(saved.occasion ?? searchParams.get('occasion') ?? 'all');
+  const [brand, setBrand] = useState<string>(saved.brand ?? searchParams.get('brand') ?? 'all');
+  const [size, setSize] = useState<string>(saved.size ?? 'all');
+  const [color, setColor] = useState<string>(saved.color ?? 'all');
+  const [style, setStyle] = useState<string>(saved.style ?? 'all');
+  const [maxPrice, setMaxPrice] = useState<number>(saved.maxPrice ?? 1800000);
+  const [onlyInStock, setOnlyInStock] = useState<boolean>(saved.onlyInStock ?? false);
+  const [onlyWishlist, setOnlyWishlist] = useState<boolean>(saved.onlyWishlist ?? searchParams.get('wishlist') === 'true');
+  const [onlyPromo, setOnlyPromo] = useState<boolean>(saved.onlyPromo ?? searchParams.get('promo') === 'true');
+  const [onlyVideo, setOnlyVideo] = useState<boolean>(saved.onlyVideo ?? searchParams.get('hasVideo') === 'true');
   const [sortBy, setSortBy] = useState<'balanced' | 'personalFit' | 'bestseller' | 'newest' | 'outfitValue' | 'priceAsc' | 'priceDesc'>(
-    (searchParams.get('sort') as any) ?? saved.sortBy ?? 'balanced'
+    saved.sortBy ?? (searchParams.get('sort') as any) ?? 'balanced'
   );
-  const [visibleCount, setVisibleCount] = useState<number>(24);
+  const [visibleCount, setVisibleCount] = useState<number>(saved.visibleCount ?? 24);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [gridCols, setGridCols] = useState<3 | 4>(3);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -125,10 +123,14 @@ export function ShopPage() {
   const toggleSection = (key: string) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
 
+  const handledKey = useRef(locationKey);
+  const ownSearch = useRef<string | null>(null);
+  useDismiss(drawerOpen, () => setDrawerOpen(false));
+
   // Scroll restoration when returning to /shop from a product detail page
   useEffect(() => {
     const savedScroll = Number(sessionStorage.getItem('fitmate_shop_scroll') || 0);
-    if (savedScroll > 120) {
+    if (navigationType === 'POP' && saved.url && savedScroll > 120) {
       window.requestAnimationFrame(() => {
         window.scrollTo({ top: savedScroll, behavior: 'instant' as ScrollBehavior });
       });
@@ -142,10 +144,8 @@ export function ShopPage() {
 
   // Sync cleanly whenever user clicks a Mega-Menu or top-bar category/video link
   useEffect(() => {
-    const rawG = searchParams.get('gender');
-    const g = rawG === 'male' ? 'nam' : rawG === 'female' ? 'nu' : rawG;
-    const rawC = searchParams.get('category');
-    const c = rawC === 'shoes' ? 'footwear' : rawC;
+    const g = urlGender(searchParams);
+    const c = urlCategory(searchParams);
     const sub = searchParams.get('sub');
     const occ = searchParams.get('occasion');
     const br = searchParams.get('brand');
@@ -155,7 +155,14 @@ export function ShopPage() {
     const pr = searchParams.get('promo') === 'true';
     const hv = searchParams.get('hasVideo') === 'true';
 
-    if (searchParams.toString().length > 0) {
+    if (handledKey.current !== locationKey) {
+      handledKey.current = locationKey;
+      // Our own update of ?q= while typing: the filters already match it
+      if (ownSearch.current === searchParams.toString()) {
+        ownSearch.current = null;
+        return;
+      }
+      ownSearch.current = null;
       setGender(g || 'all');
       setCategory(c || 'all');
       setSubCategory(sub || 'all');
@@ -165,15 +172,32 @@ export function ShopPage() {
       setOnlyWishlist(wl);
       setOnlyPromo(pr);
       setOnlyVideo(hv);
-      if (s && ['balanced', 'personalFit', 'newest', 'bestseller', 'outfitValue', 'priceAsc', 'priceDesc'].includes(s)) {
-        setSortBy(s as any);
-      }
+      setSortBy(s && ['balanced', 'personalFit', 'newest', 'bestseller', 'outfitValue', 'priceAsc', 'priceDesc'].includes(s)
+        ? s as any : 'balanced');
+      setOnlyInStock(false);
+      setVisibleCount(24);
       setSize('all');
       setColor('all');
       setStyle('all');
       setMaxPrice(1800000);
     }
-  }, [searchParams]);
+  }, [searchParams, locationKey]);
+
+  // Keep ?q= in step with this page's search box, so the header box, the title and shared links agree with it
+  useEffect(() => {
+    const clean = query.trim();
+    if (clean === (searchParams.get('q') ?? '')) return;
+    const timer = window.setTimeout(() => {
+      // A link was followed in the meantime: that visit decides the filters
+      if (window.location.search !== search) return;
+      const next = new URLSearchParams(searchParams);
+      if (clean) next.set('q', clean);
+      else next.delete('q');
+      ownSearch.current = next.toString();
+      setSearchParams(next, { replace: true, preventScrollReset: true });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query, searchParams, search]);
 
   const brands = useMemo(() => {
     const set = new Set<string>();
@@ -215,51 +239,43 @@ export function ShopPage() {
     try {
       sessionStorage.setItem(
         FILTER_SESSION_KEY,
-        JSON.stringify({ query, gender, category, brand, size, color, style, maxPrice, onlyInStock, sortBy })
+        JSON.stringify({
+          url: pathname + search, query, gender, category, subCategory, occasion, brand, size, color, style,
+          maxPrice, onlyInStock, onlyWishlist, onlyPromo, onlyVideo, sortBy, visibleCount,
+        })
       );
     } catch {}
-    setVisibleCount(24);
-  }, [query, gender, category, subCategory, occasion, brand, size, color, style, maxPrice, onlyInStock, onlyWishlist, onlyPromo, onlyVideo, sortBy]);
+  }, [visibleCount, pathname, search, query, gender, category, subCategory, occasion, brand, size, color, style, maxPrice, onlyInStock, onlyWishlist, onlyPromo, onlyVideo, sortBy]);
 
   // Natural-Language Smart Search (e.g. "áo nam đi biển dưới 350k", "đồ nữ công sở ống rộng")
+  const cleanQuery = query.trim();
+  const isNaturalIntent = cleanQuery.length >= 3 &&
+    (cleanQuery.includes(' ') || /\d{2,4}k|dưới|trên|nam|nữ|công sở|biển|hẹn hò|ống rộng/i.test(cleanQuery));
   useEffect(() => {
-    const clean = query.trim();
-    if (clean.length < 3) {
-      setSmartMatchIds(null);
-      setSmartChips([]);
-      return;
-    }
-    const isNaturalIntent =
-      clean.includes(' ') || /\d{2,4}k|dưới|trên|đi |nam|nữ|công sở|biển|hẹn hò|ống rộng/i.test(clean);
-    if (!isNaturalIntent) {
-      setSmartMatchIds(null);
-      setSmartChips([]);
-      return;
-    }
+    if (!isNaturalIntent) return;
     let cancelled = false;
     const t = window.setTimeout(() => {
       api
-        .smartSearchProducts(clean)
+        .smartSearchProducts(cleanQuery)
         .then((res) => {
           if (cancelled) return;
-          if (res.chips.length > 0 || res.products.length > 0) {
-            setSmartMatchIds(res.products.map((p: any) => p.id));
-            setSmartChips(res.chips || []);
-          } else {
-            setSmartMatchIds(null);
-            setSmartChips([]);
-          }
+          const understood = res.chips.length > 0 || res.products.length > 0;
+          setSmart({ query: cleanQuery, ids: understood ? res.products.map((p: any) => p.id) : null, chips: res.chips || [] });
         })
-        .catch(() => {});
+        .catch(() => { if (!cancelled) setSmart({ query: cleanQuery, ids: null, chips: [] }); });
     }, 240);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [query]);
+  }, [cleanQuery, isNaturalIntent]);
+  const smartResult = isNaturalIntent && smart?.query === cleanQuery ? smart : null;
+  const smartPending = isNaturalIntent && !smartResult;
+  const smartMatchIds = smartResult?.ids ?? null;
+  const smartChips = smartResult?.chips ?? [];
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     const smartRankMap = smartMatchIds ? new Map(smartMatchIds.map((id, idx) => [id, idx])) : null;
     let list = products.filter((p) => {
       if (collection && (!p.occasions.includes(collection.occasion) || !hasBuyableVariant(p) ||
@@ -304,8 +320,7 @@ export function ShopPage() {
           if (!smartRankMap.has(p.id)) return false;
         } else {
           const colorNames = (p.colorOptions || []).map((o) => o.label).join(' ');
-          const hay = `${p.name} ${p.brand || ''} ${p.sku} ${p.subCategory} ${p.colorLabel} ${colorNames} ${p.material}`.toLowerCase();
-          if (!hay.includes(q)) return false;
+          if (!matchesSearch(`${p.name} ${p.brand || ''} ${p.sku} ${p.subCategory} ${p.colorLabel} ${colorNames} ${p.material}`, q)) return false;
         }
       }
       return true;
@@ -366,6 +381,7 @@ export function ShopPage() {
   ]);
 
   const resetFilters = () => {
+    setVisibleCount(24);
     setQuery('');
     setGender('all');
     setCategory('all');
@@ -381,11 +397,12 @@ export function ShopPage() {
     setOnlyPromo(false);
     setOnlyVideo(false);
     setSortBy('balanced');
-    setSearchParams({});
+    if (search) setSearchParams({});
   };
 
   const pageHeading = useMemo(() => {
     if (collection) return vi ? collection.title : collection.titleEn;
+    if (query.trim()) return vi ? `Kết quả cho “${query.trim()}”` : `Results for “${query.trim()}”`;
     if (onlyWishlist) return vi ? 'Sản phẩm đã lưu yêu thích' : 'Saved Wishlist';
     if (onlyVideo && gender === 'all' && category === 'all') {
       return vi ? 'Góc Mặc Đẹp — Sản Phẩm Có Video Lên Dáng' : 'Style In Motion — Video Lookbooks';
@@ -406,7 +423,7 @@ export function ShopPage() {
       return gender === 'all' ? catLabel : `${gLabel} · ${catLabel}`;
     }
     return gLabel;
-  }, [collection, onlyWishlist, onlyVideo, onlyPromo, gender, subCategory, brand, category, vi]);
+  }, [collection, query, onlyWishlist, onlyVideo, onlyPromo, gender, subCategory, brand, category, vi]);
 
   const activeChips: Array<{ label: string; onClear: () => void }> = [];
   if (gender !== 'all') activeChips.push({ label: GENDERS.find((g) => g.key === gender)?.label || gender, onClear: () => setGender('all') });
@@ -414,8 +431,17 @@ export function ShopPage() {
   if (subCategory !== 'all') activeChips.push({ label: subCategory, onClear: () => setSubCategory('all') });
   if (occasion !== 'all') activeChips.push({ label: OCCASIONS.find((o) => o.key === occasion)?.label || occasion, onClear: () => setOccasion('all') });
   if (brand !== 'all') activeChips.push({ label: `${vi ? 'Dòng' : 'Line'}: ${brand}`, onClear: () => setBrand('all') });
+  if (query.trim()) activeChips.push({ label: `${vi ? 'Từ khóa' : 'Search'}: ${query.trim()}`, onClear: () => setQuery('') });
+  if (size !== 'all') activeChips.push({ label: `Size ${size}`, onClear: () => setSize('all') });
+  if (color !== 'all') activeChips.push({ label: COLORS.find((c) => c.key === color)?.label || color, onClear: () => setColor('all') });
+  if (style !== 'all') activeChips.push({ label: STYLES.find((s) => s.key === style)?.label || style, onClear: () => setStyle('all') });
+  if (maxPrice < 1800000) activeChips.push({ label: `${vi ? 'Tối đa' : 'Up to'} ${formatVnd(maxPrice)}`, onClear: () => setMaxPrice(1800000) });
+  if (onlyInStock) activeChips.push({ label: vi ? 'Còn hàng' : 'In stock', onClear: () => setOnlyInStock(false) });
+  if (onlyWishlist) activeChips.push({ label: vi ? 'Đã lưu yêu thích' : 'Wishlist', onClear: () => setOnlyWishlist(false) });
   if (onlyVideo) activeChips.push({ label: vi ? 'Có Video Review' : 'Has Video Review', onClear: () => setOnlyVideo(false) });
   if (onlyPromo) activeChips.push({ label: vi ? 'Đang ưu đãi' : 'On Sale', onClear: () => setOnlyPromo(false) });
+
+  const hasOtherFilters = activeChips.length > (query.trim() ? 1 : 0) || Boolean(collection);
 
   const categoryBanner = useMemo(() => {
     if (gender === 'nu') {
@@ -570,6 +596,7 @@ export function ShopPage() {
               <div>
                 <label className="text-[12px] font-bold text-[#596070]">{vi ? 'Dòng sản phẩm FITMATE' : 'FITMATE Line'}</label>
                 <select
+                  aria-label={vi ? 'Dòng sản phẩm' : 'Line'}
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
                   className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#141722]"
@@ -584,6 +611,7 @@ export function ShopPage() {
             <div>
               <label className="text-[12px] font-bold text-[#596070]">{vi ? 'Nhu cầu mặc' : 'Occasion'}</label>
               <select
+                aria-label={vi ? 'Nhu cầu mặc' : 'Occasion'}
                 value={occasion}
                 onChange={(e) => setOccasion(e.target.value)}
                 className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#141722]"
@@ -596,6 +624,7 @@ export function ShopPage() {
             <div>
               <label className="text-[12px] font-bold text-[#596070]">{vi ? 'Phong cách' : 'Style'}</label>
               <select
+                aria-label={vi ? 'Phong cách' : 'Style'}
                 value={style}
                 onChange={(e) => setStyle(e.target.value)}
                 className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#141722]"
@@ -623,6 +652,7 @@ export function ShopPage() {
             step={50000}
             value={maxPrice}
             onChange={(e) => setMaxPrice(Number(e.target.value))}
+            aria-label={vi ? 'Khoảng giá tối đa' : 'Max price'}
             className="fm-range mt-2.5 w-full"
           />
         </div>
@@ -681,7 +711,7 @@ export function ShopPage() {
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
       {/* Contextual Collection Hero Banner Strip */}
-      <div className="relative mb-3 w-full overflow-hidden rounded-xl bg-[#11131A] sm:mb-5 sm:h-40">
+      <div data-snow className="relative mb-3 w-full overflow-hidden rounded-xl bg-[#11131A] sm:mb-5 sm:h-40">
         <img
           src={categoryBanner.src}
           alt={pageHeading}
@@ -790,7 +820,7 @@ export function ShopPage() {
             <span>{vi ? 'Bộ lọc' : 'Filters'}</span>
           </button>
 
-          <div className="relative flex-1 sm:flex-initial">
+          <div className="relative order-last w-full sm:order-none sm:w-auto">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#596070]" />
             <input
               value={query}
@@ -913,15 +943,38 @@ export function ShopPage() {
 
         <div className="lg:col-span-9">
           {filtered.length === 0 ? (
-            <div className="rounded-2xl border border-[#E4E7F1] bg-white p-12 text-center">
-              <p className="font-heading text-[19px] font-bold text-[#222637]">
-                {vi ? 'Chưa có sản phẩm khớp với bộ lọc hiện tại' : 'No products match current filters'}
+            loading || smartPending ? (
+              <p role="status" className="py-16 text-center text-[14.5px] text-[#5A6075]">
+                {vi ? 'Đang tìm sản phẩm…' : 'Searching…'}
               </p>
-              <p className="mt-1.5 text-[14.5px] text-[#5A6075]">
-                {vi
-                  ? 'Bạn hãy thử chọn kích cỡ khác hoặc mở rộng khoảng giá để xem thêm mẫu.'
-                  : 'Try broadening your size, brand, or price filters.'}
+            ) : (
+            <div className="rounded-2xl border border-[#E4E7F1] bg-white px-5 py-12 text-center sm:px-12">
+              <p className="break-words font-heading text-[19px] font-bold text-[#222637]">
+                {query.trim()
+                  ? vi ? `Không tìm thấy sản phẩm cho “${query.trim()}”` : `No products found for “${query.trim()}”`
+                  : vi ? 'Chưa có sản phẩm khớp với bộ lọc hiện tại' : 'No products match current filters'}
               </p>
+              <p className="mx-auto mt-1.5 max-w-[56ch] text-[14.5px] text-[#5A6075]">
+                {query.trim() && (vi
+                  ? 'Bạn hãy kiểm tra lại chính tả hoặc thử từ khóa ngắn hơn. '
+                  : 'Check the spelling or try a shorter keyword. ')}
+                {hasOtherFilters
+                  ? vi
+                    ? 'Bỏ bớt bộ lọc, chọn kích cỡ khác hoặc mở rộng khoảng giá cũng giúp xem thêm mẫu.'
+                    : 'Removing filters, changing the size or raising the price limit also shows more items.'
+                  : null}
+              </p>
+              {query.trim() && (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <span className="text-[13px] text-[#5A6075]">{vi ? 'Thử tìm:' : 'Try:'}</span>
+                  {['Áo polo', 'Áo sơ mi', 'Quần jeans', 'Sneaker', 'Túi đeo chéo'].map((keyword) => (
+                    <button key={keyword} type="button" onClick={() => { setSearchParams({ q: keyword }); }}
+                      className="min-h-[36px] cursor-pointer rounded-full border border-[#D1D5DB] bg-white px-3.5 text-[13px] font-semibold text-[#141722] hover:border-[#141722]">
+                      {keyword}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={resetFilters}
@@ -930,6 +983,7 @@ export function ShopPage() {
                 {vi ? 'Xem toàn bộ sản phẩm' : 'View all products'}
               </button>
             </div>
+            )
           ) : (
             <>
               <div

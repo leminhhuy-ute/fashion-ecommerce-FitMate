@@ -1,8 +1,9 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Scale, X, ShoppingBag, Star, Trash2, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatVnd } from '../lib/api';
+import { useDismiss } from '../lib/useDismiss';
 
 export function CompareDrawer() {
   const {
@@ -18,10 +19,13 @@ export function CompareDrawer() {
   } = useApp();
 
   const vi = lang === 'vi';
+  const { pathname } = useLocation();
 
   const compareProducts = compareIds
     .map((id) => products.find((p) => p.id === id))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+  useDismiss(compareOpen && compareProducts.length > 0, () => setCompareOpen(false));
 
   if (compareProducts.length === 0) return null;
 
@@ -29,7 +33,7 @@ export function CompareDrawer() {
     <>
       {/* Compact Floating Compare Pill (Bottom-Left — Zero collision with Sticky Buy Bar or Right Support Button) */}
       {!compareOpen && (
-        <div className="fixed bottom-20 left-4 z-40 md:bottom-6 md:left-6">
+        <div className={`fixed left-4 z-40 md:bottom-6 md:left-6 ${pathname.startsWith('/product/') ? 'bottom-36' : 'bottom-20'}`}>
           <div className="flex items-center gap-2.5 rounded-full border border-[#141722]/15 bg-[#141722] pl-3 pr-2 py-2 text-white shadow-2xl">
             <div className="flex -space-x-2">
               {compareProducts.map((p) => (

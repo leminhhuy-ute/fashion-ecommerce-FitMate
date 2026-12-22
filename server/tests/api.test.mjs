@@ -1707,3 +1707,14 @@ test('Bank transfer order waits for payment, stays private, and only staff or th
   const cod = await post('/api/orders', { items, customer });
   assert.equal((await req(`/api/orders/${cod.json.order.id}/transfer?phone=${customer.phone}`)).status, 400);
 });
+
+test('Smart search reads unaccented Vietnamese and treats a named color as a requirement', async () => {
+  const search = async (q) => (await req(`/api/products/smart-search?q=${encodeURIComponent(q)}`)).json;
+  const ids = (result) => result.products.map((item) => item.id).sort();
+  const accented = await search('áo polo nam');
+  assert.ok(accented.products.length > 0);
+  assert.deepEqual(ids(await search('ao polo nam')), ids(accented));
+  const red = await search('áo đỏ');
+  assert.ok(red.products.length > 0);
+  assert.ok(red.products.every((item) => item.variants.some((variant) => /đỏ/i.test(variant.color))));
+});

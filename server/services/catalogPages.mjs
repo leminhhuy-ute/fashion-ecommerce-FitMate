@@ -1,4 +1,4 @@
-export const DEFAULT_SITE_ORIGIN = 'https://ct-thanhdo.tailc72a22.ts.net';
+export const DEFAULT_SITE_ORIGIN = 'https://fitmate-fashion.vercel.app';
 
 export const collections = {
   '/do-di-hoc-duoi-500k': {

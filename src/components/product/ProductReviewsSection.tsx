@@ -99,6 +99,16 @@ export function ProductReviewsSection({
       </div>
 
       {/* 3-Column Uniqlo / Shopee Mall Summary: Rating Score + Star Breakdown + Visual Fit Scale */}
+      {reviews.length === 0 ? (
+        <div className="rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] px-5 py-8 text-center">
+          <p className="font-heading text-[16px] font-bold text-[#141722]">
+            {vi ? 'Sản phẩm chưa có đánh giá' : 'No reviews yet'}
+          </p>
+          <p className="mt-1 text-[14px] text-[#596070]">
+            {vi ? 'Hãy là người đầu tiên chia sẻ về chất vải và độ vừa.' : 'Be the first to share how it fits and feels.'}
+          </p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 gap-6 rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] p-5 lg:grid-cols-12 items-center">
         <div className="lg:col-span-3 flex items-center gap-4 border-b lg:border-b-0 lg:border-r border-[#E5E7EB] pb-4 lg:pb-0 lg:pr-5">
           <div className="text-center">
@@ -107,7 +117,7 @@ export function ProductReviewsSection({
             </p>
             <div className="mt-1.5 flex items-center justify-center gap-0.5 text-amber-400">
               {[1, 2, 3, 4, 5].map((st) => (
-                <Star key={st} className="h-4 w-4 fill-amber-400" />
+                <Star key={st} className={`h-4 w-4 ${st <= Math.round(product.rating) ? 'fill-amber-400' : 'text-[#D1D5DB]'}`} />
               ))}
             </div>
             <p className="mt-1 text-[12px] font-semibold text-[#596070]">
@@ -127,7 +137,7 @@ export function ProductReviewsSection({
 
         <div className="lg:col-span-4 space-y-1.5 border-b lg:border-b-0 lg:border-r border-[#E5E7EB] pb-4 lg:pb-0 lg:pr-5">
           {starCounts.map(({ star, count }) => {
-            const pct = reviews.length > 0 ? Math.round((count / totalRev) * 100) : star === 5 ? 88 : star === 4 ? 12 : 0;
+            const pct = Math.round((count / totalRev) * 100);
             return (
               <div key={star} className="flex items-center gap-2.5 text-[12px]">
                 <span className="w-11 shrink-0 font-bold text-[#141722]">{star} Sao</span>
@@ -170,6 +180,7 @@ export function ProductReviewsSection({
           </div>
         </div>
       </div>
+      )}
 
       {/* Submit Review Form */}
       {showReviewForm && (
@@ -229,6 +240,8 @@ export function ProductReviewsSection({
                 <option value={5}>5 Sao — Rất hài lòng</option>
                 <option value={4}>4 Sao — Tốt</option>
                 <option value={3}>3 Sao — Bình thường</option>
+                <option value={2}>2 Sao — Chưa hài lòng</option>
+                <option value={1}>1 Sao — Rất không hài lòng</option>
               </select>
             </div>
             <div>

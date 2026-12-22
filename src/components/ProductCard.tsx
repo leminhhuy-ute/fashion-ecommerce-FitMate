@@ -94,7 +94,7 @@ export function ProductCard({ product }: { product: Product }) {
   return (
     <Link to={productLink} className={`group flex flex-col ${outOfStock ? 'opacity-65' : ''}`}>
       {/* Clean Borderless 4:5 Studio Image Container (Editorial Anti-Clutter) */}
-      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-[#F4F4F2]">
+      <div data-snow className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-[#F4F4F2]">
         <img
           src={activeOpt.image || targetProduct.image}
           alt={`${targetProduct.name} - ${activeOpt.label}`}

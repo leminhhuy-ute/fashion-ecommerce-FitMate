@@ -359,7 +359,7 @@ export function VirtualFittingPage() {
                       key={slot.key}
                       className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F8F9FB] p-3"
                     >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-0">
                         <img
                           src={worn.image}
                           alt={worn.name}
@@ -375,7 +375,7 @@ export function VirtualFittingPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex shrink-0 items-center gap-2 max-sm:w-full">
                         {prod && prod.variants?.length > 0 && (
                           <div className="flex items-center gap-1">
                             {prod.variants.slice(0, 5).map((v) => {
@@ -415,7 +415,7 @@ export function VirtualFittingPage() {
                         <button
                           type="button"
                           onClick={() => setFittingSelection((prev) => ({ ...prev, [slot.key]: null }))}
-                          className="p-1 text-[#6B7280] hover:text-red-600 cursor-pointer"
+                          className="p-1 text-[#6B7280] hover:text-red-600 cursor-pointer max-sm:ml-auto"
                           aria-label={`Tháo ${worn.name}`}
                         >
                           <X className="h-4 w-4" />
@@ -438,11 +438,11 @@ export function VirtualFittingPage() {
                     onClick={handleAddAllWornToCart}
                     className="btn-primary flex w-full items-center justify-center gap-2 text-[14px] cursor-pointer"
                   >
-                    <ShoppingBag className="h-4 w-4" />
-                    <span>
+                    <ShoppingBag className="h-4 w-4 shrink-0" />
+                    <span className="whitespace-nowrap">
                       {wornShopItems.length > 1
-                        ? `Thêm cả bộ ${wornShopItems.length} món vào giỏ (${formatVnd(totalShopPrice)})`
-                        : `Thêm vào giỏ hàng (${formatVnd(totalShopPrice)})`}
+                        ? `Thêm cả ${wornShopItems.length} món · ${formatVnd(totalShopPrice)}`
+                        : `Thêm vào giỏ · ${formatVnd(totalShopPrice)}`}
                     </span>
                   </button>
                   <div className="grid grid-cols-2 gap-2">

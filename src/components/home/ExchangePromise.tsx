@@ -15,7 +15,7 @@ const STEPS_EN = [
 
 export function ExchangePromise({ vi }: { vi: boolean }) {
   return (
-    <section className="overflow-hidden bg-[#FFD95C]">
+    <section data-snow className="overflow-hidden bg-[#FFD95C]">
       <div className="grid items-center gap-y-10 py-14 lg:grid-cols-5 lg:py-[4vw]">
         <div className="relative order-last mx-5 flex items-end justify-between lg:order-first lg:col-span-2 xl:mx-8" aria-hidden="true">
           {[

@@ -14,7 +14,13 @@ const FLAKES = Array.from({ length: 24 }, (_, i) => {
   return { id: i, leftPct, size, duration, delay, drift, opacity, isStar };
 });
 
+/** The snow is a Christmas decoration: 1 December to 5 January. */
+export function isSnowSeason(date = new Date()): boolean {
+  return date.getMonth() === 11 || (date.getMonth() === 0 && date.getDate() <= 5);
+}
+
 export function getSnowEnabled(): boolean {
+  if (!isSnowSeason()) return false;
   try {
     const val = localStorage.getItem(STORAGE_KEY);
     if (val !== null) return val === '1';
@@ -34,11 +40,8 @@ export function toggleSnowEnabled(): boolean {
   return next;
 }
 
-/**
- * Ultra-light pointer-events-none Christmas snowfall overlay.
- * GPU-accelerated pure CSS keyframes, toggleable from the Navbar top bar.
- */
-export function HolidaySnowfall() {
+/** Follows the snow switch in the Navbar. */
+export function useSnowEnabled(): boolean {
   const [enabled, setEnabled] = useState<boolean>(() => getSnowEnabled());
 
   useEffect(() => {
@@ -50,7 +53,15 @@ export function HolidaySnowfall() {
     return () => window.removeEventListener('fitmate-snow-change', handler);
   }, []);
 
-  if (!enabled) return null;
+  return enabled;
+}
+
+/**
+ * Ultra-light pointer-events-none Christmas snowfall overlay.
+ * GPU-accelerated pure CSS keyframes, toggleable from the Navbar top bar.
+ */
+export function HolidaySnowfall() {
+  if (!useSnowEnabled()) return null;
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[35] overflow-hidden select-none motion-reduce:hidden">
