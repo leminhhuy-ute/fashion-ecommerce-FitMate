@@ -35,7 +35,6 @@ import {
   Bell,
   Flame,
   Rotate3d,
-  PersonStanding,
 } from 'lucide-react';
 import { api, formatVnd } from '../lib/api';
 import { setPageSeo } from '../lib/seo';
@@ -44,10 +43,7 @@ import { ProductCard } from '../components/ProductCard';
 import { FitFinderModal } from '../components/FitFinderModal';
 import { ProductReviewsSection } from '../components/product/ProductReviewsSection';
 import type { Product, ColorOption, OutfitValueData, ProductReview } from '../types';
-import type { Product3DTab } from '../components/fit3d/Product3DModal';
-
-// 3D viewer (three.js) is loaded only when the shopper opens it, so the product page stays light.
-const Product3DModal = React.lazy(() => import('../components/fit3d/Product3DModal'));
+import { getProductModel } from '../lib/product3d/modelIndex';
 
 type MediaSlide =
   | { type: 'video'; key: string; poster: string }
@@ -80,6 +76,7 @@ export function ProductDetailPage() {
     recordRecentlyViewed,
     notify,
     lang,
+    openView3D,
   } = useApp();
   const vi = lang === 'vi';
 
@@ -104,7 +101,6 @@ export function ProductDetailPage() {
   const [sizeError, setSizeError] = useState<string | null>(null);
   const [showAllOutfits, setShowAllOutfits] = useState(false);
   const [fitFinderOpen, setFitFinderOpen] = useState(false);
-  const [view3D, setView3D] = useState<Product3DTab | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [zoomHover, setZoomHover] = useState(false);
   const [zoomPos, setZoomPos] = useState<{ x: number; y: number }>({ x: 50, y: 50 });
@@ -398,6 +394,7 @@ export function ProductDetailPage() {
   const outOfStock = activeColorTotalStock <= 0;
   const maxSelectableQty = Math.max(1, activeVariant?.stock || 10);
   const wished = wishlistIds.includes(product.id);
+  const model3D = getProductModel(product.id);
   const rv = product.reviewVideo;
   const activeColorLabel = activeColorOpt?.label || product.colorLabel;
   const activeColorHex = activeColorOpt?.hex || product.colorHex;
@@ -651,25 +648,17 @@ export function ProductDetailPage() {
               )}
             </div>
 
-            {/* 3D entry points: 360° viewer (idea 1) and size-aware mannequin (idea 2) */}
-            <div className="grid grid-cols-2 gap-2">
+            {/* 360° 3D view of the Blender-built product model (only for products that have one) */}
+            {model3D && (
               <button
                 type="button"
-                onClick={() => setView3D('spin')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#141722] px-3 py-2.5 text-[12.5px] font-bold text-white transition hover:bg-[#2F45C5] cursor-pointer"
+                onClick={() => openView3D(product)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#141722] px-3 py-2.5 text-[12.5px] font-bold text-white transition hover:bg-[#2F45C5] cursor-pointer"
               >
                 <Rotate3d className="h-4 w-4" />
                 {vi ? 'Xem 3D xoay 360°' : '360° 3D view'}
               </button>
-              <button
-                type="button"
-                onClick={() => setView3D('mannequin')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#141722] px-3 py-2.5 text-[12.5px] font-bold text-[#141722] transition hover:bg-[#F4F4F2] cursor-pointer"
-              >
-                <PersonStanding className="h-4 w-4" />
-                {vi ? 'Ma-nơ-canh 3D' : '3D fit mannequin'}
-              </button>
-            </div>
+            )}
 
             {/* Shopee-style Thumbnail Strip directly underneath: Slot #1 = Video (with play icon), Slots #2..N = Product Photos */}
             {mediaSlides.length > 1 && (
@@ -1434,36 +1423,6 @@ export function ProductDetailPage() {
             className="max-h-[90vh] max-w-[90vw] rounded-xl object-contain shadow-2xl"
           />
         </div>
-      )}
-
-      {view3D && (
-        <React.Suspense fallback={null}>
-          <Product3DModal
-            product={product}
-            activeColor={activeColorOpt}
-            selectedSize={selectedSize}
-            initialTab={view3D}
-            vi={vi}
-            initialBody={{
-              gender: product.gender === 'nu' ? 'nu' : 'nam',
-              heightCm: heightCm,
-              weightKg: weightKg,
-              fitPreference: fitPref,
-            }}
-            onClose={() => setView3D(null)}
-            onSelectColor={handleSelectColorOption}
-            onSelectSize={(sz) => {
-              setSelectedSize(sz);
-              setSizeError(null);
-            }}
-            onAddToCart={(sz) => {
-              setSelectedSize(sz);
-              setSizeError(null);
-              addToCart(product, sz, 1, 'mannequin-3d', activeColorOpt || undefined);
-              setView3D(null);
-            }}
-          />
-        </React.Suspense>
       )}
 
       {/* Uniqlo-style Fit Finder Modal */}

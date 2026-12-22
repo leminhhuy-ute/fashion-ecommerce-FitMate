@@ -13,17 +13,20 @@ import {
   Plus,
   Minus,
   Ruler,
+  Rotate3d,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatVnd } from '../lib/api';
 import type { ColorOption } from '../types';
 import { FitFinderModal } from './FitFinderModal';
+import { getProductModel } from '../lib/product3d/modelIndex';
 
 export function QuickViewModal() {
   const navigate = useNavigate();
   const {
     quickViewProduct,
     closeQuickView,
+    openView3D,
     products,
     addToCart,
     loadOutfitIntoFitting,
@@ -141,6 +144,16 @@ export function QuickViewModal() {
                   <span className="price-num absolute left-3 top-3 rounded-full bg-[#E53935] px-2.5 py-0.5 text-[11.5px] font-extrabold text-white">
                     -{discountPct}%
                   </span>
+                )}
+                {getProductModel(targetProduct.id) && (
+                  <button
+                    type="button"
+                    onClick={() => openView3D(targetProduct)}
+                    className="absolute bottom-3 left-3 inline-flex h-10 items-center gap-1.5 rounded-full bg-white/95 px-4 text-[12.5px] font-bold text-[#141722] shadow-md transition hover:bg-[#141722] hover:text-white cursor-pointer"
+                  >
+                    <Rotate3d className="h-4 w-4" />
+                    {vi ? 'Xem 3D' : 'View in 3D'}
+                  </button>
                 )}
               </div>
 
