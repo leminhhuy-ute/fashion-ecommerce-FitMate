@@ -109,7 +109,8 @@ export function AdminPackingSlipModal({ order, onClose }: AdminPackingSlipModalP
           <div>
             <p className="text-[12px] font-semibold text-[#596070]">Tiền thu hộ (COD) shipper cần thu:</p>
             <p className="price-num font-heading text-[22px] font-black text-[#E53935]">
-              {order.paymentStatus === 'paid' ? '0đ (ĐÃ THANH TOÁN)' : formatVnd(order.total)}
+              {order.paymentStatus === 'paid' ? '0đ (ĐÃ THANH TOÁN)'
+                : order.paymentMethod === 'VIETQR' ? '0đ (CHỜ CHUYỂN KHOẢN)' : formatVnd(order.total)}
             </p>
           </div>
           <div className="flex items-center gap-2 print:hidden">

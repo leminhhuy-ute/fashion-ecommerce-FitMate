@@ -29,6 +29,8 @@ import {
 } from './data/store.mjs';
 import { sendOrderConfirmationEmail } from './services/mailer.mjs';
 import { resolveDelivery, innerWardFromText, findWard, HCM_PROVINCE_CODE } from './services/deliveryZones.mjs';
+import { DEMO_MODE } from './services/runtime.mjs';
+import { bankTransfer, demoPayments, isCashOnDelivery, transferDetails } from './services/payments.mjs';
 import { searchStreet, streetAt } from './services/geocoder.mjs';
 import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS, INITIAL_PROFILE } from './data/seedData.mjs';
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
@@ -75,11 +77,7 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Demo mode: demo accounts, one-click social login and demo hints are only available when explicitly enabled
-// (FITMATE_DEMO_MODE=1) or when running outside production/Vercel (local development & tests).
-const isProductionRuntime = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
-export const DEMO_MODE = process.env.FITMATE_DEMO_MODE === '1' ||
-  (process.env.FITMATE_DEMO_MODE !== '0' && !isProductionRuntime);
+export { DEMO_MODE };
 
 // Only trust the X-Forwarded-For header set by the platform proxy (Vercel / reverse proxy), never raw client values.
 app.set('trust proxy', process.env.FITMATE_TRUST_PROXY ? Number(process.env.FITMATE_TRUST_PROXY) || process.env.FITMATE_TRUST_PROXY : process.env.VERCEL === '1' ? 1 : false);
@@ -147,7 +145,8 @@ const checkoutPolicy = {
   freeShippingThreshold: 399000,
   standardShippingFee: 25000,
   freeInnerCityHcm: true,
-  sandboxPayments: process.env.FITMATE_DEMO_PAYMENTS === '1' && process.env.NODE_ENV !== 'production',
+  sandboxPayments: demoPayments,
+  bankTransfer,
 };
 
 app.get('/api/meta', (req, res) => {
@@ -1930,8 +1929,12 @@ app.post('/api/orders', async (req, res, next) => {
     Object.values(db.sandboxPayments || {}).find((session) =>
       session.provider === provider && session.status === 'paid' && session.transactionRef === transactionRef &&
       !session.orderId && session.expiresAt > Date.now() && session.amount === total);
-  if (paymentMethod !== 'COD' && !sandboxSession) {
+  const byBankTransfer = paymentMethod === 'VIETQR' && Boolean(bankTransfer);
+  if (paymentMethod !== 'COD' && !byBankTransfer && !sandboxSession) {
     return res.status(400).json({ error: 'Phương thức thanh toán hoặc giao dịch thử nghiệm không hợp lệ.' });
+  }
+  if (byBankTransfer && total <= 0) {
+    return res.status(400).json({ error: 'Đơn 0đ không cần chuyển khoản. Vui lòng chọn thanh toán khi nhận hàng.' });
   }
   for (const item of verifiedItems) {
     adjustOrderItemStockInDb(db, item, -1);
@@ -2092,6 +2095,7 @@ app.patch('/api/orders/:id', (req, res) => {
   }
 
   const prevStatus = db.orders[idx].status;
+  const prevPayment = db.orders[idx].paymentStatus;
   db.orders[idx] = {
     ...db.orders[idx],
     ...(isUpdatingOperationalStatus ? {
@@ -2110,13 +2114,30 @@ app.patch('/api/orders/:id', (req, res) => {
       returned: 'Đổi / Trả hàng 15 ngày',
       cancelled: 'Đã hủy đơn',
     };
-    logAudit(
-      db,
-      actor,
-      'Cập nhật đơn hàng',
-      db.orders[idx].id,
-      `Trạng thái: ${stLabels[prevStatus] || prevStatus} → ${stLabels[nextStatus] || nextStatus}`
-    );
+    const nextPayment = db.orders[idx].paymentStatus;
+    if (prevPayment !== nextPayment) {
+      const payLabels = { pending: 'Chờ thanh toán', paid: 'Đã nhận tiền', refunded: 'Đã hoàn tiền', failed: 'Thanh toán lỗi' };
+      logAudit(db, actor, 'Cập nhật thanh toán', db.orders[idx].id,
+        `Thanh toán: ${payLabels[prevPayment] || prevPayment} → ${payLabels[nextPayment]}`);
+      if (nextPayment === 'paid' && !isCashOnDelivery(db.orders[idx].paymentMethod) && db.orders[idx].userId) {
+        pushNotification(db, {
+          userId: db.orders[idx].userId,
+          type: 'order',
+          title: `Đơn ${db.orders[idx].id}: Đã nhận thanh toán`,
+          body: 'FitMate đã nhận được tiền chuyển khoản của bạn và sẽ chuẩn bị hàng.',
+          link: '/orders',
+        });
+      }
+    }
+    if (prevStatus !== nextStatus || prevPayment === nextPayment) {
+      logAudit(
+        db,
+        actor,
+        'Cập nhật đơn hàng',
+        db.orders[idx].id,
+        `Trạng thái: ${stLabels[prevStatus] || prevStatus} → ${stLabels[nextStatus] || nextStatus}`
+      );
+    }
     if (prevStatus !== nextStatus) {
       pushNotification(db, {
         userId: db.orders[idx].userId || 'all',
@@ -2160,6 +2181,43 @@ app.get('/api/orders/:id/confirmation-email', async (req, res) => {
     list = [generated];
   }
   res.json({ email: list[0] });
+});
+
+// Bank transfer: the order waits as 'pending' until staff see the money and confirm it (PATCH paymentStatus).
+function findTransferOrder(req, res, db, phone) {
+  const order = (db.orders || []).find((o) => o.id === req.params.id);
+  const authUser = getAuthUser(req, db);
+  // Same answer for a missing order and someone else's, so order codes can't be probed
+  if (!order || !((authUser && canUserAccessOrder(authUser, order)) || guestOwnsOrder(order, phone))) {
+    res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
+    return null;
+  }
+  if (order.paymentMethod !== 'VIETQR' || !bankTransfer) {
+    res.status(400).json({ error: 'Đơn hàng này không thanh toán bằng chuyển khoản.' });
+    return null;
+  }
+  if (order.paymentStatus !== 'pending' || ['cancelled', 'returned'].includes(order.status)) {
+    res.status(409).json({ error: 'Đơn hàng này không còn chờ chuyển khoản.' });
+    return null;
+  }
+  return order;
+}
+
+app.get('/api/orders/:id/transfer', (req, res) => {
+  const order = findTransferOrder(req, res, loadDb(), req.query.phone);
+  if (order) res.json({ transfer: transferDetails(order) });
+});
+
+// Demo only: stands in for the shop seeing the money arrive. Off as soon as a real account is set.
+app.post('/api/orders/:id/transfer/simulate', (req, res) => {
+  if (bankTransfer !== 'demo') return res.status(404).json({ error: 'Thanh toán thử nghiệm đang tắt.' });
+  const db = loadDb();
+  const order = findTransferOrder(req, res, db, req.body?.phone);
+  if (!order) return;
+  order.paymentStatus = 'paid';
+  order.transactionRef = 'DEMO-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+  saveDb(db);
+  res.json({ order });
 });
 
 app.post('/api/orders/:id/customer-action', (req, res) => {

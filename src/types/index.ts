@@ -378,7 +378,7 @@ export interface Order {
   freeShippingReason?: 'inner_city' | 'threshold' | 'voucher' | null;
   total: number;
   paymentMethod: string;
-  paymentStatus: 'paid' | 'pending';
+  paymentStatus: 'paid' | 'pending' | 'refunded' | 'failed';
   transactionRef?: string | null;
   status: 'confirmed' | 'packing' | 'shipping' | 'delivered' | 'returned' | 'cancelled';
   customerNote?: string;

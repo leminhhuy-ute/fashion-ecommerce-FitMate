@@ -23,6 +23,18 @@ npm run dev
 - **Hybrid AI 4 tầng, Cache, FitMate Credit & Trần ngân sách 1.000.000đ/tháng:** Tách biệt điểm Loyalty và Credit AI; khi hết Credit (`0`) hoặc chạm trần ngân sách `100%`, luồng FAQ/SQL/Mua hàng/Phối quy tắc/3D vẫn hoạt động bình thường.
 - **Dashboard Kinh tế & Quản trị:** Unit Economics (AOV 400K, lãi đóng góp 80K / 20%, điểm hòa vốn 35 đơn/tháng), mô phỏng dòng tiền 22 triệu đồng, thử nghiệm A/B và quản lý tồn kho Ready-stock.
 
+## Phương thức thanh toán
+
+| Cách trả | Khi nào hiện | Tiền thật |
+|---|---|---|
+| Thanh toán khi nhận hàng (COD) | Luôn có | Có, thu khi giao |
+| Chuyển khoản VietQR | Đã đặt tài khoản nhận tiền, hoặc đang ở chế độ demo | Có khi đã đặt tài khoản; chế độ demo dùng mã mẫu |
+| VNPAY, ví MoMo | Chỉ ở chế độ demo | Không, chỉ mô phỏng (OTP `123456`) |
+
+**Nhận chuyển khoản thật:** đặt ba biến môi trường trên máy chủ rồi deploy lại. `FITMATE_BANK` là mã ngân hàng (`VCB`, `BIDV`, `CTG`, `AGRIBANK`, `MB`, `TCB`, `ACB`, `VPB`, `TPB`, `STB`) hoặc mã BIN 6 số; `FITMATE_BANK_ACCOUNT_NO` là số tài khoản; `FITMATE_BANK_ACCOUNT_NAME` là tên chủ tài khoản. Đơn chuyển khoản ở trạng thái "Chờ chuyển khoản" cho tới khi nhân viên bấm **Đã nhận tiền** trong Quản trị → Đơn hàng.
+
+Đặt `FITMATE_DEMO_PAYMENTS=0` để tắt riêng phần mô phỏng khi vẫn giữ chế độ demo.
+
 ## Triển khai online
 
 **Hiện tại:** giao diện và API cùng chạy trên **Vercel** (`api/index.mjs` bọc server Express). SQLite nằm trong `/tmp` của Vercel nên dữ liệu có thể bị đặt lại khi Vercel khởi động lại máy chủ. Biến `FITMATE_DEMO_MODE=1` đang bật trên Vercel để giữ tài khoản demo và nút đăng nhập nhanh cho buổi báo cáo; đặt `0` hoặc xóa biến này trước khi bán thật.

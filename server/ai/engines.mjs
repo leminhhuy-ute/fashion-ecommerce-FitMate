@@ -2,6 +2,7 @@
 // Outfit Value, Capsule Wardrobe, Look Finder, Size Advisor & Unit Economics v5.0
 
 import { COLOR_PALETTE } from '../data/seedData.mjs';
+import { isCashOnDelivery, paymentMethodLabel } from '../services/payments.mjs';
 import { getActiveGeminiConfig } from './geminiTryOn.mjs';
 
 export const STYLE_LABELS = {
@@ -1671,12 +1672,7 @@ export async function runHybridAssistant(messageText = '', db, options = {}) {
       delivered: 'Đã giao hoàn tất',
       returned: 'Đang xử lý đổi/trả',
     };
-    const pmLabel =
-      ord?.paymentMethod === 'SANDBOX_VNPAY'
-        ? 'Chuyển khoản VietQR / VNPay'
-        : ord?.paymentMethod === 'SANDBOX_MOMO'
-        ? 'Ví MoMo'
-        : 'Thanh toán khi nhận hàng (COD)';
+    const pmLabel = paymentMethodLabel(ord?.paymentMethod);
     const reply = ord
       ? `Đơn hàng ${ord.id} (${ord.total.toLocaleString('vi-VN')}đ · ${pmLabel}) hiện ở trạng thái "${statusVi[ord.status] || ord.status}". Nếu cần hỗ trợ giao gấp hoặc đổi địa chỉ, bạn có thể nhắn trực tiếp tại đây nhé!`
       : 'Chưa tìm thấy mã đơn hàng này. Bạn vui lòng kiểm tra lại mã đơn (dạng FM-...) hoặc tra cứu bằng số điện thoại tại trang Đơn hàng nhé.';
@@ -2321,7 +2317,7 @@ export function adviseSize(product, measurements = {}) {
 const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '38', '39', '40', '41', '42', '43', '44'];
 
 export function computeCodRiskForOrder(order, allOrders = []) {
-  const isCod = !order?.paymentMethod || String(order.paymentMethod).toUpperCase() === 'COD';
+  const isCod = isCashOnDelivery(order?.paymentMethod);
   const phone = String(order?.customer?.phone || '').replace(/\D/g, '');
   const email = String(order?.customer?.email || '').trim().toLowerCase();
 
@@ -2346,7 +2342,9 @@ export function computeCodRiskForOrder(order, allOrders = []) {
   let label = 'Khách uy tín';
   let reason = isCod
     ? 'Lịch sử giao nhận tốt, không có dấu hiệu hủy/bom đơn.'
-    : 'Đã thanh toán trả trước — rủi ro hoàn thấp.';
+    : order?.paymentStatus === 'paid'
+    ? 'Đã thanh toán trả trước — rủi ro hoàn thấp.'
+    : 'Chưa nhận được tiền chuyển khoản — chờ xác nhận trước khi đóng gói.';
 
   if (score >= 50) {
     level = 'high';

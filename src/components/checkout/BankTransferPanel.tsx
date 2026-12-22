@@ -1,0 +1,108 @@
+import React, { useEffect, useState } from 'react';
+import { Copy } from 'lucide-react';
+import { api, formatVnd, type TransferDetails } from '../../lib/api';
+import type { Order } from '../../types';
+import { PaymentQr } from './PaymentQr';
+
+export { isAwaitingTransfer } from '../../lib/payments';
+
+interface BankTransferPanelProps {
+  order: Order;
+  onPaid: (order: Order) => Promise<void> | void;
+  notify: (msg: string, tone?: 'success' | 'info' | 'warning') => void;
+}
+
+/** QR and account details for an order that is waiting for a bank transfer. */
+export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelProps) {
+  const [transfer, setTransfer] = useState<TransferDetails | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const phone = order.customer.phone;
+
+  useEffect(() => {
+    let active = true;
+    setError('');
+    api.getTransferDetails(order.id, phone).then(
+      (res) => { if (active) setTransfer(res.transfer); },
+      (err: Error) => { if (active) setError(err.message || 'Không tải được thông tin chuyển khoản.'); }
+    );
+    return () => { active = false; };
+  }, [order.id, phone]);
+
+  const copy = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      notify(`Đã sao chép ${label}.`, 'info');
+    } catch {
+      notify('Trình duyệt không cho sao chép. Bạn hãy chọn và sao chép thủ công.', 'warning');
+    }
+  };
+
+  const simulate = async () => {
+    setBusy(true);
+    try {
+      const res = await api.simulateTransfer(order.id, phone);
+      notify('Đã mô phỏng nhận tiền cho đơn này.');
+      await onPaid(res.order);
+    } catch (err: any) {
+      notify(err.message || 'Không mô phỏng được giao dịch.', 'warning');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>;
+  if (!transfer) return <p role="status" className="rounded-xl border border-[#C5D5FF] bg-white p-4 text-sm">Đang tạo mã QR…</p>;
+
+  const demo = transfer.mode === 'demo';
+  const rows: Array<{ label: string; value: string; copyValue?: string }> = [
+    ...(demo ? [] : [
+      { label: 'Ngân hàng', value: transfer.bankName || '' },
+      { label: 'Số tài khoản', value: transfer.accountNo || '', copyValue: transfer.accountNo || '' },
+      { label: 'Chủ tài khoản', value: transfer.accountName || '' },
+    ]),
+    { label: 'Số tiền', value: formatVnd(transfer.amount), copyValue: String(transfer.amount) },
+    { label: 'Nội dung', value: transfer.memo, copyValue: transfer.memo },
+  ];
+
+  return (
+    <section aria-label={`Chuyển khoản cho đơn ${order.id}`}
+      className="flex flex-col items-center gap-5 rounded-xl border border-[#C5D5FF] bg-white p-4 sm:flex-row sm:items-start sm:p-5">
+      <PaymentQr text={transfer.qrText} label={demo ? 'Mã QR mẫu, không chuyển tiền' : `Mã VietQR cho đơn ${order.id}`} />
+      <div className="w-full min-w-0 flex-1 space-y-3">
+        <div>
+          <h3 className="font-heading text-[17px] font-extrabold text-[#222637]">
+            {demo ? 'Mã QR mẫu cho bản demo' : 'Quét mã để chuyển khoản'}
+          </h3>
+          <p className="mt-0.5 text-[13.5px] text-[#596070]">
+            {demo
+              ? 'Mã này không nối tới tài khoản ngân hàng nào. Bấm nút bên dưới để mô phỏng việc cửa hàng nhận được tiền.'
+              : 'Mở ứng dụng ngân hàng và quét mã, số tiền và nội dung đã được điền sẵn. FitMate xác nhận sau khi kiểm tra tài khoản, rồi mới đóng gói.'}
+          </p>
+        </div>
+        <dl className="divide-y divide-[#E4E7F1] text-[14.5px]">
+          {rows.map((row) => (
+            <div key={row.label} className="flex items-center justify-between gap-3 py-1.5">
+              <dt className="shrink-0 text-[#596070]">{row.label}</dt>
+              <dd className="flex min-w-0 items-center gap-1 font-bold text-[#222637]">
+                <span className="break-all text-right">{row.value}</span>
+                {row.copyValue && (
+                  <button type="button" onClick={() => copy(row.label.toLowerCase(), row.copyValue!)}
+                    aria-label={`Sao chép ${row.label.toLowerCase()}`}
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#2F45C5] hover:bg-[#EEF3FF]">
+                    <Copy className="h-4 w-4" />
+                  </button>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {demo && (
+          <button type="button" onClick={simulate} disabled={busy} className="btn-primary cursor-pointer px-5 text-[14px]">
+            {busy ? 'Đang xử lý…' : 'Mô phỏng đã nhận tiền'}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -1,52 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock, Copy, CreditCard, QrCode, ShieldCheck, X } from 'lucide-react';
 import { api, formatVnd } from '../../lib/api';
-
-const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
-const ENV_BANK_ID = (viteEnv.VITE_VIETQR_BANK_ID || '').trim();
-const ENV_ACCOUNT_NO = (viteEnv.VITE_VIETQR_ACCOUNT_NO || '').trim();
-const HAS_EXPLICIT_VIETQR = Boolean(ENV_BANK_ID && ENV_ACCOUNT_NO);
-
-/** Deterministic crisp SVG QR matrix for VNPay / MoMo Sandbox checkout */
-function SimulatedVietQrSvg({ seedText, brandColor }: { seedText: string; brandColor: string }) {
-  const size = 21;
-  const hash = Array.from(seedText).reduce((acc, ch, i) => (acc * 31 + ch.charCodeAt(0) + i) >>> 0, 2166136261);
-  const isFinder = (r: number, c: number) =>
-    (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
-
-  const cells: Array<{ r: number; c: number }> = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      if (isFinder(r, c)) {
-        const lr = r >= size - 7 ? r - (size - 7) : r;
-        const lc = c >= size - 7 ? c - (size - 7) : c;
-        const border = lr === 0 || lr === 6 || lc === 0 || lc === 6;
-        const inner = lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4;
-        if (border || inner) cells.push({ r, c });
-      } else {
-        const bit = ((hash ^ ((r * 37 + c * 17 + r * c) * 2654435761)) >>> ((r + c) % 16)) & 1;
-        if (bit === 1) cells.push({ r, c });
-      }
-    }
-  }
-
-  return (
-    <svg viewBox="0 0 21 21" className="h-44 w-44 rounded-xl bg-white p-2.5 shadow-sm border border-[#E5E7EB]">
-      <rect x="0" y="0" width="21" height="21" fill="#ffffff" />
-      {cells.map((cell, idx) => (
-        <rect
-          key={idx}
-          x={cell.c}
-          y={cell.r}
-          width="0.92"
-          height="0.92"
-          rx="0.12"
-          fill={isFinder(cell.r, cell.c) ? brandColor : '#141722'}
-        />
-      ))}
-    </svg>
-  );
-}
+import { PaymentQr } from './PaymentQr';
 
 interface SandboxPaymentGatewayModalProps {
   open: boolean;
@@ -155,7 +110,7 @@ export function SandboxPaymentGatewayModal({
       <div className="relative w-full max-w-md rounded-3xl border border-[#E5E7EB] bg-white p-5 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
           <div className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-center text-[10.5px] font-extrabold uppercase tracking-wider text-amber-900">
-            MÔI TRƯỜNG SANDBOX MÔ PHỎNG — KHÔNG CHUYỂN TIỀN THẬT
+            Bản mô phỏng, không chuyển tiền thật
           </div>
           <button
             type="button"
@@ -173,10 +128,10 @@ export function SandboxPaymentGatewayModal({
               provider === 'MOMO' ? 'bg-pink-100 text-pink-800' : 'bg-[#EEF3FF] text-[#2F45C5]'
             }`}
           >
-            {provider === 'MOMO' ? 'MoMo Wallet Sandbox Gateway' : 'VNPay / VietQR Sandbox Gateway'}
+            {provider === 'MOMO' ? 'Ví MoMo' : 'Cổng VNPAY'}
           </span>
           <h3 className="font-heading text-[19px] font-extrabold text-[#222637]">
-            Xác thực giao dịch {provider} Sandbox
+            Thanh toán đơn hàng
           </h3>
           <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#596070]">
             <Clock className="h-3.5 w-3.5 text-amber-600" />
@@ -197,7 +152,7 @@ export function SandboxPaymentGatewayModal({
             }`}
           >
             <QrCode className="h-4 w-4" />
-            <span>Mã QR Sandbox</span>
+            <span>Mã QR</span>
           </button>
           <button
             type="button"
@@ -207,38 +162,16 @@ export function SandboxPaymentGatewayModal({
             }`}
           >
             <CreditCard className="h-4 w-4" />
-            <span>Thẻ Test OTP</span>
+            <span>{provider === 'MOMO' ? 'Số ví thử' : 'Thẻ thử'}</span>
           </button>
         </div>
 
         <div className="flex flex-col items-center rounded-2xl bg-[#F8FAFF] border border-[#DCE5FF] p-4 space-y-3">
           {gatewayMode === 'qr' ? (
-            HAS_EXPLICIT_VIETQR && provider === 'VNPAY' ? (
-              <div className="flex flex-col items-center gap-1.5">
-                <img
-                  src={`https://img.vietqr.io/image/${encodeURIComponent(ENV_BANK_ID)}-${encodeURIComponent(
-                    ENV_ACCOUNT_NO
-                  )}-compact2.png?amount=${Math.max(1000, Math.round(amount))}&addInfo=${encodeURIComponent(
-                    transferMemo
-                  )}&accountName=FITMATE%20VIETNAM`}
-                  alt={`Mã VietQR ${transferMemo}`}
-                  className="h-48 w-48 rounded-xl border border-[#DCE5FF] bg-white object-contain p-1.5 shadow-xs"
-                />
-                <span className="text-[11px] font-semibold text-[#4658CF]">
-                  VietQR ({ENV_BANK_ID} · {ENV_ACCOUNT_NO})
-                </span>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-1.5">
-                <SimulatedVietQrSvg
-                  seedText={`${sessionId || paymentMethod}:${amount}:${transferMemo}`}
-                  brandColor={provider === 'MOMO' ? '#A50064' : '#2F45C5'}
-                />
-                <span className="text-[11px] font-semibold text-[#4658CF]">
-                  QR Sandbox Nội bộ (Không nối tới tài khoản ngân hàng thật)
-                </span>
-              </div>
-            )
+            <div className="flex flex-col items-center gap-1.5">
+              <PaymentQr text={`FITMATE - MO PHONG ${provider}, KHONG CHUYEN TIEN. ${amount} VND`} label={`Mã QR mô phỏng ${provider}`} />
+              <span className="text-[12px] font-semibold text-[#4658CF]">Mã mẫu, không nối tới tài khoản thật</span>
+            </div>
           ) : (
             <div className="w-full space-y-2.5 text-[12.5px]">
               <div className="flex items-center justify-between rounded-xl bg-white border border-[#DCE5FF] px-3 py-2">
@@ -261,7 +194,7 @@ export function SandboxPaymentGatewayModal({
                 </button>
               </div>
               <div>
-                <label className="text-[11.5px] font-bold text-[#141722]">Số thẻ Test Sandbox</label>
+                <label className="text-[11.5px] font-bold text-[#141722]">{provider === 'MOMO' ? 'Số điện thoại ví thử' : 'Số thẻ thử'}</label>
                 <input
                   value={cardNo}
                   onChange={(e) => setCardNo(e.target.value)}
@@ -274,7 +207,7 @@ export function SandboxPaymentGatewayModal({
           {/* OTP Verification Input (123456 succeeds, 000000 simulates failure) */}
           <div className="w-full space-y-1.5 border-t border-[#E4E7F1] pt-3 text-[12.5px]">
             <div className="flex items-center justify-between">
-              <label className="font-bold text-[#141722]">Mã OTP xác thực Sandbox</label>
+              <label className="font-bold text-[#141722]">Mã OTP</label>
               <span className="text-[11px] text-[#596070]">
                 Thành công: <strong className="text-emerald-700 font-mono">123456</strong> · Giả lập lỗi:{' '}
                 <strong className="text-red-600 font-mono">000000</strong>
@@ -291,7 +224,7 @@ export function SandboxPaymentGatewayModal({
           <div className="w-full space-y-1.5 text-[13px] pt-2 border-t border-[#E4E7F1]">
             <div className="flex justify-between">
               <span className="text-[#5A6075]">Đơn vị thụ hưởng:</span>
-              <strong className="text-[#222637]">FITMATE SANDBOX</strong>
+              <strong className="text-[#222637]">FITMATE (mô phỏng)</strong>
             </div>
             <div className="flex justify-between">
               <span className="text-[#5A6075]">Số tiền thanh toán:</span>
@@ -337,14 +270,14 @@ export function SandboxPaymentGatewayModal({
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>
-              {verifying || submittingOrder ? 'Đang xác thực...' : 'Xác nhận thanh toán Sandbox'}
+              {verifying || submittingOrder ? 'Đang xác thực...' : 'Xác nhận thanh toán'}
             </span>
           </button>
         </div>
 
         <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#6B7280]">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-          <span>Giao dịch được ghi nhận mã đối soát Transaction Ref trực tiếp vào SQLite</span>
+          <span>Đơn hàng được tạo sau khi xác nhận mã OTP</span>
         </p>
       </div>
     </div>

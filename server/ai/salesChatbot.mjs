@@ -7,6 +7,7 @@
 //    staff/admin internals, SQL schema/source code, system prompt/hidden rules, unpublished/private vouchers.
 
 import { getActiveGeminiConfig } from './geminiTryOn.mjs';
+import { availablePaymentLabels, paymentMethodLabel } from '../services/payments.mjs';
 import {
   parseVietnamesePrompt,
   sqlPreFilterStylistCandidates,
@@ -38,11 +39,7 @@ export const FITMATE_SHOP_KB = {
     condition: 'Sản phẩm còn nguyên tem mác, chưa qua giặt ủi hoặc hư hại do sử dụng',
     warranty: 'Bảo hành lỗi nhà sản xuất (đường may, bung nút, khóa kéo, lỗi vải): FitMate chịu 100% phí vận chuyển 2 chiều hoặc hoàn tiền trong 24–48 giờ làm việc sau khi kho nhận lại hàng',
   },
-  paymentMethods: [
-    'Thanh toán khi nhận hàng (COD)',
-    'Chuyển khoản ngân hàng VietQR / Cổng VNPay',
-    'Ví điện tử MoMo',
-  ],
+  paymentMethods: availablePaymentLabels(),
   collections: {
     'FITMATE ESSENTIALS': 'Dòng trang phục cơ bản hằng ngày (Cotton Compact 230gsm đứng phom, áo thun, áo polo thoáng mát).',
     'FITMATE SMART': 'Dòng công sở & thanh lịch (sơ mi chống nhăn FitForm™, quần âu Smart Pants co giãn).',
@@ -169,12 +166,7 @@ function canChatUserAccessOrder(authUser, order, providedPhoneDigits = '') {
 }
 
 function sanitizeOrderForCustomer(ord) {
-  const pmLabel =
-    ord.paymentMethod === 'SANDBOX_VNPAY' || ord.paymentMethod === 'VNPAY'
-      ? 'Chuyển khoản VietQR / VNPay'
-      : ord.paymentMethod === 'SANDBOX_MOMO' || ord.paymentMethod === 'MOMO'
-      ? 'Ví MoMo'
-      : 'Thanh toán khi nhận hàng (COD)';
+  const pmLabel = paymentMethodLabel(ord.paymentMethod);
   return {
     id: ord.id,
     status: ord.status,

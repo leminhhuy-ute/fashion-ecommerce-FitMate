@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { api, formatDateVi, formatVnd } from '../../lib/api';
 import { printFitMateInvoice } from '../../lib/invoicePrint';
+import { paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
+import { BankTransferPanel, isAwaitingTransfer } from './BankTransferPanel';
 import type { Order, User } from '../../types';
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
@@ -24,12 +26,6 @@ const STATUS_MAP: Record<string, { label: string; color: string }> = {
   returned: { label: 'Đổi / Trả 15 ngày', color: 'text-amber-900 bg-amber-50 border-amber-300' },
   cancelled: { label: 'Đã hủy đơn', color: 'text-red-700 bg-red-50 border-red-200' },
 };
-
-export function formatPaymentMethodLabel(method: string): string {
-  if (method === 'SANDBOX_VNPAY' || method === 'VNPAY') return 'Chuyển khoản VietQR / VNPay Sandbox';
-  if (method === 'SANDBOX_MOMO' || method === 'MOMO') return 'Ví điện tử MoMo Sandbox';
-  return 'Thanh toán khi nhận hàng (COD)';
-}
 
 function OrderTrackingStepper({ status }: { status: string; deliveryMethod?: string }) {
   if (status === 'cancelled') {
@@ -337,8 +333,8 @@ export function OrderTrackingSection({
                       {formatVnd(ord.total)}
                     </span>
                     <p className="text-[12px] text-[#596070]">
-                      {formatPaymentMethodLabel(ord.paymentMethod)} ·{' '}
-                      {ord.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Chờ thu tiền khi giao'}
+                      {paymentMethodLabel(ord.paymentMethod)} ·{' '}
+                      {paymentStatusLabel(ord)}
                     </p>
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <button
@@ -361,6 +357,13 @@ export function OrderTrackingSection({
                     </div>
                   </div>
                 </div>
+
+                {isAwaitingTransfer(ord) && ord.id !== placedOrder?.id && (user?.role !== 'admin' && user?.role !== 'staff') && (
+                  <BankTransferPanel order={ord} notify={notify} onPaid={async (paid) => {
+                    setGuestLookupOrders((prev) => prev.map((g) => (g.id === paid.id ? paid : g)));
+                    await refreshAll();
+                  }} />
+                )}
 
                 {/* Visual 4-Stage Order Tracking Timeline */}
                 <OrderTrackingStepper status={ord.status} deliveryMethod={ord.deliveryMethod} />
@@ -792,7 +795,7 @@ export function OrderTrackingSection({
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#8A92A6]">Chi tiết đơn hàng</p>
                 <p className="font-heading font-extrabold text-[#141722]">Mã đơn: {invoiceOrder.id}</p>
                 <p className="text-[#596070]">Ngày đặt: {formatDateVi(invoiceOrder.createdAt)}</p>
-                <p className="text-[#596070]">{formatPaymentMethodLabel(invoiceOrder.paymentMethod)}</p>
+                <p className="text-[#596070]">{paymentMethodLabel(invoiceOrder.paymentMethod)}</p>
               </div>
             </div>
 

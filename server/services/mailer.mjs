@@ -1,4 +1,5 @@
 import { saveEmailToOutbox } from '../data/store.mjs';
+import { isCashOnDelivery, paymentMethodLabel } from './payments.mjs';
 
 function esc(v) {
   return String(v ?? '')
@@ -47,9 +48,9 @@ export async function sendOrderConfirmationEmail(order) {
     <div style="background:#F8F9FB;border:1px solid #E5E7EB;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:13px;line-height:1.6;">
       <div><strong>Người nhận:</strong> ${esc(order.customer?.name)} · ${esc(order.customer?.phone)}</div>
       <div><strong>Địa chỉ:</strong> ${esc(order.customer?.address)}</div>
-      <div><strong>Thanh toán:</strong> ${esc(order.paymentMethod || 'COD')} — <strong style="color:${
+      <div><strong>Thanh toán:</strong> ${esc(paymentMethodLabel(order.paymentMethod))} — <strong style="color:${
         isPaid ? '#059669' : '#B45309'
-      };">${isPaid ? 'Đã thanh toán' : 'Thanh toán khi nhận hàng'}</strong></div>
+      };">${isPaid ? 'Đã thanh toán' : isCashOnDelivery(order.paymentMethod) ? 'Trả tiền khi nhận hàng' : 'Chờ chuyển khoản'}</strong></div>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:14px;">
       <thead>

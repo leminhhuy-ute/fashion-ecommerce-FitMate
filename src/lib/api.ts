@@ -81,6 +81,16 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export interface TransferDetails {
+  mode: 'live' | 'demo';
+  amount: number;
+  memo: string;
+  bankName: string | null;
+  accountNo: string | null;
+  accountName: string | null;
+  qrText: string;
+}
+
 export const api = {
   getMe: () => request<{ user: any; credits?: any }>('/api/auth/me'),
   login: (identifier: string, password: string) =>
@@ -342,6 +352,10 @@ export const api = {
         createdAt: string;
       };
     }>(`/api/orders/${orderId}/confirmation-email${phone ? `?phone=${encodeURIComponent(phone)}` : ''}`),
+  getTransferDetails: (orderId: string, phone: string) =>
+    request<{ transfer: TransferDetails }>(`/api/orders/${encodeURIComponent(orderId)}/transfer?phone=${encodeURIComponent(phone)}`),
+  simulateTransfer: (orderId: string, phone: string) =>
+    request<{ order: any }>(`/api/orders/${encodeURIComponent(orderId)}/transfer/simulate`, { method: 'POST', body: JSON.stringify({ phone }) }),
   updateOrder: (id: string, payload: any) =>
     request<any>(`/api/orders/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   customerOrderAction: (
