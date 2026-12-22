@@ -176,6 +176,16 @@ input[type="range"].fm-range::-webkit-slider-thumb {
   cursor: pointer;
 }
 
+/* White flash over the FitMate Studio strip each time the outfit changes */
+@keyframes fm-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 /* Subtle GPU-accelerated Christmas snowfall (respects prefers-reduced-motion) */
 @keyframes fm-snow-fall {
   0% {
