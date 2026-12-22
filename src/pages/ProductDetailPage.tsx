@@ -7,7 +7,6 @@ import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   Wand2,
-  Camera,
   ShoppingBag,
   Ruler,
   ChevronDown,
@@ -1089,17 +1088,6 @@ export function ProductDetailPage() {
                     {vi ? `Ướm thử trực tuyến (${activeColorLabel})` : `Virtual Try-On (${activeColorLabel})`}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    loadOutfitIntoFitting([productWithSelectedColor]);
-                    navigate('/fitting-room?mode=camera');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold underline underline-offset-4 cursor-pointer"
-                >
-                  <Camera className="h-4 w-4" />
-                  <span>{vi ? 'Thử qua Camera' : 'Camera Mirror'}</span>
-                </button>
               </div>
 
               {meta?.checkoutPolicy && (
@@ -1108,6 +1096,7 @@ export function ProductDetailPage() {
                   {formatVnd(meta.checkoutPolicy.standardShippingFee)}
                   {vi ? ' · Miễn phí từ ' : ' · Free from '}
                   {formatVnd(meta.checkoutPolicy.freeShippingThreshold)}
+                  {meta.checkoutPolicy.freeInnerCityHcm && (vi ? ' · Miễn phí nội thành TP.HCM' : ' · Free in inner Ho Chi Minh City')}
                 </p>
               )}
 

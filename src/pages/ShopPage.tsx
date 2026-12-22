@@ -47,7 +47,6 @@ export function ShopPage() {
     { key: 'di-lam', label: vi ? 'Đi làm công sở' : 'Office / Smart' },
     { key: 'di-choi', label: vi ? 'Dạo phố cuối tuần' : 'Weekend Casual' },
     { key: 'hen-ho', label: vi ? 'Hẹn hò' : 'Date Night' },
-    { key: 'su-kien', label: vi ? 'Sự kiện' : 'Events' },
   ];
 
   const STYLES = [

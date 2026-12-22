@@ -17,7 +17,6 @@ export const OCCASION_LABELS = {
   'di-lam': 'Đi làm',
   'di-choi': 'Đi chơi',
   'hen-ho': 'Hẹn hò',
-  'su-kien': 'Sự kiện',
 };
 
 export const CATEGORY_LABELS = {
@@ -373,74 +372,99 @@ export function compareOutfitValue(prodA, prodB, closet, profile) {
 // =========================================================================
 // 2. HYBRID 2-STAGE STYLIST ENGINE (Stage 1: SQL Pre-Filter -> Stage 2: AI Composer)
 // =========================================================================
+// JS \b only knows ASCII letters, so "đen", "đỏ" or "nữ" standing alone never matched. Use Unicode-aware edges instead.
+const viWord = (source) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${source})(?![\\p{L}\\p{N}])`, 'iu');
+
 const COLOR_PATTERNS = [
-  ['beige', /(màu be|\bbe\b|beige|cát)/i],
-  ['black', /(màu đen|\bđen\b|black)/i],
-  ['white', /(màu trắng|\btrắng\b|white)/i],
-  ['cream', /(màu kem|\bkem\b|cream)/i],
-  ['indigo', /(jeans xanh|xanh denim|denim|xanh dương|xanh navy|navy)/i],
-  ['skyblue', /(sọc xanh|xanh trời|xanh pastel|xanh nhạt)/i],
-  ['charcoal', /(xám than|charcoal)/i],
-  ['grey', /(màu xám|\bxám\b|ghi)/i],
-  ['olive', /(olive|rêu|xanh rêu)/i],
-  ['camel', /(camel|nâu sáng)/i],
-  ['espresso', /(nâu đất|nâu đậm|\bnâu\b)/i],
-  ['khaki', /(kaki|khaki)/i],
-  ['red', /(màu đỏ|\bđỏ\b|đỏ đô|burgundy)/i],
-  ['pink', /(màu hồng|\bhồng\b|pink)/i],
-  ['orange', /(màu cam|\bcam\b|orange)/i],
-  ['purple', /(màu tím|\btím\b|purple)/i],
+  ['beige', viWord('be|beige|màu cát')],
+  ['black', viWord('đen|black')],
+  ['white', viWord('trắng|white')],
+  ['cream', viWord('kem|cream')],
+  ['indigo', viWord('jeans xanh|xanh denim|denim|xanh dương|xanh navy|navy')],
+  ['skyblue', viWord('sọc xanh|xanh trời|xanh pastel|xanh nhạt')],
+  ['charcoal', viWord('xám than|charcoal')],
+  ['grey', viWord('xám|ghi')],
+  ['olive', viWord('olive|rêu|xanh rêu')],
+  ['camel', viWord('camel|nâu sáng')],
+  ['espresso', viWord('nâu đất|nâu đậm|nâu')],
+  ['khaki', viWord('màu kaki|màu khaki|kaki cát')],
+  ['red', viWord('đỏ|đỏ đô|burgundy')],
+  ['pink', viWord('hồng|pink')],
+  ['orange', viWord('cam|orange')],
+  ['purple', viWord('tím|purple')],
 ];
+
+// Shoppers often type without accents. Restore only the words this parser understands.
+const UNACCENTED_WORDS = [
+  [/\bdi hoc\b/g, 'đi học'], [/\bdi lam\b/g, 'đi làm'], [/\bcong so\b/g, 'công sở'], [/\bdi choi\b/g, 'đi chơi'],
+  [/\bdao pho\b/g, 'dạo phố'], [/\bhen ho\b/g, 'hẹn hò'], [/\bdam cuoi\b/g, 'đám cưới'], [/\bdi tiec\b/g, 'đi tiệc'],
+  [/\bdi bien\b/g, 'đi biển'], [/\bda lat\b/g, 'đà lạt'], [/\btroi lanh\b/g, 'trời lạnh'],
+  [/\bmau (den|trang|do|xam|kem|be|nau|hong|tim|cam|reu)\b/g, 'màu $1'],
+  [/\b(màu|ao|quan|giay|tranh|khong|bo) den\b/g, '$1 đen'], [/\b(màu|ao|quan|giay|tranh|khong|bo) trang\b(?! phuc)/g, '$1 trắng'],
+  [/\bmàu do\b/g, 'màu đỏ'], [/\bxam\b/g, 'xám'], [/\bnau\b/g, 'nâu'], [/\bmàu hong\b/g, 'màu hồng'], [/\bmàu tim\b/g, 'màu tím'],
+  [/\bkhong thich\b/g, 'không thích'], [/\bkhong\b/g, 'không'], [/\btranh\b/g, 'tránh'], [/\buu tien\b/g, 'ưu tiên'], [/\bthich\b/g, 'thích'],
+  [/\bao so mi\b|\bso mi\b/g, 'sơ mi'], [/\bao thun\b/g, 'áo thun'], [/\bao khoac\b/g, 'áo khoác'], [/\bao polo\b/g, 'áo polo'], [/\bao kieu\b/g, 'áo kiểu'],
+  [/\bquan tay\b/g, 'quần tây'], [/\bquan au\b/g, 'quần âu'], [/\bquan kaki\b/g, 'quần kaki'], [/\bquan short\b/g, 'quần short'], [/\bgiay\b/g, 'giày'],
+  [/\bnu\b/g, 'nữ'], [/\bvay\b/g, 'váy'], [/\btoi gian\b/g, 'tối giản'], [/\bthanh lich\b/g, 'thanh lịch'], [/\bhan quoc\b/g, 'hàn quốc'], [/\bco dien\b/g, 'cổ điển'],
+  [/\bduoi\b/g, 'dưới'], [/\btrieu\b/g, 'triệu'], [/\bnghin\b/g, 'nghìn'], [/\bngan\b/g, 'ngàn'],
+];
+
+function restoreVietnameseAccents(text) {
+  if (/[^\x00-\x7F]/.test(text)) return text;
+  return UNACCENTED_WORDS.reduce((acc, [rx, rep]) => acc.replace(rx, rep), text);
+}
+
+function parseBudgetVnd(text) {
+  const mil = text.match(/(\d+(?:[.,]\d+)?)\s*(?:triệu|tr|củ)(?!\p{L})(?:\s*(rưỡi)|\s*(\d{1,3})(?!\d)(?!\s*(?!k(?!\p{L})|nghìn|ngàn|trăm|đ(?!\p{L}))\p{L}))?/iu);
+  if (mil) {
+    const extra = mil[2] ? 500000 : mil[3] ? parseInt(mil[3], 10) * (mil[3].length === 1 ? 100000 : 1000) : 0;
+    return Math.round(parseFloat(mil[1].replace(',', '.')) * 1000000 + extra);
+  }
+  const thousands = text.match(/(\d{2,4})\s*(?:k|nghìn|ngàn)(?!\p{L})/iu);
+  if (thousands) return parseInt(thousands[1], 10) * 1000;
+  const vnd = text.match(/(\d{1,3}(?:[.,]\d{3})+)/);
+  return vnd ? parseInt(vnd[1].replace(/[.,]/g, ''), 10) : null;
+}
 
 const SUBCATEGORY_PATTERNS = [
   { key: 'polo', label: 'Áo polo', rx: /\bpolo\b/i, match: (hay) => hay.includes('polo') },
   { key: 'somi', label: 'Áo sơ mi', rx: /(sơ mi|so mi|shirt|oxford)/i, match: (hay) => /(sơ mi|shirt|oxford)/.test(hay) },
-  { key: 'thun', label: 'Áo thun', rx: /(áo thun|thun|t-shirt|\btee\b)/i, match: (hay) => /(áo thun|thun|t-shirt|tee)/.test(hay) },
+  { key: 'thun', label: 'Áo thun', rx: /(áo thun|thun|t-shirt|\btee\b)/i, match: (hay) => /(áo thun|t-shirt|tee)/.test(hay) },
   { key: 'khoac', label: 'Áo khoác', rx: /(áo khoác|khoác|jacket|bomber|blazer|cardigan|hoodie)/i, match: (hay) => /(khoác|jacket|bomber|blazer|cardigan|hoodie|sweater)/.test(hay) },
   { key: 'jeans', label: 'Quần jeans', rx: /(jeans|jean|denim)/i, match: (hay) => /(jeans|jean|denim)/.test(hay) },
   { key: 'quanau', label: 'Quần âu / tây', rx: /(quần âu|quần tây|smart pants|trouser)/i, match: (hay) => /(quần âu|quần tây|smart pants|ống suông)/.test(hay) },
   { key: 'kaki', label: 'Quần kaki', rx: /(quần kaki|kaki|chinos)/i, match: (hay) => /(kaki|chinos)/.test(hay) },
   { key: 'short', label: 'Quần short', rx: /(quần short|short|sooc)/i, match: (hay) => /(short|sooc)/.test(hay) },
+  { key: 'jogger', label: 'Quần jogger', rx: /jogger/i, match: (hay) => hay.includes('jogger') },
   { key: 'sneaker', label: 'Giày sneaker', rx: /(sneaker|giày thể thao|giày trắng|\bgiày\b)/i, match: (hay) => /(sneaker|giày|loafer)/.test(hay) },
   { key: 'aokieu', label: 'Áo kiểu / Đầm', rx: /(áo kiểu|đầm|váy|chân váy|blouse)/i, match: (hay) => /(áo kiểu|đầm|váy|blouse|atelier)/.test(hay) },
 ];
 
 export function parseVietnamesePrompt(promptText = '', profile = null, closet = [], explicitOpts = {}) {
-  const raw = (promptText || '').trim();
-  const text = raw.toLowerCase();
+  const raw = (promptText || '').normalize('NFC').trim();
+  const text = restoreVietnameseAccents(raw.toLowerCase());
 
-  let budget = null;
-  const milMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)(?:\s*(\d{1,3}))?/);
-  if (milMatch) {
-    const base = parseFloat(milMatch[1].replace(',', '.')) * 1000000;
-    const extra = milMatch[2] ? parseInt(milMatch[2], 10) * (milMatch[2].length === 1 ? 100000 : 1000) : 0;
-    budget = Math.round(base + extra);
-  }
-  if (!budget) {
-    const kMatch = text.match(/(\d{2,4})\s*k\b/);
-    if (kMatch) budget = parseInt(kMatch[1], 10) * 1000;
-  }
-  if (!budget) {
-    const vndMatch = text.match(/(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|vnd|d)?/);
-    if (vndMatch) budget = parseInt(vndMatch[1].replace(/[.,]/g, ''), 10);
-  }
+  const budget = parseBudgetVnd(text);
 
+  // "du lịch Việt Nam" is a place, not a gender
+  const genderText = text.replace(/(?:việt|miền|phía|quảng)\s+nam/g, ' ');
   let detectedGender = null;
-  if (/(đồ nữ|cho nữ|phái nữ|nữ giới|bạn gái|chị em|áo kiểu|đầm|váy|chân váy|\bnữ\b)/.test(text)) {
+  if (viWord('nữ|phái nữ|nữ giới|bạn gái|chị em|áo kiểu|đầm|váy').test(genderText)) {
     detectedGender = 'nu';
-  } else if (/(đồ nam|cho nam|phái mạnh|nam giới|bạn trai|\bnam\b)/.test(text)) {
+  } else if (viWord('nam|phái mạnh|nam giới|bạn trai').test(genderText)) {
     detectedGender = 'nam';
   }
   const gender =
     detectedGender ||
     (explicitOpts?.gender && ['nam', 'nu', 'all'].includes(explicitOpts.gender) ? explicitOpts.gender : 'all');
 
+  // FitMate sells no party wear, so party requests fall back to the closest occasion and the caller says so.
+  const wantsPartyWear = /(sự kiện|tiệc|event|đám cưới|ăn cưới|party)/.test(text);
   let occasion = null;
   if (/(đi học|sinh viên|giảng đường|trường|campus)/.test(text)) occasion = 'di-hoc';
-  else if (/(đi làm|công sở|văn phòng|họp|office|thực tập)/.test(text)) occasion = 'di-lam';
-  else if (/(hẹn hò|date|cà phê tối|lãng mạn)/.test(text)) occasion = 'hen-ho';
-  else if (/(sự kiện|tiệc|event|cưới|thuyết trình|noel|giáng sinh|party)/.test(text)) occasion = 'su-kien';
-  else if (/(đi chơi|dạo phố|cuối tuần|cafe|du lịch|đi biển|đà lạt)/.test(text)) occasion = 'di-choi';
+  else if (/(đi làm|công sở|văn phòng|họp|office|thực tập|phỏng vấn|thuyết trình)/.test(text)) occasion = 'di-lam';
+  else if (/(hẹn hò|date|cà phê tối|lãng mạn)/.test(text) || wantsPartyWear) occasion = 'hen-ho';
+  else if (/(đi chơi|dạo phố|cuối tuần|cafe|du lịch|đi biển|đà lạt|noel|giáng sinh)/.test(text)) occasion = 'di-choi';
 
   let style = null;
   if (/(tối giản|minimal|đơn giản|basic|tinh gọn)/.test(text)) style = 'minimalist';
@@ -452,12 +476,23 @@ export function parseVietnamesePrompt(promptText = '', profile = null, closet = 
   // Extract negative/excluded colors first (e.g., "tránh màu đen", "không đen", "bỏ màu đỏ")
   const excludedSet = new Set(Array.isArray(explicitOpts?.excludedColors) ? explicitOpts.excludedColors : []);
   let positiveText = text;
-  const negClauseRx = /(?:tránh|không thích|không lấy|không mặc|không dùng|không|ko|bỏ|đừng)\s+(?:màu\s+)?[^,.;!?]+/gi;
+  const excludedSubCategorySet = new Set();
+  // A negated clause ends at punctuation or where the shopper switches to what they do want.
+  // "không quá 500k" is a budget, not a dislike.
+  const negClauseRx = /(?<!\p{L})(?:tránh|không thích|không lấy|không mặc|không dùng|không cần|không|ko|bỏ|đừng)(?!\s+quá)\s+(?:(?!\s(?:ưu tiên|nhưng|thích|muốn|chọn|chỉ|dưới|tầm|khoảng)\s)[^,.;!?])+/giu;
   const negMatches = text.match(negClauseRx) || [];
   for (const clause of negMatches) {
+    let namesColor = false;
     for (const [key, rx] of COLOR_PATTERNS) {
       if (rx.test(clause)) {
         excludedSet.add(key);
+        namesColor = true;
+      }
+    }
+    // "không cần áo khoác" rules out the garment; "không thích áo sơ mi trắng" only rules out the colour.
+    if (!namesColor) {
+      for (const sp of SUBCATEGORY_PATTERNS) {
+        if (sp.rx.test(clause)) excludedSubCategorySet.add(sp.key);
       }
     }
     positiveText = positiveText.replace(clause, ' ');
@@ -471,7 +506,7 @@ export function parseVietnamesePrompt(promptText = '', profile = null, closet = 
 
   // Preferred garment sub-categories
   const preferredSubCategories = SUBCATEGORY_PATTERNS
-    .filter((sp) => sp.rx.test(positiveText))
+    .filter((sp) => !excludedSubCategorySet.has(sp.key) && sp.rx.test(positiveText))
     .map((sp) => ({ key: sp.key, label: sp.label }));
 
   // Weather / fabric intent
@@ -481,13 +516,13 @@ export function parseVietnamesePrompt(promptText = '', profile = null, closet = 
 
   // Body height/weight hints (e.g. "1m72 65kg", "172cm 65kg")
   let bodyMetrics = null;
-  const heightM = text.match(/1m\s*(\d{2})/) || text.match(/(1[4-9]\d)\s*cm/);
+  const heightM = text.match(/1m\s*(\d{1,2})(?!\d)/) || text.match(/(1[4-9]\d)\s*cm/);
   const weightM = text.match(/(\d{2,3})\s*kg/);
   if (heightM || weightM) {
     const heightCm = heightM
       ? heightM[0].includes('cm')
         ? parseInt(heightM[1], 10)
-        : 100 + parseInt(heightM[1], 10)
+        : 100 + parseInt(heightM[1].padEnd(2, '0'), 10)
       : profile?.measurements?.heightCm || 168;
     const weightKg = weightM ? parseInt(weightM[1], 10) : profile?.measurements?.weightKg || 60;
     bodyMetrics = {
@@ -519,7 +554,7 @@ export function parseVietnamesePrompt(promptText = '', profile = null, closet = 
   return {
     rawPrompt: raw,
     budget: budget || profile?.defaultBudget || 900000,
-    occasion: occasion || profile?.occasions?.[0] || 'di-hoc',
+    occasion: occasion || (profile?.occasions || []).find((o) => OCCASION_LABELS[o]) || 'di-hoc',
     style: style || profile?.styles?.[0] || 'minimalist',
     gender,
     detected: {
@@ -531,10 +566,78 @@ export function parseVietnamesePrompt(promptText = '', profile = null, closet = 
     colors,
     excludedColors,
     preferredSubCategories,
+    excludedSubCategories: [...excludedSubCategorySet],
+    wantsPartyWear,
+    wantsDress: viWord('đầm|váy').test(positiveText),
     weatherMode,
     bodyMetrics,
     mentionedClosetIds,
   };
+}
+
+// The catalogue tags sweat shorts and joggers as office wear, so the name has the last word on formality.
+const TOO_CASUAL_FOR = {
+  'di-lam': /short|jogger|nỉ|tank top|thể thao|compression/i,
+  'hen-ho': /jogger|thể thao|compression/i,
+};
+
+function suitsOccasion(item, occasion) {
+  if (!(item.occasions || []).includes(occasion)) return false;
+  return !TOO_CASUAL_FOR[occasion]?.test(`${item.name} ${item.subCategory}`);
+}
+
+// Garments that read as office wear, as opposed to ones that are merely acceptable (plain tees, jeans).
+const OFFICE_SMART = /sơ mi|áo polo|áo kiểu|blouse|blazer|cardigan|quần âu|quần tây|quần kaki|quần dài nữ/i;
+const OFFICE_NOT_SMART = /streetwear|graphic/i;
+
+// Never a stand-in for office or date clothes, even on a tight budget
+const GYM_WEAR = /thể thao|compression/i;
+
+// 1 = made for the occasion, 0.5 = acceptable, 0 = unsuitable. Only office wear has a middle step.
+function occasionFit(item, occasion) {
+  if (!suitsOccasion(item, occasion)) return 0;
+  if (occasion !== 'di-lam' || !['top', 'bottom', 'outerwear'].includes(item.category)) return 1;
+  const text = `${item.name} ${item.subCategory}`;
+  return OFFICE_SMART.test(text) && !OFFICE_NOT_SMART.test(text) ? 1 : 0.5;
+}
+
+/**
+ * Narrows the garments to the most fitting level for the occasion that can still make a full set within budget.
+ * Garments the shopper named are always kept. When no fitting set is within reach, only gym wear is dropped and
+ * `fittingSetFrom` carries the price of the cheapest proper one, so the caller can say so.
+ */
+function preferOccasionWear(pool, intent, anchoredCloset, isRequested) {
+  const owned = (category) => anchoredCloset.find((c) => c.category === category);
+  const piecesAt = (category, level) =>
+    owned(category)
+      ? [{ ...owned(category), price: 0 }]
+      : pool.filter((p) => p.category === category && (isRequested(p) || occasionFit(p, intent.occasion) >= level));
+  const setCosts = (level) =>
+    piecesAt('top', level).flatMap((top) =>
+      piecesAt('bottom', level)
+        .filter((bottom) => !mixesGenders([top, bottom]) && validateOutfit([top, bottom]).valid)
+        .map((bottom) => top.price + bottom.price)
+    );
+
+  const smartCosts = setCosts(1);
+  // Smart-only office wear needs a few sets to choose from; otherwise plain tees and jeans join in.
+  const levels = intent.occasion === 'di-lam' ? [[1, smartCosts, 3], [0.5, setCosts(0.5), 1]] : [[1, smartCosts, 1]];
+  for (const [level, costs, enough] of levels) {
+    if (costs.filter((cost) => cost <= intent.budget).length < enough) continue;
+    const keep = (p) => {
+      if (isRequested(p)) return true;
+      if (p.category === 'top' || p.category === 'bottom') return occasionFit(p, intent.occasion) >= level;
+      return p.category !== 'outerwear' || occasionFit(p, intent.occasion) > 0;
+    };
+    return { pool: pool.filter(keep), fittingSetFrom: null };
+  }
+  if (TOO_CASUAL_FOR[intent.occasion]) {
+    const withoutGym = pool.filter((p) => isRequested(p) || !GYM_WEAR.test(`${p.name} ${p.subCategory}`));
+    const cheapest = (category) =>
+      owned(category) ? 0 : Math.min(...withoutGym.filter((p) => p.category === category).map((p) => p.price));
+    if (cheapest('top') + cheapest('bottom') <= intent.budget) pool = withoutGym;
+  }
+  return { pool, fittingSetFrom: smartCosts.length ? Math.min(...smartCosts) : null };
 }
 
 /**
@@ -560,25 +663,57 @@ export function sqlPreFilterStylistCandidates(catalog, intent, anchoredCloset, c
   const excludedSet = new Set(intent.excludedColors || []);
   if (excludedSet.size > 0) {
     const withoutExcluded = pool.filter((p) => !excludedSet.has(p.color));
-    if (withoutExcluded.length >= 4) {
-      pool = withoutExcluded;
-    }
+    pool = withoutExcluded;
+  }
+
+  // Hard constraint 2b: garments the shopper ruled out ("không cần áo khoác")
+  const excludedMatchers = SUBCATEGORY_PATTERNS.filter((sp) => (intent.excludedSubCategories || []).includes(sp.key));
+  if (excludedMatchers.length > 0) {
+    pool = pool.filter((p) => !excludedMatchers.some((m) => m.match(`${p.name} ${p.subCategory}`.toLowerCase())));
   }
   const afterConstraintFilterCount = pool.length;
-
-  // Hard constraint 3: Single-item budget ceiling
-  const budgetPool = pool.filter((p) => p.price <= intent.budget);
-  const workingPool = budgetPool.length >= 4 ? budgetPool : pool;
-  const afterBudgetCount = budgetPool.length;
 
   const subCatMatchers = (intent.preferredSubCategories || [])
     .map((sc) => SUBCATEGORY_PATTERNS.find((sp) => sp.key === sc.key))
     .filter(Boolean);
 
+  // Garments that do not suit the occasion (joggers at the office, gym shorts on a date) only stay when
+  // nothing better fits the budget
+  let fittingSetFrom = null;
+  const isRequested = (p) => subCatMatchers.some((m) => m.match(`${p.name} ${p.subCategory}`.toLowerCase()));
+  if (!intent.allowOffOccasion) {
+    ({ pool, fittingSetFrom } = preferOccasionWear(pool, intent, anchoredCloset, isRequested));
+  }
+
+  // Hard constraint 3: Single-item budget ceiling
+  // When the shopper owns neither a top nor a bottom, leave room for the cheapest matching half of the outfit.
+  const ownsTop = anchoredCloset.some((c) => c.category === 'top');
+  const ownsBottom = anchoredCloset.some((c) => c.category === 'bottom');
+  const cheapest = (category) => Math.min(...pool.filter((p) => p.category === category).map((p) => p.price));
+  const minTop = cheapest('top');
+  const minBottom = cheapest('bottom');
+  const needsPair = !ownsTop && !ownsBottom;
+  const canAffordPair = minTop + minBottom <= intent.budget;
+  const ceilingFor = (category) => {
+    if (!needsPair || !canAffordPair) return intent.budget;
+    if (category === 'top') return intent.budget - minBottom;
+    if (category === 'bottom') return intent.budget - minTop;
+    return intent.budget - minTop - minBottom;
+  };
+  const budgetPool = pool.filter((p) => p.price <= ceilingFor(p.category));
+  const workingPool = budgetPool;
+  const afterBudgetCount = budgetPool.length;
+
   function computeStage1Score(p) {
     const ov = computeOutfitValue(p, closet, profile);
     const rank = computeBalancedRank(p, ov, profile, { style: intent.style, occasion: intent.occasion });
     let bonus = 0;
+
+    // An item not meant for this occasion or style should lose to one that is
+    const fit = isRequested(p) ? 1 : occasionFit(p, intent.occasion);
+    if (fit === 0) bonus -= 20;
+    else if (fit < 1) bonus -= 10;
+    if (!p.styles?.includes(intent.style)) bonus -= 9;
 
     // Exact gender boost over unisex when a specific gender is selected
     if (intent.gender !== 'all' && p.gender === intent.gender) bonus += 7;
@@ -586,7 +721,7 @@ export function sqlPreFilterStylistCandidates(catalog, intent, anchoredCloset, c
 
     const hay = `${p.name} ${p.subCategory} ${p.description || ''} ${p.material || ''}`.toLowerCase();
     for (const m of subCatMatchers) {
-      if (m.match(hay)) bonus += 14;
+      if (m.match(hay)) bonus += isRequested(p) ? 26 : 14;
     }
 
     if (intent.weatherMode === 'cool') {
@@ -634,14 +769,21 @@ export function sqlPreFilterStylistCandidates(catalog, intent, anchoredCloset, c
   ];
   const candidates = [];
   for (const [cat, limit] of quotas) {
-    candidates.push(...byCat[cat].slice(0, limit));
+    const list = byCat[cat];
+    // Keep a few affordable tops and bottoms so a tight budget can still produce a full outfit
+    const affordable = needsPair && (cat === 'top' || cat === 'bottom') ? 2 : 0;
+    const picked = list.slice(0, limit - affordable);
+    const rest = list.slice(limit - affordable).sort(
+      (a, b) => occasionFit(b, intent.occasion) - occasionFit(a, intent.occasion) || a.price - b.price
+    );
+    candidates.push(...picked, ...rest.slice(0, affordable));
   }
 
   const shortlistedCount = candidates.length;
   const tokenSavingsPct = totalCatalog > 0 ? Math.max(0, Math.round(((totalCatalog - shortlistedCount) / totalCatalog) * 100)) : 0;
 
   const appliedFilters = [
-    `Kho sẵn: ${inStockCatalog.length}/${totalCatalog} SKU`,
+    `Còn hàng: ${inStockCatalog.length} mẫu`,
     intent.gender === 'nam' ? 'Giới tính: Nam & Unisex' : intent.gender === 'nu' ? 'Giới tính: Nữ & Unisex' : 'Giới tính: Tất cả',
     `Ngân sách ≤ ${intent.budget.toLocaleString('vi-VN')}đ`,
   ];
@@ -664,6 +806,9 @@ export function sqlPreFilterStylistCandidates(catalog, intent, anchoredCloset, c
     candidates,
     workingPool,
     scoreMap,
+    needsPair,
+    fittingSetFrom,
+    minPairCost: Number.isFinite(minTop + minBottom) ? minTop + minBottom : null,
     stats: {
       totalCatalog,
       inStockCount: inStockCatalog.length,
@@ -700,6 +845,7 @@ function hydrateRecommendedShopItem(p, addedCost, budget, workingPool, scoreMap,
     .slice(0, 4)
     .map((alt) => ({
       id: alt.id,
+      recommendedSize: effectiveMeasurements ? adviseSize(alt, effectiveMeasurements).recommendedSize : null,
       sku: alt.sku,
       name: alt.name,
       price: alt.price,
@@ -719,6 +865,25 @@ function hydrateRecommendedShopItem(p, addedCost, budget, workingPool, scoreMap,
   };
 }
 
+// Checks shared by the rule-based composer and the Gemini composer.
+function isWearableSet(allItems) {
+  const cats = allItems.map((i) => i.category);
+  if (new Set(cats).size !== cats.length) return false;
+  return cats.includes('bottom') && (cats.includes('top') || cats.includes('outerwear'));
+}
+
+function mixesGenders(shopPieces) {
+  return shopPieces.some((p) => p.gender === 'nam') && shopPieces.some((p) => p.gender === 'nu');
+}
+
+// How well a set answers what was asked: 40% style, 35% occasion, 25% colour harmony. Not clamped.
+function requestMatchPct(allItems, style, occasion, harmony) {
+  const share = (test) => allItems.filter(test).length / Math.max(1, allItems.length);
+  const styleShare = share((i) => (i.styles || []).includes(style));
+  const occasionShare = allItems.reduce((sum, i) => sum + occasionFit(i, occasion), 0) / Math.max(1, allItems.length);
+  return Math.round(styleShare * 40 + occasionShare * 35 + (harmony / 100) * 25);
+}
+
 export function runAiStylist(request, catalog, closet, profile) {
   const t0 = Date.now();
   const parsed = parseVietnamesePrompt(request.prompt, profile, closet, {
@@ -726,14 +891,24 @@ export function runAiStylist(request, catalog, closet, profile) {
     excludedColors: request.excludedColors,
   });
 
-  const budget = parsed.detected?.budget || (Number(request.budget) > 0 ? Number(request.budget) : parsed.budget);
-  const occasion = parsed.detected?.occasion || request.occasion || parsed.occasion;
-  const style = parsed.detected?.style || request.style || parsed.style;
+  // Free text normally overrides the default controls. Once the shopper taps a control after typing, the control wins.
+  const detected = request.controlsOverride === true ? {} : parsed.detected || {};
+  const budget = detected.budget || (Number(request.budget) > 0 ? Number(request.budget) : parsed.budget);
+  const requestedOccasion = OCCASION_LABELS[request.occasion] ? request.occasion : null;
+  const occasion = detected.occasion || requestedOccasion || parsed.occasion;
+  const style = detected.style || request.style || parsed.style;
   const gender =
-    parsed.detected?.gender ||
+    detected.gender ||
     (request.gender && ['all', 'nam', 'nu'].includes(request.gender) ? request.gender : parsed.gender);
-  const preferredColors = request.colors?.length ? request.colors : parsed.colors;
-  const excludedColors = [...new Set([...(request.excludedColors || []), ...(parsed.excludedColors || [])])];
+  const excludedColors = [
+    ...new Set([
+      ...(request.excludedColors || []),
+      ...(request.controlsOverride === true ? [] : parsed.excludedColors || []),
+    ]),
+  ];
+  // "Xám" covers both grey shades in the catalogue
+  const excludedForFilter = excludedColors.includes('grey') ? [...new Set([...excludedColors, 'charcoal'])] : excludedColors;
+  const preferredColors = (request.colors?.length ? request.colors : parsed.colors).filter((c) => !excludedForFilter.includes(c));
   const effectiveMeasurements = parsed.bodyMetrics || profile?.measurements || null;
 
   let anchoredCloset = [];
@@ -748,14 +923,22 @@ export function runAiStylist(request, catalog, closet, profile) {
     if (bestShoe) anchoredCloset.push(bestShoe);
   }
 
+  // One owned piece per slot, and never one in a colour the shopper just ruled out
+  const skippedCloset = anchoredCloset.filter((c) => excludedForFilter.includes(c.color));
+  anchoredCloset = anchoredCloset.filter(
+    (c, idx, list) => !skippedCloset.includes(c) && list.findIndex((x) => x.category === c.category && !skippedCloset.includes(x)) === idx
+  );
+
   const intent = {
     budget,
     occasion,
     style,
     gender,
     colors: preferredColors,
-    excludedColors,
+    excludedColors: excludedForFilter,
     preferredSubCategories: parsed.preferredSubCategories,
+    excludedSubCategories: parsed.excludedSubCategories,
+    allowOffOccasion: request.allowOffOccasion === true,
     weatherMode: parsed.weatherMode,
     bodyMetrics: parsed.bodyMetrics,
   };
@@ -769,15 +952,20 @@ export function runAiStylist(request, catalog, closet, profile) {
   const bottoms = shortlist.filter((p) => p.category === 'bottom');
   const outerwears = shortlist.filter((p) => p.category === 'outerwear');
   const accessories = shortlist.filter((p) => p.category === 'accessory');
+  const shoes = shortlist.filter((p) => p.category === 'footwear');
 
   const outfitCandidates = [];
   const seenKeys = new Set();
 
+  let allowPartial = false;
+
   function addCandidate(shopPieces, tag, relaxValidation = false) {
     const addedCost = shopPieces.reduce((sum, p) => sum + p.price, 0);
-    if (addedCost > budget || shopPieces.length === 0) return;
+    if (addedCost > budget || shopPieces.length === 0 || mixesGenders(shopPieces)) return;
 
     const allItems = [...anchoredCloset.map(normalizeClosetItem), ...shopPieces.map(normalizeShopItem)];
+    const complete = isWearableSet(allItems);
+    if (!complete && !allowPartial) return;
     const check = validateOutfit(allItems, { ...profile, styles: [style], occasions: [occasion] });
     const harmony = check.valid ? check.harmony : outfitHarmonyScore(allItems);
     if (!check.valid) {
@@ -807,6 +995,8 @@ export function runAiStylist(request, catalog, closet, profile) {
       tag,
       rankScore: Math.round(avgS * 10) / 10,
       harmony,
+      matchPct: requestMatchPct(allItems, style, occasion, harmony),
+      isComplete: complete,
       addedCost,
       remainingBudget: budget - addedCost,
       budget,
@@ -821,45 +1011,44 @@ export function runAiStylist(request, catalog, closet, profile) {
     });
   }
 
+  // Extends a base set with every optional layer that still fits the budget (addCandidate drops the rest).
+  function addWithExtras(base, tag, relax) {
+    addCandidate(base, tag, relax);
+    if (!ownedCats.has('footwear')) {
+      for (const shoe of shoes) {
+        addCandidate([...base, shoe], 'Đủ bộ + Giày', relax);
+        for (const acc of accessories.slice(0, 1)) addCandidate([...base, shoe, acc], 'Đủ bộ + Giày + Phụ kiện', relax);
+      }
+    }
+    if (!ownedCats.has('outerwear')) {
+      for (const out of outerwears.slice(0, 3)) {
+        addCandidate([...base, out], intent.weatherMode === 'warm' ? 'Phối layer giữ ấm' : 'Phối layer', relax);
+      }
+    }
+    if (!ownedCats.has('accessory')) {
+      for (const acc of accessories.slice(0, 2)) addCandidate([...base, acc], 'Đủ bộ + Phụ kiện', relax);
+    }
+  }
+
   function populateCandidates(relax = false) {
-    if (ownedCats.has('bottom') && !ownedCats.has('top')) {
-      for (const top of tops.slice(0, 7)) {
-        if (intent.weatherMode === 'warm') {
-          for (const out of outerwears.slice(0, 3)) addCandidate([top, out], 'Phối layer giữ ấm', relax);
-        }
-        for (const acc of accessories.slice(0, 3)) addCandidate([top, acc], 'Đủ set + Phụ kiện', relax);
-        for (const out of outerwears.slice(0, 3)) addCandidate([top, out], 'Phối layer', relax);
-        addCandidate([top], 'Chỉ mua áo (Tiết kiệm)', relax);
-      }
-    } else if (ownedCats.has('top') && !ownedCats.has('bottom')) {
-      for (const bot of bottoms.slice(0, 5)) {
-        for (const acc of accessories.slice(0, 3)) addCandidate([bot, acc], 'Đủ set + Phụ kiện', relax);
-        for (const out of outerwears.slice(0, 3)) addCandidate([bot, out], 'Phối layer', relax);
-        addCandidate([bot], 'Chỉ mua quần', relax);
-      }
-    } else if (ownedCats.has('top') && ownedCats.has('bottom')) {
-      for (const out of outerwears.slice(0, 4)) {
-        addCandidate([out], 'Khoác ngoài', relax);
-        for (const acc of accessories.slice(0, 3)) addCandidate([out, acc], 'Khoác + Phụ kiện', relax);
-      }
-      for (const top of tops.slice(0, 4)) {
-        for (const acc of accessories.slice(0, 2)) addCandidate([top, acc], 'Đổi mới áo + Phụ kiện', relax);
-        addCandidate([top], 'Thêm áo dễ phối', relax);
-      }
-      for (const acc of accessories.slice(0, 3)) addCandidate([acc], 'Chỉ thêm phụ kiện', relax);
+    if (ownedCats.has('top') && ownedCats.has('bottom')) {
+      if (!ownedCats.has('outerwear')) for (const out of outerwears) addWithExtras([out], 'Khoác ngoài', relax);
+      if (!ownedCats.has('footwear')) for (const shoe of shoes) addWithExtras([shoe], 'Thêm giày', relax);
+      if (!ownedCats.has('accessory')) for (const acc of accessories) addCandidate([acc], 'Chỉ thêm phụ kiện', relax);
+    } else if (ownedCats.has('bottom')) {
+      for (const top of tops) addWithExtras([top], 'Chỉ mua áo (Tiết kiệm)', relax);
+    } else if (ownedCats.has('top')) {
+      for (const bot of bottoms) addWithExtras([bot], 'Chỉ mua quần', relax);
     } else {
-      for (const top of tops.slice(0, 6)) {
-        for (const bot of bottoms.slice(0, 4)) {
-          for (const out of outerwears.slice(0, 2)) addCandidate([top, bot, out], 'Trọn bộ + Layer', relax);
-          for (const acc of accessories.slice(0, 2)) addCandidate([top, bot, acc], 'Trọn bộ + Phụ kiện', relax);
-          addCandidate([top, bot], 'Áo + Quần cơ bản', relax);
-        }
-      }
-      if (outfitCandidates.length === 0) {
-        for (const top of tops.slice(0, 5)) {
-          for (const acc of accessories.slice(0, 2)) addCandidate([top, acc], 'Trong ngân sách', relax);
-          addCandidate([top], 'Mua lẻ 1 món', relax);
-        }
+      const pairs = tops
+        .flatMap((top) => bottoms.map((bot) => [top, bot]))
+        .filter(([top, bot]) => top.price + bot.price <= budget && !mixesGenders([top, bot]))
+        .sort((x, y) => scoreMap.get(y[0].id) + scoreMap.get(y[1].id) - scoreMap.get(x[0].id) - scoreMap.get(x[1].id));
+      for (const pair of pairs.slice(0, 12)) addWithExtras(pair, 'Áo + Quần cơ bản', relax);
+      // Shoes cost more than most garments, so look for the best pairs that leave room for them
+      for (const shoe of shoes) {
+        const roomy = pairs.filter(([top, bot]) => top.price + bot.price + shoe.price <= budget && !mixesGenders([top, bot, shoe]));
+        for (const pair of roomy.slice(0, 4)) addCandidate([...pair, shoe], 'Đủ bộ + Giày', relax);
       }
     }
   }
@@ -868,34 +1057,79 @@ export function runAiStylist(request, catalog, closet, profile) {
   if (outfitCandidates.length < 2) {
     populateCandidates(true);
   }
+  // Fitting garments exist but clash with the rest of the set: retry with the wider pool rather than show nothing
+  if (!request.allowOffOccasion && !outfitCandidates.some((c) => c.isComplete)) {
+    return runAiStylist({ ...request, allowOffOccasion: true }, catalog, closet, profile);
+  }
+  // Last resort: the budget cannot cover a full outfit, so offer single pieces and say so in the notices.
+  if (outfitCandidates.length === 0) {
+    allowPartial = true;
+    for (const piece of [...tops.slice(0, 4), ...bottoms.slice(0, 2)]) addCandidate([piece], 'Mua lẻ 1 món', true);
+  }
 
-  const sortedByBest = [...outfitCandidates].sort(
-    (a, b) =>
-      b.rankScore * 1.3 + b.newOutfitsUnlocked * 0.7 + b.shopItems.length * 4 -
-      (a.rankScore * 1.3 + a.newOutfitsUnlocked * 0.7 + a.shopItems.length * 4)
-  );
+  const overall = (c) => c.rankScore * 1.3 + c.matchPct * 0.6 + c.newOutfitsUnlocked * 0.7 + c.shopItems.length * 4;
+  const sortedByBest = [...outfitCandidates].sort((a, b) => overall(b) - overall(a));
 
   const selected = [];
-  const usedIds = new Set();
+  const mainPieceIds = (c) => c.shopItems.filter((i) => i.category === 'top' || i.category === 'bottom').map((i) => i.id);
+  // Prefer sets that do not repeat the main garments already shown, so the options really differ.
+  const pick = (list, badge) => {
+    const unused = list.filter((c) => !selected.some((x) => x.id === c.id));
+    const shown = new Set(selected.flatMap(mainPieceIds));
+    const next = unused.find((c) => !mainPieceIds(c).some((id) => shown.has(id))) || unused[0];
+    if (next) selected.push({ ...next, badge: next.isComplete ? badge : 'Mua lẻ 1 món' });
+  };
 
-  if (sortedByBest[0]) {
-    selected.push({ ...sortedByBest[0], badge: 'Đề xuất cân bằng nhất' });
-    usedIds.add(sortedByBest[0].id);
+  pick(sortedByBest, 'Đề xuất cân bằng nhất');
+  // "Cheaper" must still answer the request: only sets close to the best match qualify
+  const closeMatches = outfitCandidates.filter((c) => c.matchPct >= (selected[0]?.matchPct || 0) - 12);
+  pick(closeMatches.filter((c) => c.addedCost < selected[0].addedCost).sort((a, b) => a.addedCost - b.addedCost), 'Phương án tiết kiệm hơn');
+  if (closet.length > 0) {
+    pick([...outfitCandidates].sort((a, b) => b.newOutfitsUnlocked - a.newOutfitsUnlocked), 'Tối đa giá trị phối đồ');
+  } else {
+    const hasShoes = (c) => Number(c.shopItems.some((i) => i.category === 'footwear'));
+    pick(
+      [...closeMatches].sort((a, b) => hasShoes(b) - hasShoes(a) || b.shopItems.length - a.shopItems.length || overall(b) - overall(a)),
+      closeMatches.some((c) => c.shopItems.length > 2) ? 'Đủ món nhất' : 'Thêm lựa chọn'
+    );
   }
-  const cheapest = [...outfitCandidates].filter((c) => !usedIds.has(c.id)).sort((a, b) => a.addedCost - b.addedCost)[0];
-  if (cheapest) {
-    selected.push({ ...cheapest, badge: 'Phương án tiết kiệm hơn' });
-    usedIds.add(cheapest.id);
+  pick(sortedByBest, 'Lựa chọn thay thế');
+
+  const notices = [];
+  if (parsed.wantsPartyWear && request.controlsOverride !== true) {
+    notices.push('FitMate chưa có dòng đồ dự tiệc hay sự kiện, nên đây là các bộ gần nhất, theo dịp Hẹn hò.');
   }
-  const maxOV = [...outfitCandidates]
-    .filter((c) => !usedIds.has(c.id))
-    .sort((a, b) => b.newOutfitsUnlocked - a.newOutfitsUnlocked)[0];
-  if (maxOV) {
-    selected.push({ ...maxOV, badge: 'Tối đa giá trị phối đồ' });
-    usedIds.add(maxOV.id);
+  if (parsed.wantsDress && !catalog.some((p) => viWord('váy|đầm').test(`${p.name} ${p.subCategory}`))) {
+    notices.push('FitMate chưa bán váy và đầm, nên mình gợi ý áo và quần thay thế.');
   }
-  const alt = sortedByBest.find((c) => !usedIds.has(c.id));
-  if (alt) selected.push({ ...alt, badge: 'Lựa chọn thay thế' });
+  const styleStock = catalog.filter((p) => isInStock(p) && p.styles?.includes(style)).length;
+  if (styleStock < 5) {
+    notices.push(
+      `Phong cách ${STYLE_LABELS[style] || style} hiện chỉ có ${styleStock} mẫu còn hàng, nên các bộ dưới đây chủ yếu hợp về dịp và màu sắc.`
+    );
+  }
+  if (selected.length > 0 && !selected[0].isComplete) {
+    notices.push(
+      stage1.needsPair && stage1.minPairCost > budget
+        ? `Ngân sách này chưa đủ một bộ áo và quần. Với bộ lọc hiện tại, một bộ có giá từ ${stage1.minPairCost.toLocaleString('vi-VN')}đ.`
+        : 'Chưa ghép được đủ áo và quần với bộ lọc này, nên mình gợi ý mua lẻ từng món.'
+    );
+  }
+  if (stage1.fittingSetFrom > budget && selected[0]?.isComplete) {
+    const from = stage1.fittingSetFrom.toLocaleString('vi-VN');
+    notices.push(
+      occasion === 'di-lam'
+        ? `Với ngân sách và bộ lọc này chưa ghép được bộ công sở chỉn chu, nên đây là các bộ thoải mái hơn. Một bộ sơ mi hoặc áo kiểu với quần âu có giá từ ${from}đ.`
+        : `Với ngân sách và bộ lọc này chưa ghép được bộ thật hợp để ${(OCCASION_LABELS[occasion] || occasion).toLowerCase()}, nên đây là các bộ thoải mái hơn. Bộ hợp dịp có giá từ ${from}đ.`
+    );
+  } else if (selected.length < 3 && selected[0]?.isComplete) {
+    notices.push(`Với bộ lọc này chỉ có ${selected.length} bộ phù hợp. Tăng ngân sách hoặc bớt màu loại trừ để có thêm lựa chọn.`);
+  }
+  if (skippedCloset.length > 0) {
+    notices.push(
+      `Không dùng ${skippedCloset.map((c) => c.name.replace(' (Đồ của tôi)', '')).join(', ')} vì bạn đã loại màu này.`
+    );
+  }
 
   const latencyMs = Math.max(1, Date.now() - t0);
 
@@ -927,11 +1161,12 @@ export function runAiStylist(request, catalog, closet, profile) {
         latencyMs,
       },
     },
+    notices,
     _internalStage1: { shortlist, workingPool, scoreMap, anchoredCloset, effectiveMeasurements },
     recommendations: selected,
     emptyReason:
       selected.length === 0
-        ? `Bộ lọc hiện tại khá hẹp so với ngân sách ${budget.toLocaleString('vi-VN')}đ. Bạn hãy thử nâng ngân sách lên khoảng 800.000đ hoặc nới lỏng màu loại trừ.`
+        ? `Bộ lọc hiện tại khá hẹp so với ngân sách ${budget.toLocaleString('vi-VN')}đ. Bạn hãy thử nâng ngân sách hoặc bớt màu loại trừ.`
         : null,
   };
 }
@@ -989,6 +1224,7 @@ YÊU CẦU KHÁCH HÀNG:
 - Giới tính: ${base.structuredIntent.gender}
 - Ngân sách mua thêm tối đa: ${budget}đ
 - Đồ khách đã có sẵn (0đ): ${closetDesc.length ? closetDesc.join(', ') : 'Không chọn'}
+- Màu loại trừ: ${base.structuredIntent.excludedColors.map((c) => COLOR_PALETTE[c]?.label || c).join(', ') || 'Không'}
 - Yêu cầu tự do bổ sung: "${userPrompt || 'Phối cân bằng, dễ ứng dụng nhất'}"
 
 DANH SÁCH ỨNG VIÊN ĐÃ LỌC SQL (CHỈ ĐƯỢC CHỌN ID TRONG DANH SÁCH NÀY):
@@ -1009,7 +1245,15 @@ Trả về JSON đúng cấu trúc:
 Quy tắc bắt buộc:
 1. Tối đa 3 bộ, mỗi bộ chọn 1-3 sản phẩm từ DANH SÁCH ỨNG VIÊN (không trùng loại category trong cùng 1 bộ).
 2. Tổng giá các itemIds trong mỗi bộ PHẢI <= ${budget}.
-3. CHỈ dùng đúng mã id có trong danh sách ứng viên ở trên.`;
+3. CHỈ dùng đúng mã id có trong danh sách ứng viên ở trên.
+4. Tính cả đồ khách đã có, mỗi bộ phải có áo VÀ quần. Khách chưa có giày thì thêm giày nếu còn đủ ngân sách.
+5. Không chọn món cùng loại với đồ khách đã có, không trộn món nam với món nữ trong một bộ.
+6. Nếu yêu cầu tự do mâu thuẫn với dịp, phong cách, giới tính, ngân sách hay màu loại trừ ở trên thì theo các mục ở trên.
+7. Không nói khách sở hữu món nào ngoài mục "Đồ khách đã có sẵn".${
+    occasion === 'di-lam'
+      ? '\n8. Dịp Đi làm: ưu tiên áo sơ mi, áo kiểu, áo polo với quần âu, quần tây, quần kaki. Chỉ dùng áo thun, quần jeans, quần jogger hay đồ nỉ khi danh sách không có món lịch sự hơn vừa ngân sách.'
+      : ''
+  }`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8500);
@@ -1052,18 +1296,23 @@ Quy tắc bắt buộc:
         return true;
       });
       const addedCost = uniquePieces.reduce((s, p) => s + p.price, 0);
-      if (addedCost > budget) continue;
+      if (addedCost > budget || mixesGenders(uniquePieces)) continue;
 
       const allItems = [...(anchoredCloset || []).map(normalizeClosetItem), ...uniquePieces.map(normalizeShopItem)];
+      if (!isWearableSet(allItems)) continue;
       const key = canonicalOutfitKey(allItems);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
 
       const harmony = outfitHarmonyScore(allItems);
+      if (harmony < 80) continue;
       const newOutfitsUnlocked = uniquePieces.reduce(
         (sum, p) => sum + computeOutfitValue(p, closet, profile).newOutfitsCount,
         0
       );
+      const matchPct = requestMatchPct(allItems, style, occasion, harmony);
+      // For office wear, drop a set that answers the request clearly worse than the rule-based one
+      if (occasion === 'di-lam' && matchPct < (base.recommendations[0]?.matchPct || 0) - 12) continue;
       const avgS = uniquePieces.reduce((sum, p) => sum + (scoreMap.get(p.id) || 88), 0) / uniquePieces.length;
 
       groundedSets.push({
@@ -1074,6 +1323,8 @@ Quy tắc bắt buộc:
         styleTip: String(ao.styleTip || '').trim().slice(0, 140) || null,
         rankScore: Math.round(avgS * 10) / 10,
         harmony,
+        matchPct,
+        isComplete: true,
         addedCost,
         remainingBudget: budget - addedCost,
         budget,
@@ -2708,7 +2959,7 @@ export function runSmartNaturalSearch(rawQuery = '', products = [], profile = nu
   const occRules = [
     { rx: /công sở|đi làm|văn phòng|phỏng vấn|lịch sự/, occ: 'di-lam', label: 'Đi làm · Công sở' },
     { rx: /đi biển|mùa hè|du lịch|đi chơi|dạo phố|cuối tuần|mát/, occ: 'di-choi', label: 'Đi chơi · Mát mẻ' },
-    { rx: /hẹn hò|đi tiệc|party|sang trọng/, occ: 'hen-ho', label: 'Hẹn hò · Sự kiện' },
+    { rx: /hẹn hò|đi tiệc|party|sang trọng/, occ: 'hen-ho', label: 'Hẹn hò' },
     { rx: /đi học|sinh viên|trường/, occ: 'di-hoc', label: 'Đi học' },
   ];
   for (const r of occRules) {

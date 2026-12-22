@@ -26,6 +26,7 @@ export const FITMATE_SHOP_KB = {
   email: 'cskh@fitmate.vn',
   operatingHours: 'Tư vấn & CSKH trực tuyến: 08:30 – 22:00 tất cả các ngày trong tuần (kể cả Thứ 7, Chủ Nhật & ngày lễ). Website đặt hàng & Phòng thử đồ AI hoạt động 24/7.',
   shipping: {
+    freeshipInnerCity: 'Miễn phí mọi đơn giao trong nội thành TP.HCM (các quận cũ và TP. Thủ Đức cũ)',
     freeshipMin: 399000,
     standardFee: 25000,
     standardTime: '1–3 ngày nội thành TP.HCM · 2–4 ngày toàn quốc',
@@ -1197,7 +1198,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   // --- INTENT I: POLICIES & STORE INFO (Can combine cleanly in multi-intent messages!) ---
   if (intents.includes('shipping_policy')) {
     sections.push(
-      `**Vận chuyển**: Miễn phí giao hàng toàn quốc đơn từ **399.000đ** (dưới 399.000đ phí đồng giá **25.000đ**). Hiện FitMate áp dụng giao tiêu chuẩn **${FITMATE_SHOP_KB.shipping.standardTime}**, được kiểm tra hàng khi nhận.`
+      `**Vận chuyển**: Miễn phí giao mọi đơn trong **nội thành TP.HCM**. Nơi khác miễn phí cho đơn từ **399.000đ** (dưới 399.000đ phí đồng giá **25.000đ**). Hiện FitMate áp dụng giao tiêu chuẩn **${FITMATE_SHOP_KB.shipping.standardTime}**, được kiểm tra hàng khi nhận.`
     );
     ragFacts.push(`VẬN CHUYỂN: ${JSON.stringify(FITMATE_SHOP_KB.shipping)}`);
   }

@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { api, formatVnd, formatDateVi } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { AreaFields } from '../components/checkout/AreaFields';
+import { HCM_PROVINCE_CODE } from '../lib/deliveryAreas';
 import { ProductCard } from '../components/ProductCard';
 import { OrderTrackingSection } from '../components/checkout/OrderTrackingSection';
 import type { Order, SavedOutfit } from '../types';
@@ -134,9 +136,8 @@ export function AccountPage() {
   const [addrLabel, setAddrLabel] = useState('Nhà riêng');
   const [addrName, setAddrName] = useState(user?.name || '');
   const [addrPhone, setAddrPhone] = useState(user?.phone || '');
-  const [addrProvince, setAddrProvince] = useState('TP. Hồ Chí Minh');
-  const [addrDistrict, setAddrDistrict] = useState('Quận 1');
-  const [addrWard, setAddrWard] = useState('Phường Bến Thành');
+  const [addrProvinceCode, setAddrProvinceCode] = useState(HCM_PROVINCE_CODE);
+  const [addrWardCode, setAddrWardCode] = useState('');
   const [addrStreet, setAddrStreet] = useState('');
   const [savingAddr, setSavingAddr] = useState(false);
 
@@ -503,6 +504,10 @@ export function AccountPage() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (!addrWardCode) {
+                    notify('Vui lòng chọn phường/xã.', 'warning');
+                    return;
+                  }
                   if (addrStreet.trim().length < 3) {
                     notify('Vui lòng nhập số nhà & tên đường.', 'warning');
                     return;
@@ -513,9 +518,7 @@ export function AccountPage() {
                       label: addrLabel,
                       recipientName: addrName,
                       phone: addrPhone,
-                      province: addrProvince,
-                      district: addrDistrict,
-                      ward: addrWard,
+                      wardCode: addrWardCode,
                       streetLine: addrStreet,
                       isDefault: false,
                     });
@@ -537,17 +540,8 @@ export function AccountPage() {
                   <input value={addrName} onChange={(e) => setAddrName(e.target.value)} placeholder="Họ tên người nhận" className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]" />
                   <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder="Số điện thoại" className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]" />
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <select value={addrProvince} onChange={(e) => setAddrProvince(e.target.value)} className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]">
-                    <option value="TP. Hồ Chí Minh">TP. Hồ Chí Minh</option>
-                    <option value="Hà Nội">Hà Nội</option>
-                    <option value="Đà Nẵng">Đà Nẵng</option>
-                    <option value="Bình Dương">Bình Dương</option>
-                    <option value="Cần Thơ">Cần Thơ</option>
-                  </select>
-                  <input value={addrDistrict} onChange={(e) => setAddrDistrict(e.target.value)} placeholder="Quận / Huyện" className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]" />
-                  <input value={addrWard} onChange={(e) => setAddrWard(e.target.value)} placeholder="Phường / Xã" className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]" />
-                </div>
+                <AreaFields idPrefix="acc" provinceCode={addrProvinceCode} wardCode={addrWardCode}
+                  onChange={(provinceCode, wardCode) => { setAddrProvinceCode(provinceCode); setAddrWardCode(wardCode); }} />
                 <div className="flex gap-2">
                   <input value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} placeholder="Số nhà, tên đường / tòa nhà *" className="h-10 flex-1 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]" />
                   <button type="submit" disabled={savingAddr} className="btn-primary h-10 px-5 text-[13.5px] cursor-pointer">

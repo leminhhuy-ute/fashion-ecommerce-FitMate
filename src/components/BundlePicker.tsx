@@ -21,11 +21,12 @@ function BundleForm({ selection }: { selection: BundleSelection }) {
     const option = options.find((color) => anchor?.colorSlug === color.slug) ||
       options.find((color) => color.variants.some((variant) => variant.stock > 0)) || options[0];
     const available = option.variants.some((variant) => variant.stock > 0);
+    const wantedSize = anchor?.size || selection.sizes?.[product.id];
     return {
       checked: available && (selection.source === 'pdp-bundle' ? Boolean(anchor) : selection.source !== 'cart-bundle'),
       colorSlug: option.slug,
-      size: option.variants.some((variant) => variant.size === anchor?.size && variant.stock > 0)
-        ? anchor!.size! : initialSize(option.variants),
+      size: option.variants.some((variant) => variant.size === wantedSize && variant.stock > 0)
+        ? wantedSize! : initialSize(option.variants),
     };
   }));
   const [quoteState, setQuoteState] = useState<{ key: string; quote?: CheckoutQuote; error?: string } | null>(null);

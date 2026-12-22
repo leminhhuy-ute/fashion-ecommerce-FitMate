@@ -20,7 +20,12 @@ import { api, formatVnd, type CheckoutQuote } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import { SandboxPaymentGatewayModal } from '../components/checkout/SandboxPaymentGatewayModal';
 import { OrderTrackingSection } from '../components/checkout/OrderTrackingSection';
+import { DeliveryAddressPicker } from '../components/checkout/DeliveryAddressPicker';
+import { useProvinces } from '../components/checkout/AreaFields';
+import { HCM_PROVINCE_CODE, parseAddressText, type DeliveryAddress } from '../lib/deliveryAreas';
 import type { Order, SavedAddress } from '../types';
+
+const EMPTY_ADDRESS: DeliveryAddress = { provinceCode: HCM_PROVINCE_CODE, wardCode: '', streetLine: '', pin: null };
 
 export function CheckoutPage() {
   const {
@@ -43,7 +48,10 @@ export function CheckoutPage() {
   const [customerName, setCustomerName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [address, setAddress] = useState(user?.address || '');
+  const { provinces, failed: areasFailed } = useProvinces();
+  const [address, setAddress] = useState<DeliveryAddress>(EMPTY_ADDRESS);
+  // Remounts the picker when a whole address is filled in, so its map messages start fresh
+  const [addressKey, setAddressKey] = useState(0);
   const [deliveryNote, setDeliveryNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'SANDBOX_VNPAY' | 'SANDBOX_MOMO'>('COD');
   const [promoCode, setPromoCode] = useState(appliedVoucher || '');
@@ -87,15 +95,26 @@ export function CheckoutPage() {
     setCustomerName(user?.name || '');
     setPhone(user?.phone || '');
     setEmail(user?.email || '');
-    setAddress(user?.address || '');
     setVatEmail(user?.email || '');
     setDeliveryNote('');
   }, [user?.id]);
 
+  const fillAddress = (text: string, streetLine?: string) => {
+    const parsed = parseAddressText(text, provinces);
+    setAddress({ ...parsed, streetLine: streetLine || parsed.streetLine });
+    setAddressKey((key) => key + 1);
+  };
+
+  useEffect(() => {
+    if (!provinces.length) return;
+    if (user?.address) fillAddress(user.address);
+    else setAddress(EMPTY_ADDRESS);
+  }, [user?.id, provinces.length]);
+
   const applySavedAddress = (saved: SavedAddress) => {
     setCustomerName(saved.recipientName || customerName);
     setPhone(saved.phone || phone);
-    setAddress(saved.fullAddress || [saved.streetLine, saved.ward, saved.district, saved.province].filter(Boolean).join(', '));
+    fillAddress([saved.streetLine, saved.ward, saved.district, saved.province].filter(Boolean).join(', '), saved.streetLine);
   };
 
   const availFitPoints = user ? Math.max(0, Number(credits?.loyaltyPoints) || 0) : 0;
@@ -107,6 +126,7 @@ export function CheckoutPage() {
     promoCode: code,
     usePoints: redeemPoints ? availFitPoints : 0,
     giftWrap,
+    ...(address.wardCode ? { delivery: { wardCode: address.wardCode } } : {}),
   });
   const quoteKey = (user?.id || '') + quotePayload;
   useEffect(() => {
@@ -122,15 +142,14 @@ export function CheckoutPage() {
   const quote = priceState?.key === quoteKey ? priceState.quote : undefined;
   const quoteError = priceState?.key === quoteKey ? priceState.error : undefined;
   const { subtotal = 0, discount = 0, maxRedeemablePoints = 0, pointsUsed = 0,
-    pointsDiscount = 0, shippingFee = 0, giftFee = 0, total = 0 } = quote || {};
+    pointsDiscount = 0, shippingFee = 0, freeShippingReason = null, giftFee = 0, total = 0 } = quote || {};
 
   const validateFields = () => {
     const errs: Record<string, string> = {};
     if (customerName.trim().length < 2) errs.name = 'Vui lòng nhập họ và tên người nhận (tối thiểu 2 ký tự).';
     if (!/^\+?\d{9,12}$/.test(phone.trim().replace(/\s/g, ''))) errs.phone = 'Số điện thoại cần gồm 9–11 chữ số hợp lệ.';
-    if (address.trim().length < 8) {
-      errs.address = 'Vui lòng nhập đầy đủ địa chỉ giao hàng.';
-    }
+    if (!address.wardCode) errs.ward = 'Vui lòng chọn phường/xã giao hàng.';
+    if (address.streetLine.trim().length < 3) errs.street = 'Vui lòng nhập số nhà và tên đường.';
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errs.email = 'Vui lòng kiểm tra địa chỉ email.';
     }
@@ -146,8 +165,13 @@ export function CheckoutPage() {
     setServerError(null);
     try {
       const res = await api.createOrder({
-        customer: { name: customerName, phone, email,
-          address: deliveryNote.trim() ? address.trim() + ' (' + deliveryNote.trim() + ')' : address },
+        customer: { name: customerName, phone, email },
+        delivery: {
+          wardCode: address.wardCode,
+          streetLine: address.streetLine,
+          note: deliveryNote,
+          ...(address.pin?.confirmed ? { lat: address.pin.lat, lng: address.pin.lng } : {}),
+        },
         expectedTotal: total,
         attribution: getStorefrontAttribution(),
         items: cart,
@@ -399,7 +423,7 @@ export function CheckoutPage() {
                 </div>
 
                 {fieldErrors.email && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{fieldErrors.email}</p>}
-                  <div className="sm:col-span-2 grid gap-3">
+                  <div className="sm:col-span-2 grid grid-cols-1 gap-3">
                     {user && Boolean(profile?.savedAddresses?.length) && (
                       <div className="flex flex-wrap gap-2">
                         {profile?.savedAddresses?.map((saved) => (
@@ -408,14 +432,13 @@ export function CheckoutPage() {
                         ))}
                       </div>
                     )}
-                    <div>
-                      <label htmlFor="co-addr" className="block text-sm font-bold">Địa chỉ giao hàng *</label>
-                      <textarea id="co-addr" autoComplete="street-address" value={address} rows={2}
-                        onChange={(event) => setAddress(event.target.value)}
-                        placeholder="Số nhà, tên đường, phường/xã, tỉnh/thành phố"
-                        className="mt-1 w-full rounded-xl border border-[#D1D5DB] px-3 py-2 text-base" />
-                      {fieldErrors.address && <p role="alert" className="mt-1 text-sm text-red-700">{fieldErrors.address}</p>}
-                    </div>
+                    {areasFailed && (
+                      <p role="alert" className="text-sm text-red-700">Không tải được danh sách phường/xã. Vui lòng tải lại trang.</p>
+                    )}
+                    <DeliveryAddressPicker key={addressKey} provinces={provinces} value={address} onChange={setAddress}
+                      errors={{ street: fieldErrors.street, ward: fieldErrors.ward }}
+                      freeInnerCity={meta?.checkoutPolicy?.freeInnerCityHcm === true}
+                      freeFrom={meta?.checkoutPolicy?.freeShippingThreshold} />
                     <div>
                       <label htmlFor="co-note" className="block text-sm font-bold">Ghi chú giao hàng (tùy chọn)</label>
                       <input id="co-note" value={deliveryNote} onChange={(event) => setDeliveryNote(event.target.value)}
@@ -660,6 +683,8 @@ export function CheckoutPage() {
                 <div className="flex justify-between text-[#5A6075]">
                   <span>
                     Phí giao hàng
+                    {freeShippingReason === 'inner_city' && ' (nội thành TP.HCM)'}
+                    {!address.wardCode && shippingFee > 0 && ' (tạm tính)'}
                   </span>
                   <span className="price-num font-medium text-[#222637]">
                     {shippingFee === 0 ? '0đ (Miễn phí)' : formatVnd(shippingFee)}

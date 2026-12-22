@@ -10,7 +10,6 @@ import {
   MessageSquareText,
   ImagePlus,
   Sparkles,
-  Camera,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api, formatVnd } from '../lib/api';
@@ -348,19 +347,6 @@ export function HybridAssistantDrawer() {
                               >
                                 <Shirt className="h-3 w-3" />
                                 Ghép ảnh
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  loadOutfitIntoFitting([fullProd]);
-                                  setAssistantOpen(false);
-                                  navigate('/fitting-room?mode=camera');
-                                }}
-                                className="flex items-center justify-center gap-1 rounded-full border border-[#DCE3F5] bg-[#EEF3FF] px-2.5 py-1.5 text-[11.5px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white cursor-pointer transition"
-                                title="Thử trực tiếp bằng Camera Live AR"
-                              >
-                                <Camera className="h-3 w-3" />
-                                AR
                               </button>
                             </div>
                           )}

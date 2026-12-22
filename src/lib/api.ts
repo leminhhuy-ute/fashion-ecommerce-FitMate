@@ -7,6 +7,7 @@ export interface CheckoutQuote {
   subtotal: number;
   discount: number;
   shippingFee: number;
+  freeShippingReason: 'inner_city' | 'threshold' | 'voucher' | null;
   giftFee: number;
   pointsUsed: number;
   pointsDiscount: number;
@@ -22,6 +23,7 @@ export interface CheckoutQuoteInput {
   deliveryMethod?: 'shipping' | 'pickup';
   usePoints?: number;
   giftWrap?: boolean;
+  delivery?: { wardCode: string };
 }
 
 export function formatVnd(amount: number | null | undefined): string {
@@ -180,9 +182,7 @@ export const api = {
     label: string;
     recipientName: string;
     phone: string;
-    province: string;
-    district: string;
-    ward: string;
+    wardCode: string;
     streetLine: string;
     isDefault?: boolean;
   }) => request<{ profile: any }>('/api/profile/addresses', { method: 'POST', body: JSON.stringify(payload) }),
@@ -214,6 +214,8 @@ export const api = {
     closetItemIds?: string[];
     useAiCompose?: boolean;
     forceAiCompose?: boolean;
+    /** The visible controls win over anything parsed from the free-text prompt. */
+    controlsOverride?: boolean;
   }) => request<any>('/api/ai/stylist', { method: 'POST', body: JSON.stringify(payload) }),
   sendHybridChat: (
     message: string,
@@ -307,6 +309,11 @@ export const api = {
     ),
   getCheckoutQuote: (payload: CheckoutQuoteInput) =>
     request<CheckoutQuote>('/api/orders/quote', { method: 'POST', body: JSON.stringify(payload) }),
+  searchDeliveryPlace: (street: string, wardCode: string) =>
+    request<{ place: { lat: number; lng: number; exact: boolean } | null; unavailable?: boolean }>(
+      `/api/geo/search?${new URLSearchParams({ street, wardCode })}`),
+  getStreetAt: (lat: number, lng: number) =>
+    request<{ street: string }>(`/api/geo/reverse?${new URLSearchParams({ lat: String(lat), lng: String(lng) })}`),
   createOrder: (payload: any) => request<any>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }),
   initSandboxPayment: (payload: { provider: 'VNPAY' | 'MOMO'; amount: number; orderMemo: string }) =>
     request<{

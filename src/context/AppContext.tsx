@@ -14,6 +14,8 @@ export interface BundleSelection {
   products: Product[];
   source: string;
   anchor?: { productId: string; colorSlug?: string; size?: string };
+  /** Sizes the shopper already chose, by product id. */
+  sizes?: Record<string, string>;
 }
 
 interface AppContextValue {
@@ -65,7 +67,7 @@ interface AppContextValue {
   setFittingSelection: React.Dispatch<React.SetStateAction<FittingSelection>>;
   loadOutfitIntoFitting: (items: Array<Product | ClosetItem>) => void;
   addToCart: (product: Product, size?: string, quantity?: number, source?: string, colorOption?: ColorOption) => void;
-  addManyToCart: (items: Product[], source?: string, anchor?: BundleSelection['anchor']) => void;
+  addManyToCart: (items: Product[], source?: string, anchor?: BundleSelection['anchor'], sizes?: BundleSelection['sizes']) => void;
   addConfirmedBundle: (items: CartItem[], voucher?: string) => void;
   bundleSelection: BundleSelection | null;
   closeBundle: () => void;
@@ -380,8 +382,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addManyToCart = useCallback(
-    (items: Product[], source = 'ai-stylist', anchor?: BundleSelection['anchor']) => {
-      if (items.length) setBundleSelection({ products: items, source, anchor });
+    (items: Product[], source = 'ai-stylist', anchor?: BundleSelection['anchor'], sizes?: BundleSelection['sizes']) => {
+      if (items.length) setBundleSelection({ products: items, source, anchor, sizes });
     }, []
   );
 

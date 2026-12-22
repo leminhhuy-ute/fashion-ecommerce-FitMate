@@ -91,7 +91,8 @@ export function CartDrawer() {
           <p className="border-b border-[#E5E7EB] bg-[#F8F9FB] px-5 py-3 text-[13px]">
             {quote.shippingFee === 0
               ? (vi ? 'Miễn phí giao tiêu chuẩn' : 'Free standard shipping')
-              : (vi ? 'Mua thêm ' : 'Add ') + formatVnd(missing) + (vi ? ' để được miễn phí giao tiêu chuẩn' : ' for free standard shipping')}
+              : (vi ? 'Mua thêm ' : 'Add ') + formatVnd(missing) + (vi ? ' để được miễn phí giao tiêu chuẩn' : ' for free standard shipping')
+                + (meta?.checkoutPolicy?.freeInnerCityHcm ? (vi ? '. Nội thành TP.HCM miễn phí mọi đơn' : '. Always free in inner Ho Chi Minh City') : '')}
           </p>
         )}
 

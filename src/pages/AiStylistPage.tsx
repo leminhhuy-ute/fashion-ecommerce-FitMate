@@ -1,26 +1,28 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ShoppingBag,
   Wand2,
-  Camera,
   RefreshCw,
   Check,
   Heart,
   Sparkles,
   Shirt,
   ArrowRight,
+  ArrowDown,
   Shuffle,
   ChevronDown,
   ChevronUp,
   QrCode,
-  Database,
-  Cpu,
+  Info,
+  Plus,
+  Trash2,
   X,
   Search,
 } from 'lucide-react';
 import { api, formatVnd } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { initialSize } from '../lib/variants';
 import { ShareOutfitModal, type ShareOutfitPayload } from '../components/ShareOutfitModal';
 
 const OCCASIONS = [
@@ -28,7 +30,6 @@ const OCCASIONS = [
   { key: 'di-lam', label: 'Đi làm', hint: 'Thanh lịch, chỉn chu' },
   { key: 'di-choi', label: 'Đi chơi', hint: 'Thoải mái, cá tính' },
   { key: 'hen-ho', label: 'Hẹn hò', hint: 'Cuốn hút, tinh tế' },
-  { key: 'su-kien', label: 'Sự kiện', hint: 'Lịch sự, nổi bật' },
 ];
 
 const STYLES = [
@@ -63,10 +64,44 @@ const REFINEMENT_CHIPS = [
   'Nam 1m72 65kg',
 ];
 
+// Asking for the beach and for cold Đà Lạt at once makes no sense, so one replaces the other.
+const CONFLICTING_CHIPS: Record<string, string> = {
+  'Đi biển thoáng mát': 'Đi Đà Lạt trời lạnh',
+  'Đi Đà Lạt trời lạnh': 'Đi biển thoáng mát',
+};
+
+const CLOSET_KINDS = [
+  { sub: 'Quần jeans', category: 'bottom' },
+  { sub: 'Quần âu', category: 'bottom' },
+  { sub: 'Quần short', category: 'bottom' },
+  { sub: 'Áo thun', category: 'top' },
+  { sub: 'Áo sơ mi', category: 'top' },
+  { sub: 'Áo polo', category: 'top' },
+  { sub: 'Áo khoác', category: 'outerwear' },
+  { sub: 'Sneaker', category: 'footwear' },
+];
+
+const CLOSET_COLORS = [
+  { key: 'black', label: 'Đen' },
+  { key: 'white', label: 'Trắng' },
+  { key: 'grey', label: 'Xám' },
+  { key: 'indigo', label: 'Xanh denim' },
+  { key: 'skyblue', label: 'Xanh nhạt' },
+  { key: 'beige', label: 'Be' },
+  { key: 'cream', label: 'Kem' },
+  { key: 'espresso', label: 'Nâu' },
+  { key: 'olive', label: 'Xanh rêu' },
+  { key: 'red', label: 'Đỏ' },
+];
+
+const cleanName = (name: string) => name.replace(' (Đồ của tôi)', '');
+
+const promptParts = (text: string) => text.split(',').map((x) => x.trim()).filter(Boolean);
+
 const QUICK_SCENARIOS = [
   {
     label: 'Nam đi học · 500K',
-    sub: 'Phối cùng Jeans & Sneaker sẵn có',
+    sub: 'Gọn gàng, tiết kiệm',
     gender: 'nam' as const,
     occasion: 'di-hoc',
     style: 'minimalist',
@@ -105,7 +140,12 @@ const QUICK_SCENARIOS = [
 export function AiStylistPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { products, closet, profile, user, openAuthModal, addToCart, addManyToCart, loadOutfitIntoFitting, updateProfile, notify } = useApp();
+  const {
+    products, closet: accountCloset, profile, user, loading: appLoading, openAuthModal, addToCart, addManyToCart,
+    loadOutfitIntoFitting, updateProfile, refreshProductsAndCloset, notify,
+  } = useApp();
+  // Guests receive a sample closet from the API. It is not theirs, so never show it here as "đồ bạn đã có".
+  const closet = useMemo(() => (user ? accountCloset : []), [user, accountCloset]);
 
   const [genderPref, setGenderPref] = useState<'all' | 'nam' | 'nu'>('all');
   const [occasion, setOccasion] = useState('di-hoc');
@@ -115,10 +155,14 @@ export function AiStylistPage() {
   const [prompt, setPrompt] = useState('');
   const [selectedClosetIds, setSelectedClosetIds] = useState<string[]>([]);
   const [closetOpen, setClosetOpen] = useState(false);
-  const [pipelineOpen, setPipelineOpen] = useState(false);
+  const [addingCloset, setAddingCloset] = useState(false);
+  const [newKind, setNewKind] = useState(CLOSET_KINDS[0].sub);
+  const [newColor, setNewColor] = useState(CLOSET_COLORS[0].key);
+  const [closetBusy, setClosetBusy] = useState(false);
 
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [swapOpenKey, setSwapOpenKey] = useState<string | null>(null);
   const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
   const [sharePayload, setSharePayload] = useState<ShareOutfitPayload | null>(null);
@@ -156,17 +200,21 @@ export function AiStylistPage() {
     });
   };
 
-  const didInitClosetRef = useRef(false);
-  const debounceRef = useRef<number | null>(null);
-  const skipNextAutoRefreshRef = useRef(false);
+  const [closetReadyFor, setClosetReadyFor] = useState<string | null>(null);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const requestSeqRef = useRef(0);
+  const lastControlsRef = useRef('');
+  // The prompt behind the results on screen. Text still being typed must not leak into a chip tap.
+  const appliedPromptRef = useRef('');
+  const closetOwner = appLoading ? null : user?.id || 'guest';
 
+  // Start from one bottom and one pair of shoes the shopper really owns, and start over when the account changes.
   useEffect(() => {
-    if (closet.length > 0 && !didInitClosetRef.current) {
-      didInitClosetRef.current = true;
-      const defaults = closet.filter((c) => c.id === 'closet-01' || c.id === 'closet-02').map((c) => c.id);
-      setSelectedClosetIds(defaults.length ? defaults : closet.slice(0, 2).map((c) => c.id));
-    }
-  }, [closet]);
+    if (!closetOwner || closetReadyFor === closetOwner) return;
+    const firstOf = (category: string) => closet.find((c) => c.category === category)?.id;
+    setSelectedClosetIds([firstOf('bottom'), firstOf('footwear')].filter((id): id is string => Boolean(id)));
+    setClosetReadyFor(closetOwner);
+  }, [closetOwner, closetReadyFor, closet]);
 
   useEffect(() => {
     if (searchParams.get('demo') === '500k') {
@@ -176,69 +224,144 @@ export function AiStylistPage() {
     }
   }, [searchParams]);
 
+  // On phones the results sit below all the controls, so bring them into view after an explicit request.
+  const showResults = useCallback((onlyOnMobile = true) => {
+    if (onlyOnMobile && window.matchMedia('(min-width: 1024px)').matches) return;
+    resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
   const executeStylist = useCallback(
     async (overrides?: {
       prompt?: string;
       budget?: number;
       occasion?: string;
       style?: string;
-      closetIds?: string[];
       gender?: 'all' | 'nam' | 'nu';
       excludedColors?: string[];
-      forceAiCompose?: boolean;
+      /** The shopper just submitted free text: it may move the controls. Otherwise the controls win. */
+      fromPrompt?: boolean;
     }) => {
-      const nextGender = overrides?.gender ?? genderPref;
-      const nextPrompt = (overrides?.prompt ?? prompt).trim();
-      const nextExcluded = overrides?.excludedColors ?? excludedColors;
+      const controls = {
+        budget: overrides?.budget ?? budget,
+        occasion: overrides?.occasion ?? occasion,
+        style: overrides?.style ?? style,
+        gender: overrides?.gender ?? genderPref,
+        excludedColors: overrides?.excludedColors ?? excludedColors,
+        closetItemIds: selectedClosetIds,
+      };
+      const nextPrompt = (overrides?.prompt ?? (overrides?.fromPrompt ? prompt : appliedPromptRef.current)).trim();
+      appliedPromptRef.current = nextPrompt;
+      lastControlsRef.current = JSON.stringify(controls);
+      const seq = ++requestSeqRef.current;
 
       setLoading(true);
+      setFailed(false);
       try {
         const res = await api.runStylist({
+          ...controls,
           prompt: nextPrompt,
-          budget: overrides?.budget ?? budget,
-          occasion: overrides?.occasion ?? occasion,
-          style: overrides?.style ?? style,
-          gender: nextGender,
-          excludedColors: nextExcluded,
-          closetItemIds: overrides?.closetIds ?? selectedClosetIds,
-          forceAiCompose: overrides?.forceAiCompose,
+          forceAiCompose: overrides?.fromPrompt,
+          controlsOverride: !overrides?.fromPrompt,
         });
+        if (seq !== requestSeqRef.current) return;
         setResult(res);
-        // Sync left quick-pick controls with any explicitly parsed constraints from free-text prompt
-        if (overrides?.forceAiCompose && res?.structuredIntent) {
-          const si = res.structuredIntent;
-          skipNextAutoRefreshRef.current = true;
-          if (si.gender && ['all', 'nam', 'nu'].includes(si.gender)) setGenderPref(si.gender);
-          if (si.occasion) setOccasion(si.occasion);
-          if (si.style) setStyle(si.style);
-          if (Number(si.budget) > 0) setBudget(Number(si.budget));
-          if (Array.isArray(si.excludedColors)) setExcludedColors(si.excludedColors);
+        setSwapOpenKey(null);
+        const si = res?.structuredIntent;
+        if (overrides?.fromPrompt && si) {
+          // Mirror what was understood from the text onto the controls, without triggering a second request
+          const synced = {
+            ...controls,
+            budget: Number(si.budget) > 0 ? Number(si.budget) : controls.budget,
+            occasion: si.occasion || controls.occasion,
+            style: si.style || controls.style,
+            gender: si.gender || controls.gender,
+            excludedColors: Array.isArray(si.excludedColors) ? si.excludedColors : controls.excludedColors,
+          };
+          lastControlsRef.current = JSON.stringify(synced);
+          setGenderPref(synced.gender);
+          setOccasion(synced.occasion);
+          setStyle(synced.style);
+          setBudget(synced.budget);
+          setExcludedColors(synced.excludedColors);
         }
+      } catch {
+        if (seq === requestSeqRef.current) setFailed(true);
       } finally {
-        setLoading(false);
+        if (seq === requestSeqRef.current) setLoading(false);
       }
     },
     [prompt, budget, occasion, style, selectedClosetIds, genderPref, excludedColors]
   );
 
-  // Auto-refresh results smoothly whenever user taps any quick chip (default Hybrid mode)
+  // Refresh whenever a control changes, unless these exact controls were already requested
   useEffect(() => {
-    if (closet.length === 0 && !didInitClosetRef.current) return;
-    if (skipNextAutoRefreshRef.current) {
-      skipNextAutoRefreshRef.current = false;
-      return;
-    }
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => {
-      executeStylist();
-    }, 220);
-    return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    };
-  }, [occasion, style, budget, genderPref, excludedColors, selectedClosetIds, closet.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!closetOwner || closetReadyFor !== closetOwner) return;
+    const controls = { budget, occasion, style, gender: genderPref, excludedColors, closetItemIds: selectedClosetIds };
+    if (JSON.stringify(controls) === lastControlsRef.current) return;
+    const timer = window.setTimeout(() => executeStylist(), 220);
+    return () => window.clearTimeout(timer);
+  }, [occasion, style, budget, genderPref, excludedColors, selectedClosetIds, closetOwner, closetReadyFor, executeStylist]);
 
+  const submitPrompt = (text = prompt) => {
+    executeStylist({ prompt: text, fromPrompt: true });
+    showResults();
+  };
+
+  // One owned piece per slot: picking another pair of trousers replaces the first
   const toggleClosetItem = (id: string) => {
-    setSelectedClosetIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    const category = closet.find((c) => c.id === id)?.category;
+    setSelectedClosetIds((prev) =>
+      prev.includes(id)
+        ? prev.filter((x) => x !== id)
+        : [...prev.filter((x) => closet.find((c) => c.id === x)?.category !== category), id]
+    );
+  };
+
+  const handleAddClosetItem = async () => {
+    const kind = CLOSET_KINDS.find((k) => k.sub === newKind) || CLOSET_KINDS[0];
+    const color = CLOSET_COLORS.find((c) => c.key === newColor) || CLOSET_COLORS[0];
+    const lookalike =
+      products.find((p) => p.subCategory === kind.sub && p.color === color.key) ||
+      products.find((p) => p.subCategory === kind.sub) ||
+      products.find((p) => p.category === kind.category);
+    setClosetBusy(true);
+    try {
+      const res = await api.addClosetItem({
+        name: `${kind.sub === 'Sneaker' ? 'Giày sneaker' : kind.sub} ${color.label.toLowerCase()}`,
+        category: kind.category,
+        subCategory: kind.sub,
+        color: color.key,
+        colorLabel: color.label,
+        image: lookalike?.image,
+        // A basic piece the shopper chose themselves should not be rejected for a missing tag
+        styles: STYLES.map((s) => s.key),
+        occasions: OCCASIONS.map((o) => o.key),
+      });
+      await refreshProductsAndCloset();
+      setSelectedClosetIds((prev) => [
+        ...prev.filter((x) => closet.find((c) => c.id === x)?.category !== kind.category),
+        res.item.id,
+      ]);
+      setAddingCloset(false);
+      notify('Đã thêm vào tủ đồ của bạn.');
+    } catch {
+      notify('Chưa thêm được món này. Bạn thử lại giúp mình nhé.', 'warning');
+    } finally {
+      setClosetBusy(false);
+    }
+  };
+
+  const handleRemoveClosetItem = async (id: string) => {
+    setClosetBusy(true);
+    try {
+      await api.deleteClosetItem(id);
+      setSelectedClosetIds((prev) => prev.filter((x) => x !== id));
+      await refreshProductsAndCloset();
+    } catch {
+      notify('Chưa xóa được món này. Bạn thử lại giúp mình nhé.', 'warning');
+    } finally {
+      setClosetBusy(false);
+    }
   };
 
   const toggleExcludedColor = (colorKey: string) => {
@@ -246,90 +369,111 @@ export function AiStylistPage() {
   };
 
   const handleApplyRefinementChip = (chip: string) => {
-    const current = prompt.trim();
-    const already = current.toLowerCase().includes(chip.toLowerCase());
-    const nextPrompt = already ? current : current ? `${current}, ${chip}` : chip;
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    const parts = promptParts(prompt);
+    const active = parts.some((x) => same(x, chip));
+    const kept = parts.filter((x) => !same(x, chip) && !same(x, CONFLICTING_CHIPS[chip] || ''));
+    const nextPrompt = (active ? kept : [...kept, chip]).join(', ');
     setPrompt(nextPrompt);
-    executeStylist({ prompt: nextPrompt, forceAiCompose: true });
+    if (active && chip === 'Tránh màu đen') {
+      // Taking the wish back must also release the colour it had ticked
+      const colors = excludedColors.filter((c) => c !== 'black');
+      setExcludedColors(colors);
+      executeStylist({ prompt: nextPrompt, excludedColors: colors, fromPrompt: true });
+    } else {
+      executeStylist({ prompt: nextPrompt, fromPrompt: true });
+    }
+    showResults();
   };
 
+  // Empty when we have nothing to base a size on: the shopper then picks one instead of getting a guess
   const getSelectedSizeForProduct = (prodId: string, recommendedSize?: string | null) => {
     if (itemSizes[prodId]) return itemSizes[prodId];
     const prod = products.find((p) => p.id === prodId);
     if (recommendedSize && prod?.variants?.some((v) => v.size === recommendedSize && v.stock > 0)) {
       return recommendedSize;
     }
-    const avail = prod?.variants?.find((v) => v.stock > 0);
-    return avail?.size || 'M';
+    return prod ? initialSize(prod.variants) : '';
+  };
+
+  const swapItems = (recIdx: number, swaps: Array<{ itemIdx: number; altId: string }>) => {
+    setResult((prev: any) => {
+      const recs = [...prev.recommendations];
+      const target = { ...recs[recIdx] };
+      const shopItems = [...target.shopItems];
+      for (const { itemIdx, altId } of swaps) {
+        const altProduct = products.find((p) => p.id === altId);
+        const oldItem = shopItems[itemIdx];
+        if (!altProduct || !oldItem) continue;
+        const alt = (oldItem.swapAlternatives || []).find((a: any) => a.id === altId);
+        shopItems[itemIdx] = {
+          ...altProduct,
+          isCloset: false,
+          recommendedSize: alt?.recommendedSize || null,
+          swapAlternatives: (oldItem.swapAlternatives || [])
+            .filter((a: any) => a.id !== altId)
+            .concat({
+              id: oldItem.id,
+              sku: oldItem.sku,
+              name: oldItem.name,
+              price: oldItem.price,
+              colorLabel: oldItem.colorLabel,
+              colorHex: oldItem.colorHex,
+              image: oldItem.image,
+              recommendedSize: oldItem.recommendedSize || null,
+              priceDiff: oldItem.price - altProduct.price,
+            }),
+        };
+      }
+      const addedCost = shopItems.reduce((sum: number, i: any) => sum + i.price, 0);
+      const left = target.budget - addedCost;
+      const owned = (target.closetItems || []).map((c: any) => cleanName(c.name)).join(' + ');
+      const buying = shopItems.map((p: any) => `${p.name} (${formatVnd(p.price)})`).join(' và ');
+      recs[recIdx] = {
+        ...target,
+        shopItems,
+        addedCost,
+        remainingBudget: left,
+        newOutfitsUnlocked: shopItems.reduce((sum: number, i: any) => sum + (i.outfitValue?.newOutfitsCount || 0), 0),
+        // The score and the AI's words described the original set
+        matchPct: null,
+        aiComposed: false,
+        styleTip: null,
+        explanation: `${owned ? `Kết hợp ${owned} bạn đã có với ${buying}.` : `Bộ gồm ${buying}.`} ${
+          left >= 0 ? `Còn dư ${formatVnd(left)}.` : `Vượt ngân sách ${formatVnd(-left)}.`
+        }`,
+      };
+      return { ...prev, recommendations: recs };
+    });
+    setSwapOpenKey(null);
   };
 
   const handleSwapShopItem = (recIdx: number, itemIdx: number, altId: string) => {
     const altProduct = products.find((p) => p.id === altId);
     if (!altProduct || !result) return;
-
-    setResult((prev: any) => {
-      const recs = [...prev.recommendations];
-      const target = { ...recs[recIdx] };
-      const shopItems = [...target.shopItems];
-      const oldItem = shopItems[itemIdx];
-      shopItems[itemIdx] = {
-        ...altProduct,
-        isCloset: false,
-        recommendedSize: oldItem.recommendedSize || null,
-        outfitValue: altProduct.outfitValue,
-        swapAlternatives: (oldItem.swapAlternatives || [])
-          .filter((a: any) => a.id !== altProduct.id)
-          .concat({
-            id: oldItem.id,
-            sku: oldItem.sku,
-            name: oldItem.name,
-            price: oldItem.price,
-            colorLabel: oldItem.colorLabel,
-            colorHex: oldItem.colorHex,
-            image: oldItem.image,
-            priceDiff: oldItem.price - altProduct.price,
-          }),
-      };
-      const newAddedCost = shopItems.reduce((s: number, i: any) => s + i.price, 0);
-      const newOutfitsUnlocked = shopItems.reduce(
-        (s: number, i: any) => s + (i.outfitValue?.newOutfitsCount || 0),
-        0
-      );
-      const ownedDesc = (target.closetItems || [])
-        .map((c: any) => c.name.replace(' (Đồ của tôi)', ''))
-        .join(' + ');
-      const buyDesc = shopItems
-        .map((p: any) => `${p.name} (${p.price.toLocaleString('vi-VN')}đ)`)
-        .join(' và ');
-      target.shopItems = shopItems;
-      target.addedCost = newAddedCost;
-      target.remainingBudget = target.budget - newAddedCost;
-      target.newOutfitsUnlocked = newOutfitsUnlocked;
-      target.explanation = ownedDesc
-        ? `Kết hợp ${ownedDesc} bạn đã có với ${buyDesc}. Tổng mua thêm ${newAddedCost.toLocaleString('vi-VN')}đ, còn dư ${(target.budget - newAddedCost).toLocaleString('vi-VN')}đ.`
-        : `Gợi ý ${buyDesc} cho dịp ${target.occasionLabel}, còn dư ${(target.budget - newAddedCost).toLocaleString('vi-VN')}đ.`;
-      recs[recIdx] = target;
-      return { ...prev, recommendations: recs };
-    });
-    setSwapOpenKey(null);
+    swapItems(recIdx, [{ itemIdx, altId }]);
     notify(`Đã đổi sang ${altProduct.name}`);
   };
 
   const handleShuffleAlternatives = (recIdx: number) => {
     const rec = result?.recommendations?.[recIdx];
     if (!rec?.shopItems?.length) return;
-    let swapped = false;
-    rec.shopItems.forEach((si: any, idx: number) => {
-      const alts = si.swapAlternatives || [];
-      if (alts.length > 0) {
-        const pick = alts[Math.floor(Math.random() * alts.length)];
-        handleSwapShopItem(recIdx, idx, pick.id);
-        swapped = true;
-      }
+    // Swap piece by piece against the running total so the whole set stays within budget
+    let total = rec.addedCost;
+    const swaps: Array<{ itemIdx: number; altId: string }> = [];
+    rec.shopItems.forEach((si: any, itemIdx: number) => {
+      const fits = (si.swapAlternatives || []).filter((a: any) => total - si.price + a.price <= rec.budget);
+      if (!fits.length) return;
+      const choice = fits[Math.floor(Math.random() * fits.length)];
+      total += choice.price - si.price;
+      swaps.push({ itemIdx, altId: choice.id });
     });
-    if (!swapped) {
-      notify('Đây đã là tổ hợp tối ưu nhất trong mức ngân sách này!', 'info');
+    if (!swaps.length) {
+      notify('Không còn mẫu nào khác vừa ngân sách này.', 'info');
+      return;
     }
+    swapItems(recIdx, swaps);
+    notify('Đã đổi sang kiểu khác.');
   };
 
   const handleSaveOutfit = async (rec: any) => {
@@ -359,7 +503,7 @@ export function AiStylistPage() {
       await updateProfile({ savedOutfits: [saved, ...(profile.savedOutfits || [])].slice(0, 12) });
       notify('Đã lưu bộ phối vào Sổ Tay Phối Đồ trong Tài khoản!');
     } catch {
-      notify('Đã lưu tạm bộ phối!');
+      notify('Chưa lưu được bộ phối. Bạn thử lại giúp mình nhé.', 'warning');
     }
   };
 
@@ -386,13 +530,13 @@ export function AiStylistPage() {
     });
   };
 
-  const handleTryOutfit = (rec: any, mode: 'ai-photo' | 'camera') => {
+  const handleTryOutfit = (rec: any) => {
     const fullItems = [
       ...rec.closetItems,
       ...rec.shopItems.map((si: any) => products.find((p) => p.id === si.id) || si),
     ];
     loadOutfitIntoFitting(fullItems);
-    navigate(`/fitting-room?mode=${mode}&autoTry=1`);
+    navigate('/fitting-room?mode=ai-photo&autoTry=1');
   };
 
   const handleAddFullSetWithSizes = (rec: any) => {
@@ -400,12 +544,15 @@ export function AiStylistPage() {
       .map((si: any) => products.find((p) => p.id === si.id))
       .filter((p: any): p is NonNullable<typeof p> => Boolean(p));
     if (itemsToAdd.length > 0) {
-      addManyToCart(itemsToAdd, 'ai-stylist');
+      const sizes = Object.fromEntries(
+        (rec.shopItems || []).map((si: any) => [si.id, getSelectedSizeForProduct(si.id, si.recommendedSize)])
+      );
+      addManyToCart(itemsToAdd, 'ai-stylist', undefined, sizes);
     }
   };
 
-  const stage1 = result?.pipeline?.stage1;
-  const stage2 = result?.pipeline?.stage2;
+  const appliedFilters: string[] = result?.pipeline?.stage1?.appliedFilters || [];
+  const recommendations: any[] = result?.recommendations || [];
 
   return (
     <div className="bg-white min-h-screen pb-20">
@@ -414,27 +561,20 @@ export function AiStylistPage() {
         <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-6 lg:flex-row lg:items-end">
           <div>
             <h1 className="editorial-display text-[30px] sm:text-[38px] font-extrabold text-[#141722]">
-              Phối Đồ Lai · Lọc Kho SQL &amp; Ghép Set AI
+              Phối đồ AI
             </h1>
             <p className="mt-1.5 max-w-[640px] text-[14.5px] text-[#5C6274]">
-              Chọn nhanh bằng nút mặc định hoặc gõ yêu cầu tự do để tinh chỉnh — hệ thống lọc trước sản phẩm còn hàng từ cơ sở dữ liệu rồi mới đưa danh sách rút gọn cho AI ghép bộ chuẩn ngân sách.
+              Chọn dịp, phong cách và ngân sách, hoặc gõ điều bạn muốn. FitMate ghép sẵn vài bộ còn hàng để bạn chọn.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start">
             <Link
-              to="/fitting-room?mode=camera"
-              className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full border border-[#E5E7EB] bg-white px-4 text-[13px] font-bold text-[#141722] hover:border-[#141722] transition"
-            >
-              <Camera className="h-4 w-4 text-[#2F45C5]" />
-              <span>Thử Camera Live AR</span>
-            </Link>
-            <Link
               to="/fitting-room?mode=ai-photo"
               className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full bg-[#141722] px-5 text-[13px] font-bold text-white hover:bg-[#2F45C5] transition"
             >
               <Wand2 className="h-4 w-4" />
-              <span>Phòng Thử Đồ HD</span>
+              <span>Thử đồ ảo</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
@@ -449,9 +589,10 @@ export function AiStylistPage() {
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') executeStylist({ forceAiCompose: true });
+                  if (e.key === 'Enter') submitPrompt();
                 }}
-                placeholder="Tinh chỉnh tự do bằng tiếng Việt (VD: đi làm tránh màu đen, thích áo sơ mi dưới 900k, nam 1m72 65kg)..."
+                aria-label="Mô tả bộ đồ bạn muốn"
+                placeholder="VD: đi làm, tránh màu đen, dưới 900k"
                 className="h-12 w-full rounded-full border border-[#CBD5E1] bg-white pl-11 pr-10 text-[13.5px] text-[#141722] shadow-2xs focus:border-[#2F45C5] focus:outline-none"
               />
               {prompt && (
@@ -461,6 +602,7 @@ export function AiStylistPage() {
                     setPrompt('');
                     executeStylist({ prompt: '' });
                   }}
+                  aria-label="Xóa yêu cầu"
                   title="Xóa yêu cầu tự do"
                   className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#6B7280] hover:bg-[#F4F5F7] hover:text-[#141722] cursor-pointer"
                 >
@@ -471,7 +613,7 @@ export function AiStylistPage() {
 
             <button
               type="button"
-              onClick={() => executeStylist({ forceAiCompose: true })}
+              onClick={() => submitPrompt()}
               disabled={loading}
               className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-[#2F45C5] px-6 text-[13.5px] font-bold text-white hover:bg-[#2336A3] transition cursor-pointer disabled:opacity-60"
             >
@@ -482,10 +624,10 @@ export function AiStylistPage() {
 
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-[11.5px] font-bold uppercase tracking-wider text-[#5C6274]">
-              Tinh chỉnh nhanh:
+              Gợi ý nhanh:
             </span>
             {REFINEMENT_CHIPS.map((chip) => {
-              const active = prompt.toLowerCase().includes(chip.toLowerCase());
+              const active = promptParts(prompt).some((x) => x.toLowerCase() === chip.toLowerCase());
               return (
                 <button
                   key={chip}
@@ -497,7 +639,7 @@ export function AiStylistPage() {
                       : 'border border-[#DCE3F5] bg-white text-[#141722] hover:border-[#2F45C5] hover:text-[#2F45C5]'
                   }`}
                 >
-                  + {chip}
+                  {active ? '✓' : '+'} {chip}
                 </button>
               );
             })}
@@ -531,6 +673,7 @@ export function AiStylistPage() {
                     excludedColors: [],
                     prompt: sc.prompt,
                   });
+                  showResults();
                 }}
                 className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
                   active
@@ -655,7 +798,7 @@ export function AiStylistPage() {
               />
             </div>
 
-            {/* Step 4: Quick Color Exclusions (SQL Hard Filter) */}
+            {/* Step 4: Quick Color Exclusions */}
             <div className="border-t border-[#F1F2F6] pt-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-extrabold uppercase tracking-wider text-[#5C6274]">
@@ -710,127 +853,143 @@ export function AiStylistPage() {
                 {closetOpen ? <ChevronUp className="h-4 w-4 text-[#5C6274]" /> : <ChevronDown className="h-4 w-4 text-[#5C6274]" />}
               </button>
 
-              {closetOpen && (
-                <div className="mt-3 space-y-2">
-                  <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-                    {closet.map((item) => {
-                      const active = selectedClosetIds.includes(item.id);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => toggleClosetItem(item.id)}
-                          className={`flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition cursor-pointer ${
-                            active
-                              ? 'border-[#141722] bg-[#F8F9FB]'
-                              : 'border-[#E5E7EB] bg-white hover:border-[#9CA3AF]'
-                          }`}
-                        >
-                          <img src={item.image} alt={item.name} className="h-10 w-8 rounded-md object-cover shrink-0" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[12.5px] font-bold text-[#141722]">
-                              {item.name.replace(' (Đồ của tôi)', '')}
-                            </p>
-                            <p className="text-[11px] text-[#5C6274]">{item.colorLabel}</p>
+              {closetOpen && !user && (
+                <div className="mt-3 space-y-2.5 rounded-xl bg-[#F8F9FB] p-3.5">
+                  <p className="text-[13px] text-[#4B5563]">Đăng nhập để thêm đồ bạn đang có và phối cùng hàng của shop.</p>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('login')}
+                    className="min-h-[40px] rounded-full bg-[#141722] px-4 text-[12.5px] font-bold text-white hover:bg-[#2F45C5] transition cursor-pointer"
+                  >
+                    Đăng nhập
+                  </button>
+                </div>
+              )}
+
+              {closetOpen && user && (
+                <div className="mt-3 space-y-2.5">
+                  {closet.length === 0 && (
+                    <p className="text-[13px] text-[#5C6274]">Tủ đồ đang trống. Thêm quần hoặc giày bạn hay mặc để phối cùng.</p>
+                  )}
+                  {closet.length > 0 && (
+                    <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                      {closet.map((item) => {
+                        const active = selectedClosetIds.includes(item.id);
+                        return (
+                          <div
+                            key={item.id}
+                            className={`flex items-center rounded-xl border transition ${
+                              active ? 'border-[#141722] bg-[#F8F9FB]' : 'border-[#E5E7EB] bg-white hover:border-[#9CA3AF]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => toggleClosetItem(item.id)}
+                              className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left cursor-pointer"
+                            >
+                              <img src={item.image} alt="" className="h-10 w-8 rounded-md object-cover shrink-0" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[12.5px] font-bold text-[#141722]">{cleanName(item.name)}</span>
+                                <span className="block text-[11px] text-[#5C6274]">{item.colorLabel}</span>
+                              </span>
+                              {active && <Check className="h-4 w-4 text-[#141722] shrink-0" />}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={closetBusy}
+                              onClick={() => handleRemoveClosetItem(item.id)}
+                              aria-label={`Xóa ${cleanName(item.name)} khỏi tủ đồ`}
+                              className="grid h-10 w-10 shrink-0 place-items-center text-[#6B7280] hover:text-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           </div>
-                          {active && <Check className="h-4 w-4 text-[#141722] shrink-0" />}
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {addingCloset ? (
+                    <div className="space-y-2 rounded-xl border border-[#E5E7EB] p-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          aria-label="Loại đồ"
+                          value={newKind}
+                          onChange={(e) => setNewKind(e.target.value)}
+                          className="h-10 rounded-lg border border-[#CBD5E1] bg-white px-2 text-[13px]"
+                        >
+                          {CLOSET_KINDS.map((k) => (
+                            <option key={k.sub} value={k.sub}>{k.sub === 'Sneaker' ? 'Giày sneaker' : k.sub}</option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Màu"
+                          value={newColor}
+                          onChange={(e) => setNewColor(e.target.value)}
+                          className="h-10 rounded-lg border border-[#CBD5E1] bg-white px-2 text-[13px]"
+                        >
+                          {CLOSET_COLORS.map((c) => (
+                            <option key={c.key} value={c.key}>{c.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="text-[11.5px] text-[#6B7280]">Ảnh minh họa lấy từ mẫu tương tự của shop.</p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={closetBusy}
+                          onClick={handleAddClosetItem}
+                          className="min-h-[38px] flex-1 rounded-full bg-[#141722] text-[12.5px] font-bold text-white disabled:opacity-60 cursor-pointer"
+                        >
+                          {closetBusy ? 'Đang lưu...' : 'Lưu vào tủ đồ'}
                         </button>
-                      );
-                    })}
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() => setAddingCloset(false)}
+                          className="min-h-[38px] rounded-full bg-[#F4F5F7] px-4 text-[12.5px] font-bold text-[#374151] cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAddingCloset(true)}
+                      className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#CBD5E1] text-[12.5px] font-bold text-[#2F45C5] hover:border-[#2F45C5] cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Thêm đồ bạn đang có
+                    </button>
+                  )}
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => showResults()}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#141722] text-[13.5px] font-bold text-white lg:hidden cursor-pointer"
+            >
+              {loading ? 'Đang phối đồ...' : `Xem ${recommendations.length} bộ phối`}
+              <ArrowDown className="h-4 w-4" />
+            </button>
           </div>
 
-          {/* RIGHT: Transparent 2-Stage Pipeline + Outfit Recommendations */}
-          <div className="lg:col-span-8 space-y-5">
-            {/* 2-Stage Hybrid Pipeline Transparency Strip (SQL Pre-Filter -> AI Composer) */}
-            {stage1 && (
-              <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E5E7EB] px-3 py-1 font-bold text-[#141722]">
-                      <Database className="h-3.5 w-3.5 text-[#2F45C5]" />
-                      <span>
-                        Tầng 1 Lọc SQL: <strong className="price-num">{stage1.totalCatalog}</strong> SKU →{' '}
-                        <strong className="price-num text-[#2F45C5]">{stage1.shortlistedCount}</strong> ứng viên
-                      </span>
-                    </span>
-                    <ArrowRight className="h-3.5 w-3.5 text-[#8E95A9]" />
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E5E7EB] px-3 py-1 font-bold text-[#141722]">
-                      <Cpu className="h-3.5 w-3.5 text-emerald-600" />
-                      <span>
-                        Tầng 2 Ghép set:{' '}
-                        <strong>{stage2?.aiComposed ? 'Gemini 2.5 Flash' : 'Hybrid Composer'}</strong>
-                        {stage2?.latencyMs ? ` (${stage2.latencyMs}ms)` : ''}
-                      </span>
-                    </span>
-                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11.5px] font-extrabold text-emerald-800">
-                      Tiết kiệm {stage1.tokenSavingsPct}% token AI
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setPipelineOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2F45C5] hover:underline cursor-pointer"
-                  >
-                    <span>{pipelineOpen ? 'Ẩn danh sách lọc SQL' : `Xem ${stage1.shortlistedCount} ứng viên đã lọc`}</span>
-                    {pipelineOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                  </button>
-                </div>
-
-                {/* Active Filter Pills */}
-                <div className="flex flex-wrap gap-1.5">
-                  {(stage1.appliedFilters || []).map((f: string) => (
-                    <span
-                      key={f}
-                      className="rounded-md bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-[#4B5563] border border-[#E5E7EB]"
-                    >
-                      {f}
-                    </span>
-                  ))}
-                </div>
-
-                {/* Expandable Stage-1 Filtered Candidate Pool */}
-                {pipelineOpen && stage1.candidatesPreview?.length > 0 && (
-                  <div className="border-t border-[#E5E7EB] pt-3 space-y-2">
-                    <p className="text-[12px] font-semibold text-[#5C6274]">
-                      Chỉ <strong className="text-[#141722]">{stage1.shortlistedCount} sản phẩm còn hàng</strong> dưới đây được chuyển sang Tầng 2 AI ghép bộ (không ném toàn bộ {stage1.totalCatalog} SKU vào AI → giảm từ ~{stage1.estimatedFullTokens} xuống ~{stage1.estimatedFilteredTokens} token):
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-1">
-                      {stage1.candidatesPreview.map((cand: any) => (
-                        <Link
-                          key={cand.id}
-                          to={`/product/${cand.id}`}
-                          className="flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white p-1.5 hover:border-[#2F45C5] transition"
-                        >
-                          <img src={cand.image} alt={cand.name} className="h-11 w-9 rounded object-cover shrink-0 bg-[#F4F5F7]" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[11.5px] font-bold text-[#141722]">{cand.name}</p>
-                            <p className="text-[10.5px] text-[#5C6274] truncate">{cand.colorLabel}</p>
-                            <p className="price-num text-[11px] font-extrabold text-[#2F45C5]">{formatVnd(cand.price)}</p>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
+          {/* RIGHT: Outfit Recommendations */}
+          <div ref={resultsRef} className="lg:col-span-8 scroll-mt-32 space-y-5">
             {/* Live Summary + QR Poll Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 text-[13px]">
               <span className="text-[#141722]">
                 {loading ? (
                   <span className="inline-flex items-center gap-2 font-semibold text-[#2F45C5]">
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                    Đang lọc kho SQL &amp; ghép bộ phù hợp nhất...
+                    Đang tìm bộ phù hợp...
                   </span>
                 ) : (
                   <>
-                    <strong>{result?.recommendations?.length || 0} bộ phối</strong> cho dịp{' '}
+                    <strong>{recommendations.length} bộ phối</strong> cho dịp{' '}
                     <strong>{OCCASIONS.find((o) => o.key === occasion)?.label}</strong> ·{' '}
                     <strong>{STYLES.find((s) => s.key === style)?.label}</strong> · Ngân sách{' '}
                     <strong className="price-num text-[#2F45C5]">{formatVnd(budget)}</strong>
@@ -838,7 +997,7 @@ export function AiStylistPage() {
                 )}
               </span>
               <div className="flex flex-wrap items-center gap-2">
-                {result?.recommendations?.length >= 2 && (
+                {recommendations.length >= 2 && (
                   <button
                     type="button"
                     onClick={handleOpenCompareShare}
@@ -848,9 +1007,38 @@ export function AiStylistPage() {
                     <span>So sánh Bộ 1 vs 2 (QR)</span>
                   </button>
                 )}
-                <span className="text-[12px] font-semibold text-emerald-700">✓ 100% sẵn kho Online TP.HCM</span>
+                <span className="text-[12px] font-semibold text-emerald-700">✓ Chỉ gợi ý món còn hàng</span>
               </div>
+              {appliedFilters.length > 0 && (
+                <div className="flex w-full flex-wrap gap-1.5">
+                  {appliedFilters.map((f) => (
+                    <span key={f} className="rounded-md bg-[#F4F5F7] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#4B5563]">
+                      {f}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
+
+            {failed && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FCA5A5] bg-red-50 px-4 py-3 text-[13.5px] text-[#991B1B]">
+                <span>Chưa phối được đồ. Bạn kiểm tra mạng rồi thử lại nhé.</span>
+                <button
+                  type="button"
+                  onClick={() => executeStylist()}
+                  className="min-h-[38px] rounded-full bg-[#991B1B] px-4 text-[12.5px] font-bold text-white cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            )}
+
+            {(result?.notices || []).map((n: string) => (
+              <p key={n} className="flex items-start gap-2 rounded-xl bg-[#FFF8E6] px-4 py-3 text-[13.5px] text-[#6B4E00]">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{n}</span>
+              </p>
+            ))}
 
             {result?.emptyReason && (
               <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center space-y-3">
@@ -873,7 +1061,7 @@ export function AiStylistPage() {
               </div>
             )}
 
-            {result?.recommendations?.map((rec: any, recIdx: number) => (
+            {recommendations.map((rec: any, recIdx: number) => (
               <div
                 key={rec.id}
                 className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6 space-y-5 transition hover:border-[#CBD5E1]"
@@ -887,18 +1075,22 @@ export function AiStylistPage() {
                       </span>
                       {rec.aiComposed && (
                         <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
-                          ✦ AI Ghép theo yêu cầu
+                          ✦ AI ghép theo yêu cầu
                         </span>
                       )}
-                      <span className="rounded-full bg-[#EEF3FF] px-3 py-0.5 text-[11.5px] font-bold text-[#2F45C5]">
-                        Hợp gu{' '}
-                        {(() => {
-                          const raw = Number(rec.rankScore) || 92;
-                          const pct = raw > 1 ? Math.round(raw) : Math.round(raw * 100);
-                          return Math.min(99, Math.max(82, pct));
-                        })()}
-                        % · Mở khóa +{rec.newOutfitsUnlocked} cách mặc
-                      </span>
+                      {rec.isComplete && rec.matchPct != null && (
+                        <span
+                          title="Tính theo phong cách (40%), dịp mặc (35%) và độ hợp màu (25%) của các món trong bộ"
+                          className="rounded-full bg-[#EEF3FF] px-3 py-0.5 text-[11.5px] font-bold text-[#2F45C5]"
+                        >
+                          Hợp yêu cầu {rec.matchPct}%
+                        </span>
+                      )}
+                      {rec.newOutfitsUnlocked > 0 && (
+                        <span className="rounded-full bg-[#F4F5F7] px-3 py-0.5 text-[11.5px] font-bold text-[#4B5563]">
+                          Thêm {rec.newOutfitsUnlocked} cách mặc với tủ đồ của bạn
+                        </span>
+                      )}
                     </div>
                     <p className="text-[14px] leading-relaxed text-[#4B5563]">{rec.explanation}</p>
                     {rec.styleTip && (
@@ -941,7 +1133,7 @@ export function AiStylistPage() {
                           Đồ bạn đã có · 0đ
                         </span>
                         <p className="mt-1 truncate font-heading text-[14px] font-bold text-[#141722]">
-                          {ci.name.replace(' (Đồ của tôi)', '')}
+                          {cleanName(ci.name)}
                         </p>
                         <p className="text-[12px] text-[#6B7280]">{ci.subCategory} · {ci.colorLabel}</p>
                       </div>
@@ -1031,10 +1223,10 @@ export function AiStylistPage() {
                           {realProd && (
                             <button
                               type="button"
-                              onClick={() => addToCart(realProd, chosenSize, 1, 'ai-stylist')}
+                              onClick={() => addToCart(realProd, chosenSize || undefined, 1, 'ai-stylist')}
                               className="flex-1 rounded-full border border-[#141722] py-1.5 text-[12px] font-bold text-[#141722] hover:bg-[#141722] hover:text-white transition cursor-pointer"
                             >
-                              + Mua lẻ (Size {chosenSize})
+                              {chosenSize ? `+ Mua lẻ (Size ${chosenSize})` : '+ Mua lẻ'}
                             </button>
                           )}
                           <Link
@@ -1074,24 +1266,15 @@ export function AiStylistPage() {
                   })}
                 </div>
 
-                {/* High-Converting Action Row: 1-Click Auto Try-On (HD + Live Camera AR) + Buy Full Set + Shuffle */}
+                {/* High-Converting Action Row: 1-Click Auto Try-On + Buy Full Set + Shuffle */}
                 <div className="flex flex-wrap items-center gap-2.5 border-t border-[#F1F2F6] pt-4">
                   <button
                     type="button"
-                    onClick={() => handleTryOutfit(rec, 'ai-photo')}
+                    onClick={() => handleTryOutfit(rec)}
                     className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#2F45C5] px-5 text-[13.5px] font-bold text-white hover:bg-[#2336A3] transition cursor-pointer"
                   >
                     <Wand2 className="h-4 w-4" />
                     <span>Thử ghép ảnh AI</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleTryOutfit(rec, 'camera')}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#2F45C5] bg-[#EEF3FF] px-4 text-[13px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
-                  >
-                    <Camera className="h-4 w-4" />
-                    <span>Thử Camera AR</span>
                   </button>
 
                   <button

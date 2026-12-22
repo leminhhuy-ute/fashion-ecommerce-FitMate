@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Trash2, Check, Award, Ticket, Crown, MapPin, Copy, ArrowRight, Sliders, BookUser, Plus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AreaFields } from './checkout/AreaFields';
+import { HCM_PROVINCE_CODE } from '../lib/deliveryAreas';
 import { api, formatVnd } from '../lib/api';
 import type { Voucher } from '../types';
 
@@ -18,7 +20,6 @@ const OCCASIONS = [
   { key: 'di-lam', label: 'Đi làm' },
   { key: 'di-choi', label: 'Đi chơi' },
   { key: 'hen-ho', label: 'Hẹn hò' },
-  { key: 'su-kien', label: 'Sự kiện' },
 ];
 
 const COLORS = [
@@ -131,9 +132,8 @@ export function StyleProfileModal() {
   const [addrLabel, setAddrLabel] = useState('Nhà riêng');
   const [addrRecipient, setAddrRecipient] = useState(user?.name || 'Minh Khôi');
   const [addrPhone, setAddrPhone] = useState(user?.phone || '0908662418');
-  const [addrProvince, setAddrProvince] = useState('TP. Hồ Chí Minh');
-  const [addrDistrict, setAddrDistrict] = useState('Quận 1');
-  const [addrWard, setAddrWard] = useState('Phường Bến Thành');
+  const [addrProvinceCode, setAddrProvinceCode] = useState(HCM_PROVINCE_CODE);
+  const [addrWardCode, setAddrWardCode] = useState('');
   const [addrStreet, setAddrStreet] = useState('');
   const [addrSaving, setAddrSaving] = useState(false);
 
@@ -530,6 +530,10 @@ export function StyleProfileModal() {
                   openAuthModal('login');
                   return;
                 }
+                if (!addrWardCode) {
+                  notify('Vui lòng chọn phường/xã.', 'warning');
+                  return;
+                }
                 if (addrStreet.trim().length < 3) {
                   notify('Vui lòng nhập số nhà & tên đường.', 'warning');
                   return;
@@ -540,9 +544,7 @@ export function StyleProfileModal() {
                     label: addrLabel,
                     recipientName: addrRecipient,
                     phone: addrPhone,
-                    province: addrProvince,
-                    district: addrDistrict,
-                    ward: addrWard,
+                    wardCode: addrWardCode,
                     streetLine: addrStreet,
                     isDefault: false,
                   });
@@ -583,32 +585,8 @@ export function StyleProfileModal() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <select
-                  value={addrProvince}
-                  onChange={(e) => setAddrProvince(e.target.value)}
-                  className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                >
-                  <option value="TP. Hồ Chí Minh">TP. Hồ Chí Minh</option>
-                  <option value="Hà Nội">Hà Nội</option>
-                  <option value="Đà Nẵng">Đà Nẵng</option>
-                  <option value="Bình Dương">Bình Dương</option>
-                  <option value="Đồng Nai">Đồng Nai</option>
-                  <option value="Cần Thơ">Cần Thơ</option>
-                </select>
-                <input
-                  value={addrDistrict}
-                  onChange={(e) => setAddrDistrict(e.target.value)}
-                  placeholder="Quận / Huyện"
-                  className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                />
-                <input
-                  value={addrWard}
-                  onChange={(e) => setAddrWard(e.target.value)}
-                  placeholder="Phường / Xã"
-                  className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                />
-              </div>
+              <AreaFields idPrefix="book" provinceCode={addrProvinceCode} wardCode={addrWardCode}
+                onChange={(provinceCode, wardCode) => { setAddrProvinceCode(provinceCode); setAddrWardCode(wardCode); }} />
 
               <div className="flex flex-wrap gap-2">
                 <input
