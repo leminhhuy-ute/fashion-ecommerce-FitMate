@@ -145,7 +145,7 @@ export function Footer() {
       <div className="relative border-t-[5px] border-[#3A415B] bg-[#141722] text-[13px] leading-snug text-white/75 lg:text-[clamp(13px,0.66vw,17px)]">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 pb-20 pt-4 md:pb-4 lg:px-[3vw]">
           <div className="flex flex-wrap items-center gap-2">
-            {['COD', ...(policy?.sandboxPayments ? ['VNPAY Sandbox', 'MoMo Sandbox'] : [])].map((method) => (
+            {['COD', ...(policy?.bankTransfer ? ['VietQR'] : []), ...(policy?.sandboxPayments ? ['VNPAY', 'MoMo'] : [])].map((method) => (
               <span key={method} className="bg-[#FFD95C] px-2 py-1.5 leading-none text-[#141722]" style={BOOTH}>
                 {method}
               </span>

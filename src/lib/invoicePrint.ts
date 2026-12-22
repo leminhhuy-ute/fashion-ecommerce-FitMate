@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from './payments';
 import { formatVnd, formatDateVi } from './api';
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -8,14 +9,6 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   returned: 'Đã đổi / trả',
   cancelled: 'Đã hủy',
 };
-
-function paymentMethodLabel(method?: string) {
-  const m = String(method || '').toUpperCase();
-  if (m.includes('MOMO')) return 'Ví MoMo';
-  if (m.includes('VNPAY')) return 'VNPay';
-  if (m === 'VIETQR' || m === 'BANK_QR') return 'Chuyển khoản VietQR';
-  return 'Thanh toán khi nhận hàng (COD)';
-}
 
 export function printFitMateInvoice(order: any) {
   if (!order) return;

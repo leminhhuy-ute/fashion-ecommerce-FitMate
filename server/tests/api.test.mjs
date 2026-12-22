@@ -27,6 +27,7 @@ await new Promise((resolve) => geocoder.listen(0, '127.0.0.1', resolve));
 process.env.FITMATE_GEOCODER_URL = `http://127.0.0.1:${geocoder.address().port}`;
 
 const { app } = await import('../index.mjs');
+const { buildVietQr, crc16, readBankAccount } = await import('../services/payments.mjs');
 const { getRawSqliteConnection, invalidateDbCache } = await import('../data/store.mjs');
 
 let server;
@@ -1635,4 +1636,74 @@ test('Address search falls back from house number to street, stays inside the wa
   assert.equal(reverse.json.street, '12 Lê Lợi');
   assert.equal((await req('/api/geo/reverse?lat=48&lng=2')).status, 400);
   assert.equal((await req('/api/geo/search?street=ab')).status, 400);
+});
+
+test('VietQR text follows the Napas layout, ends with a valid checksum, and bad account settings are refused', () => {
+  assert.equal(crc16('123456789'), '29B1');
+  const text = buildVietQr({ bin: '970436', accountNo: '0000000000', amount: 794200, memo: 'FM261222001' });
+  const parse = (value) => {
+    const out = {};
+    for (let i = 0; i < value.length;) {
+      const length = Number(value.slice(i + 2, i + 4));
+      out[value.slice(i, i + 2)] = value.slice(i + 4, i + 4 + length);
+      i += 4 + length;
+    }
+    return out;
+  };
+  const top = parse(text);
+  assert.deepEqual([top['00'], top['01'], top['53'], top['54'], top['58']], ['01', '12', '704', '794200', 'VN']);
+  const merchant = parse(top['38']);
+  assert.deepEqual([merchant['00'], merchant['02']], ['A000000727', 'QRIBFTTA']);
+  assert.deepEqual(parse(merchant['01']), { '00': '970436', '01': '0000000000' });
+  assert.equal(parse(top['62'])['08'], 'FM261222001');
+  assert.equal(top['63'], crc16(text.slice(0, -4)));
+
+  const env = { FITMATE_BANK: 'vcb', FITMATE_BANK_ACCOUNT_NO: '0000 000 000', FITMATE_BANK_ACCOUNT_NAME: 'TEST' };
+  assert.deepEqual(readBankAccount(env), { bin: '970436', bankName: 'Vietcombank', accountNo: '0000000000', accountName: 'TEST' });
+  assert.equal(readBankAccount({}), null);
+  assert.equal(readBankAccount({ ...env, FITMATE_BANK: 'khong-co' }), null);
+  assert.equal(readBankAccount({ ...env, FITMATE_BANK_ACCOUNT_NO: '' }), null);
+});
+
+test('Bank transfer order waits for payment, stays private, and only staff or the demo button can mark it paid', async () => {
+  // Every test shares one address, so start with a fresh order limit
+  getRawSqliteConnection().prepare("DELETE FROM rate_limits WHERE bucket_key LIKE 'orders:%'").run();
+  const post = (url, body, token) => req(url, {
+    method: 'POST', body: JSON.stringify(body), headers: token ? { Authorization: 'Bearer ' + token } : {},
+  });
+  const products = (await req('/api/products?outfitValue=false')).json.products;
+  const product = products.find((p) => p.colorOptions?.[0]?.variants?.some((v) => v.stock >= 5));
+  const option = product.colorOptions[0];
+  const items = [{ productId: product.id, size: option.variants.find((v) => v.stock >= 5).size, colorSlug: option.slug, quantity: 1 }];
+  const customer = { name: 'Khach Chuyen Khoan', phone: '0901234111', address: '12 Duong Kiem Thu, TP HCM' };
+  const place = async () => {
+    const res = await post('/api/orders', { items, customer, paymentMethod: 'VIETQR' });
+    assert.equal(res.status, 201);
+    return res.json.order;
+  };
+
+  const order = await place();
+  assert.deepEqual([order.paymentMethod, order.paymentStatus, order.transactionRef], ['VIETQR', 'pending', null]);
+  const url = `/api/orders/${order.id}/transfer`;
+  assert.equal((await req(`${url}?phone=0909999999`)).status, 404);
+  const { transfer } = (await req(`${url}?phone=${customer.phone}`)).json;
+  assert.deepEqual([transfer.mode, transfer.amount, transfer.accountNo], ['demo', order.total, null]);
+  assert.match(transfer.memo, /^[A-Z0-9]+$/);
+  assert.match(transfer.qrText, /KHONG CHUYEN TIEN/);
+  assert.equal((await post(`${url}/simulate`, { phone: '0909999999' })).status, 404);
+  const paid = await post(`${url}/simulate`, { phone: customer.phone });
+  assert.equal(paid.json.order.paymentStatus, 'paid');
+  assert.equal((await post(`${url}/simulate`, { phone: customer.phone })).status, 409);
+
+  const second = await place();
+  const confirm = (token) => req('/api/orders/' + second.id, {
+    method: 'PATCH', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify({ paymentStatus: 'paid' }),
+  });
+  assert.equal((await confirm(memberToken)).status, 403);
+  const confirmed = await confirm(staffToken);
+  assert.deepEqual([confirmed.json.order.paymentStatus, confirmed.json.order.status], ['paid', 'confirmed']);
+  assert.equal((await req(`/api/orders/${second.id}/transfer?phone=${customer.phone}`)).status, 409);
+
+  const cod = await post('/api/orders', { items, customer });
+  assert.equal((await req(`/api/orders/${cod.json.order.id}/transfer?phone=${customer.phone}`)).status, 400);
 });

@@ -15,9 +15,11 @@ import {
   FileText,
   Coins,
   Mail,
+  Wallet,
 } from 'lucide-react';
 import { api, formatVnd, type CheckoutQuote } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { BankTransferPanel, isAwaitingTransfer } from '../components/checkout/BankTransferPanel';
 import { SandboxPaymentGatewayModal } from '../components/checkout/SandboxPaymentGatewayModal';
 import { OrderTrackingSection } from '../components/checkout/OrderTrackingSection';
 import { DeliveryAddressPicker } from '../components/checkout/DeliveryAddressPicker';
@@ -45,6 +47,7 @@ export function CheckoutPage() {
   } = useApp();
 
   const sandboxPayments = meta?.checkoutPolicy?.sandboxPayments === true;
+  const bankTransfer: 'live' | 'demo' | null = meta?.checkoutPolicy?.bankTransfer || null;
   const [customerName, setCustomerName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [email, setEmail] = useState(user?.email || '');
@@ -53,7 +56,7 @@ export function CheckoutPage() {
   // Remounts the picker when a whole address is filled in, so its map messages start fresh
   const [addressKey, setAddressKey] = useState(0);
   const [deliveryNote, setDeliveryNote] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'SANDBOX_VNPAY' | 'SANDBOX_MOMO'>('COD');
+  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'VIETQR' | 'SANDBOX_VNPAY' | 'SANDBOX_MOMO'>('COD');
   const [promoCode, setPromoCode] = useState(appliedVoucher || '');
   const [draftPromo, setDraftPromo] = useState('');
   const [priceState, setPriceState] = useState<{ key: string; quote?: CheckoutQuote; error?: string } | null>(null);
@@ -204,8 +207,8 @@ export function CheckoutPage() {
     setServerError(null);
     if (!validateFields()) return;
 
-    // For VNPay / MoMo Sandbox, open realistic interactive QR Payment Modal first!
-    if (sandboxPayments && paymentMethod !== 'COD') {
+    // VNPAY / MoMo simulation: confirm in the gateway window before the order is created
+    if (sandboxPayments && paymentMethod.startsWith('SANDBOX_')) {
       setQrModalOpen(true);
       return;
     }
@@ -322,6 +325,13 @@ export function CheckoutPage() {
               )}
             </div>
           </div>
+
+          {isAwaitingTransfer(placedOrder) && (
+            <BankTransferPanel order={placedOrder} notify={notify} onPaid={async (paid) => {
+              setPlacedOrder(paid);
+              await refreshAll();
+            }} />
+          )}
 
           {!placedOrder.addedToCloset ? (
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-4 border border-[#C5D5FF]">
@@ -454,17 +464,22 @@ export function CheckoutPage() {
               <h2 className="font-heading text-[19px] font-extrabold text-[#141722]">
                 2. Phương thức thanh toán
               </h2>
-              <div className={`grid grid-cols-1 gap-3 ${sandboxPayments ? 'sm:grid-cols-3' : ''}`}>
+              <div className={`grid grid-cols-1 gap-3 ${bankTransfer || sandboxPayments ? 'sm:grid-cols-2' : ''}`}>
                 {[
                   { id: 'COD', label: 'Thanh toán khi nhận hàng', sub: 'Trả tiền khi nhận đơn', icon: Truck },
+                  ...(bankTransfer ? [
+                    { id: 'VIETQR', label: 'Chuyển khoản VietQR', icon: QrCode,
+                      sub: bankTransfer === 'demo' ? 'Mã mẫu, không chuyển tiền thật' : 'Quét mã bằng ứng dụng ngân hàng' },
+                  ] : []),
                   ...(sandboxPayments ? [
-                    { id: 'SANDBOX_VNPAY', label: 'VNPAY Sandbox', sub: 'Thanh toán thử nghiệm', icon: QrCode },
-                    { id: 'SANDBOX_MOMO', label: 'MoMo Sandbox', sub: 'Thanh toán thử nghiệm', icon: CreditCard },
+                    { id: 'SANDBOX_VNPAY', label: 'VNPAY', sub: 'Mô phỏng thẻ và QR, không trừ tiền', icon: CreditCard },
+                    { id: 'SANDBOX_MOMO', label: 'Ví MoMo', sub: 'Mô phỏng ví, không trừ tiền', icon: Wallet },
                   ] : []),
                 ].map((pm) => (
                   <button
                     type="button"
                     key={pm.id}
+                    aria-pressed={paymentMethod === pm.id}
                     onClick={() => setPaymentMethod(pm.id as any)}
                     className={`rounded-xl border p-4 text-left transition cursor-pointer ${
                       paymentMethod === pm.id
@@ -662,7 +677,7 @@ export function CheckoutPage() {
                 </div>
                 {discount > 0 && (
                   <div className="flex justify-between font-medium text-[#15803D]">
-                    <span>Ưu đãi giảm giá {code ? `(${code})` : '(Combo ≥ 2 món -5%)'}</span>
+                    <span>Ưu đãi giảm giá {code && !quote.voucherError ? `(${code})` : '(Combo ≥ 2 món -5%)'}</span>
                     <span className="price-num">-{formatVnd(discount)}</span>
                   </div>
                 )}
@@ -714,7 +729,9 @@ export function CheckoutPage() {
                   ? 'Đang xử lý đơn hàng...'
                   : !quote ? 'Hoàn tất đặt hàng' : paymentMethod === 'COD'
                   ? `Hoàn tất đặt hàng · ${formatVnd(total)}`
-                  : `Thanh toán qua mã QR · ${formatVnd(total)}`}
+                  : paymentMethod === 'VIETQR'
+                  ? `Đặt hàng và lấy mã QR · ${formatVnd(total)}`
+                  : `Thanh toán qua ${paymentMethod === 'SANDBOX_MOMO' ? 'MoMo' : 'VNPAY'} · ${formatVnd(total)}`}
               </button>
             </div>
           </div>

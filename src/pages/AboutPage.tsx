@@ -751,10 +751,10 @@ export function AboutPage() {
               },
               {
                 icon: PackageCheck,
-                titleVi: 'Thanh toán khi nhận hàng',
-                titleEn: 'Cash on delivery',
-                descVi: 'Bạn có thể chọn COD ngay khi thanh toán.',
-                descEn: 'Choose cash on delivery at checkout.',
+                titleVi: 'COD hoặc trả trước',
+                titleEn: 'Cash on delivery or prepay',
+                descVi: 'Trả tiền khi nhận hàng, hoặc chọn cách trả trước đang có ở trang thanh toán.',
+                descEn: 'Pay on delivery, or pick a prepaid option at checkout.',
               },
               {
                 icon: ShieldCheck,

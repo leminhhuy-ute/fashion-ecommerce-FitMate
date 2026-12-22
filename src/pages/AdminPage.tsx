@@ -37,6 +37,7 @@ import { AdminRmaTab } from '../components/admin/AdminRmaTab';
 import { AdminReviewsTab } from '../components/admin/AdminReviewsTab';
 import { AdminPackingSlipModal } from '../components/admin/AdminPackingSlipModal';
 import { AdminOnlineIntelTab } from '../components/admin/AdminOnlineIntelTab';
+import { isAwaitingTransfer, needsRefund, paymentMethodLabel, paymentStatusLabel } from '../lib/payments';
 import { AdminPickPackModal } from '../components/admin/AdminPickPackModal';
 import type { Product, Order } from '../types';
 import { googleMapsLink } from '../lib/deliveryAreas';
@@ -301,6 +302,17 @@ export default function AdminPage() {
     await refreshProductsAndCloset();
     await fetchAnalytics();
     notify(`Đã cập nhật trạng thái đơn ${orderId} & gửi thông báo tới khách hàng.`);
+  };
+
+  const handlePaymentStatus = async (orderId: string, paymentStatus: 'paid' | 'refunded') => {
+    try {
+      await api.updateOrder(orderId, { paymentStatus });
+      await refreshProductsAndCloset();
+      await fetchAnalytics();
+      notify(paymentStatus === 'paid' ? `Đã xác nhận nhận tiền cho đơn ${orderId}.` : `Đã ghi nhận hoàn tiền cho đơn ${orderId}.`);
+    } catch (err: any) {
+      notify(err.message || 'Không cập nhật được thanh toán.', 'warning');
+    }
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
@@ -1149,6 +1161,10 @@ export default function AdminPage() {
                       )}
                       <span className="text-[12.5px] text-[#5A6075]">{formatDateVi(ord.createdAt)}</span>
                     </div>
+                    <p className="mt-1 text-[13px] text-[#596070]">
+                      {paymentMethodLabel(ord.paymentMethod)} · <strong className={isAwaitingTransfer(ord) ? 'text-amber-800' : 'text-[#222637]'}>{paymentStatusLabel(ord)}</strong>
+                      {isAwaitingTransfer(ord) && <> · Nội dung chuyển khoản <strong className="font-mono text-[#222637]">{ord.id.replace(/[^A-Za-z0-9]/g, '')}</strong></>}
+                    </p>
                     <p className="mt-1 text-[13.5px] text-[#222637]">
                       <strong>{ord.customer.name}</strong> · {ord.customer.phone} · {ord.customer.address}
                       {ord.delivery?.location && (
@@ -1165,6 +1181,24 @@ export default function AdminPage() {
                     <span className="price-num font-heading text-[17px] font-extrabold text-[#4658CF]">
                       {formatVnd(ord.total)}
                     </span>
+                    {isAwaitingTransfer(ord) && (
+                      <button
+                        type="button"
+                        onClick={() => handlePaymentStatus(ord.id, 'paid')}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-[12.5px] font-bold text-white hover:bg-emerald-800 transition cursor-pointer"
+                      >
+                        Đã nhận tiền
+                      </button>
+                    )}
+                    {needsRefund(ord) && (
+                      <button
+                        type="button"
+                        onClick={() => handlePaymentStatus(ord.id, 'refunded')}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-red-300 bg-white px-3.5 text-[12.5px] font-bold text-red-700 hover:bg-red-50 transition cursor-pointer"
+                      >
+                        Đã hoàn tiền
+                      </button>
+                    )}
                     {(ord.status === 'confirmed' || ord.status === 'packing') && (
                       <button
                         type="button"
