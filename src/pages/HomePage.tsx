@@ -1,67 +1,30 @@
 import { catalogDate } from '../../server/services/catalogPages.mjs';
 import { useState, useMemo, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Play,
-  Luggage,
-  QrCode,
-  Snowflake,
-  Shirt,
-  ScanSearch,
-  Sparkles,
-} from 'lucide-react';
+import { Snowflake } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ProductCard } from '../components/ProductCard';
 import { FirstOrderOffer } from '../components/home/FirstOrderOffer';
 import { HeroBannerCarousel } from '../components/home/HeroBannerCarousel';
-import { api, formatVnd } from '../lib/api';
-import type { FlashSaleConfig } from '../types';
+import { CategoryStrip } from '../components/home/CategoryStrip';
+import { ProductShelf, SHELF_SIZE } from '../components/home/ProductShelf';
+import { GenderShowcase } from '../components/home/GenderShowcase';
+import { CollectionRail } from '../components/home/CollectionRail';
+import { StudioOutfitBoard } from '../components/home/StudioOutfitBoard';
+import { ExchangePromise } from '../components/home/ExchangePromise';
+import { api } from '../lib/api';
+import type { FlashSaleConfig, Product } from '../types';
 
-const QUICK_STORY_CIRCLES = [
-  { labelVi: 'Áo Khoác', labelEn: 'Outerwear', image: '/images/catalog/prod-66-1.jpg', to: '/shop?category=outerwear' },
-  { labelVi: 'Sơ Mi', labelEn: 'Shirts', image: '/images/catalog/prod-05-1.jpg', to: '/shop?sub=Áo%20sơ%20mi' },
-  { labelVi: 'Áo Thun', labelEn: 'Tees', image: '/images/catalog/prod-25-1.jpg', to: '/shop?sub=Áo%20thun' },
-  { labelVi: 'Áo Polo', labelEn: 'Polos', image: '/images/catalog/prod-13-1.jpg', to: '/shop?sub=Áo%20polo' },
-  { labelVi: 'Đồ Nữ', labelEn: 'Women', image: '/images/catalog/prod-36-1.jpg', to: '/shop?gender=nu' },
-  { labelVi: 'Quần Âu', labelEn: 'Trousers', image: '/images/catalog/prod-79-1.jpg', to: '/shop?category=bottom' },
-  { labelVi: 'Sneaker', labelEn: 'Sneakers', image: '/images/catalog/prod-106-1.jpg', to: '/shop?category=footwear' },
-  { labelVi: 'Phụ Kiện', labelEn: 'Gear', image: '/images/catalog/prod-112-1.jpg', to: '/shop?category=accessory' },
-];
-
-const FITMATE_COLLECTION_CARDS = [
-  {
-    line: 'FITMATE ESSENTIALS',
-    subtitleVi: 'Cotton Compact · Mặc đẹp mỗi ngày',
-    subtitleEn: 'Cotton Compact · Everyday Staples',
-    image: '/images/catalog/prod-23-3.jpg',
-  },
-  {
-    line: 'FITMATE SMART',
-    subtitleVi: 'Sơ mi chống nhăn & Smart Pants',
-    subtitleEn: 'Anti-Wrinkle Office & Smart Casual',
-    image: '/images/catalog/prod-05-1.jpg',
-  },
-  {
-    line: 'FITMATE URBAN',
-    subtitleVi: 'Áo khoác, Oversize & Streetwear',
-    subtitleEn: 'Outerwear & Streetwear',
-    image: '/images/catalog/prod-66-1.jpg',
-  },
-  {
-    line: 'FITMATE ATELIER',
-    subtitleVi: 'Thiết kế Nữ thanh lịch, tôn dáng',
-    subtitleEn: 'Modern Tailored Womenswear',
-    image: '/images/catalog/prod-37-1.jpg',
-  },
-  {
-    line: 'FITMATE MOVE',
-    subtitleVi: 'Sneaker, Balo & Phụ kiện hoàn thiện',
-    subtitleEn: 'Footwear, Backpacks & Gear',
-    image: '/images/catalog/prod-106-1.jpg',
-  },
-];
+/** Puts one product of each kind first, so a row does not show ten shirts. */
+function mixKinds(products: Product[]) {
+  const seen = new Map<string, number>();
+  return products
+    .map((product) => {
+      const turn = seen.get(product.subCategory) ?? 0;
+      seen.set(product.subCategory, turn + 1);
+      return { product, turn };
+    })
+    .sort((a, b) => a.turn - b.turn)
+    .map(({ product }) => product);
+}
 
 export function HomePage() {
   const { products, recentlyViewedIds, lang } = useApp();
@@ -106,7 +69,8 @@ export function HomePage() {
         : newTab === 'nu'
         ? inStock.filter((p) => p.gender === 'nu')
         : inStock;
-    return [...filtered].sort((a, b) => catalogDate(b) - catalogDate(a)).slice(0, 4);
+    if (filtered.some((p) => catalogDate(p) > 0)) return [...filtered].sort((a, b) => catalogDate(b) - catalogDate(a)).slice(0, SHELF_SIZE);
+    return mixKinds([...filtered].sort((a, b) => Number(b.featured) - Number(a.featured))).slice(0, SHELF_SIZE);
   }, [products, newTab]);
 
   const hasDatedArrivals = newArrivals.some((product) => catalogDate(product) > 0);
@@ -116,7 +80,7 @@ export function HomePage() {
     const picked = configuredIds
       .map((id) => products.find((p) => p.id === id))
       .filter((p): p is NonNullable<typeof p> => Boolean(p && p.inStock));
-    return picked.filter((product) => product.originalPrice > product.price).slice(0, 4);
+    return picked.filter((product) => product.originalPrice > product.price).slice(0, SHELF_SIZE);
   }, [products, flashSaleConfig]);
 
   const flashActive = flashSaleConfig?.enabled === true && dealSecondsLeft > 0 && flashDeals.length > 0;
@@ -131,412 +95,83 @@ export function HomePage() {
         : featuredTab === 'nu'
         ? inStock.filter((p) => p.gender === 'nu')
         : inStock;
-    return [...filtered].sort((a, b) => b.soldCount - a.soldCount).slice(0, 4);
+    return [...filtered].sort((a, b) => b.soldCount - a.soldCount).slice(0, SHELF_SIZE);
   }, [products, featuredTab, flashDeals]);
-
-  const videoShowcase = useMemo(
-    () => products.filter((p) => p.inStock && p.reviewVideo).slice(0, 4),
-    [products]
-  );
 
   const recentProducts = useMemo(
     () =>
       recentlyViewedIds
         .map((id) => products.find((p) => p.id === id))
         .filter((x): x is (typeof products)[number] => Boolean(x))
-        .slice(0, 4),
+        .slice(0, SHELF_SIZE),
     [recentlyViewedIds, products]
   );
 
   return (
-    <div className="bg-white text-[#141722] pb-20">
+    <div className="-mb-20 bg-white text-[#141722]">
       <HeroBannerCarousel vi={vi} products={products} />
 
-      {/* =================================================================
-          2. QUIET QUICK-CATEGORY STRIP
-      ================================================================= */}
-      <section className="mx-auto max-w-[1440px] border-b border-[#EFEFF2] px-4 py-4 sm:px-6 sm:py-6 lg:px-10">
-        <div className="flex items-center justify-start sm:justify-center gap-5 sm:gap-8 overflow-x-auto pb-1 no-scrollbar">
-          {QUICK_STORY_CIRCLES.map((item) => (
-            <Link
-              key={item.labelVi}
-              to={item.to}
-              className="group flex shrink-0 flex-col items-center gap-2"
-            >
-              <div className="h-16 w-16 rounded-full border border-[#E2E4EC] p-[3px] transition group-hover:border-[#141722]">
-                <img
-                  src={item.image}
-                  alt={vi ? item.labelVi : item.labelEn}
-                  className="h-full w-full rounded-full object-cover bg-[#F4F4F2] transition-transform duration-300 group-hover:scale-[1.04]"
-                />
-              </div>
-              <span className="text-[12.5px] font-medium text-[#141722] transition group-hover:text-[#2F45C5]">
-                {vi ? item.labelVi : item.labelEn}
-              </span>
-            </Link>
-          ))}
-        </div>
-      </section>
+      <CategoryStrip vi={vi} />
 
-      {/* =================================================================
-          3. MỚI VỀ — CLEAN 4-COLUMN BORDERLESS PRODUCT ROW
-      ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-12 pb-16 sm:px-6 lg:px-10">
-        <div className="flex flex-wrap items-baseline justify-between gap-4 mb-6">
-          <div className="flex flex-wrap items-baseline gap-6">
-            <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
-              {hasDatedArrivals ? (vi ? 'Mới về' : 'New arrivals') : (vi ? 'Mẫu nổi bật' : 'Featured styles')}
-            </h2>
-            <div className="flex items-center gap-5 text-[14.5px]">
-              {[
-                { key: 'all' as const, label: vi ? 'Tất cả' : 'All' },
-                { key: 'nam' as const, label: vi ? 'Nam' : 'Men' },
-                { key: 'nu' as const, label: vi ? 'Nữ' : 'Women' },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setNewTab(t.key)}
-                  className={`pb-1 transition cursor-pointer ${
-                    newTab === t.key
-                      ? 'border-b-2 border-[#141722] font-bold text-[#141722]'
-                      : 'text-[#6B7280] hover:text-[#141722]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
+      <ProductShelf
+        title={hasDatedArrivals ? (vi ? 'Mới về' : 'New arrivals') : vi ? 'Mẫu nổi bật' : 'Featured styles'}
+        products={newArrivals}
+        vi={vi}
+        to={hasDatedArrivals ? '/shop?sort=newest' : '/shop'}
+        linkLabel={vi ? 'Xem tất cả' : 'View all'}
+        tabs={[
+          { label: vi ? 'Tất cả' : 'All', active: newTab === 'all', onSelect: () => setNewTab('all') },
+          { label: vi ? 'Nam' : 'Men', active: newTab === 'nam', onSelect: () => setNewTab('nam') },
+          { label: vi ? 'Nữ' : 'Women', active: newTab === 'nu', onSelect: () => setNewTab('nu') },
+        ]}
+      />
 
-          <Link
-            to={hasDatedArrivals ? "/shop?sort=newest" : "/shop"}
-            className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#141722] hover:text-[#2F45C5] transition"
-          >
-            <span>{vi ? 'Xem tất cả' : 'View all'}</span>
-            <ArrowUpRight className="h-4 w-4" />
-          </Link>
-        </div>
+      <GenderShowcase vi={vi} />
 
-        <div className="grid grid-cols-2 gap-x-4 gap-y-8 lg:grid-cols-4 lg:gap-x-5">
-          {newArrivals.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
-      </section>
+      <CollectionRail vi={vi} products={products} />
 
-      {/* =================================================================
-          4. FULL-BLEED 50/50 GENDER SPLIT BANNERS (ĐỒ NAM / ĐỒ NỮ)
-      ================================================================= */}
-      <section className="w-full grid grid-cols-1 md:grid-cols-2 gap-0">
-        <Link
-          to="/shop?gender=nam"
-          className="group relative block h-[380px] lg:h-[460px] overflow-hidden bg-[#141722]"
-        >
-          <img
-            src="/images/lookbook-office.jpg"
-            alt="Đồ Nam FITMATE"
-            loading="lazy"
-            className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.03]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
-          <div className="absolute bottom-8 left-8 sm:bottom-10 sm:left-12 text-white">
-            <h3 className="font-heading text-[28px] sm:text-[34px] font-extrabold tracking-tight">
-              {vi ? 'Đồ Nam' : 'Menswear'}
-            </h3>
-            <span className="mt-2 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[14px] font-semibold">
-              <span>{vi ? 'Mua ngay' : 'Shop now'}</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+      <ProductShelf
+        title={featuredTab === 'flash' ? flashSaleConfig?.title || (vi ? 'Ưu đãi giờ vàng' : 'Flash Deals') : vi ? 'Bán chạy' : 'Best Sellers'}
+        products={bestSellers}
+        vi={vi}
+        to={featuredTab === 'flash' ? '/shop?promo=true' : '/shop?sort=bestseller'}
+        linkLabel={vi ? 'Xem tất cả' : 'View all'}
+        ranked={featuredTab !== 'flash'}
+        tabs={[
+          { label: vi ? 'Tất cả' : 'All', active: featuredTab === 'bestseller', onSelect: () => setBestTab('bestseller') },
+          ...(flashActive ? [{ label: vi ? 'Ưu đãi giờ vàng' : 'Flash Deals', active: featuredTab === 'flash', onSelect: () => setBestTab('flash') }] : []),
+          { label: vi ? 'Nam' : 'Men', active: featuredTab === 'nam', onSelect: () => setBestTab('nam') },
+          { label: vi ? 'Nữ' : 'Women', active: featuredTab === 'nu', onSelect: () => setBestTab('nu') },
+        ]}
+      >
+        {featuredTab === 'flash' && (
+          <span className="price-num inline-flex items-center gap-1.5 rounded-full bg-[#9E1D15] px-3 py-1 text-[13px] font-bold text-[#FFF8EE]">
+            <Snowflake className="h-3.5 w-3.5 text-[#FDE68A]" />
+            <span>
+              {String(Math.floor(dealSecondsLeft / 3600)).padStart(2, '0')}:
+              {String(Math.floor((dealSecondsLeft % 3600) / 60)).padStart(2, '0')}:
+              {String(dealSecondsLeft % 60).padStart(2, '0')}
             </span>
-          </div>
-        </Link>
+          </span>
+        )}
+      </ProductShelf>
 
-        <Link
-          to="/shop?gender=nu"
-          className="group relative block h-[380px] lg:h-[460px] overflow-hidden bg-[#141722]"
-        >
-          <img
-            src="/images/catalog/prod-100-1.jpg"
-            alt="Đồ Nữ FITMATE ATELIER"
-            loading="lazy"
-            className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.03]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
-          <div className="absolute bottom-8 left-8 sm:bottom-10 sm:left-12 text-white">
-            <h3 className="font-heading text-[28px] sm:text-[34px] font-extrabold tracking-tight">
-              {vi ? 'Đồ Nữ' : 'Womenswear'}
-            </h3>
-            <span className="mt-2 inline-flex items-center gap-1.5 border-b border-white pb-0.5 text-[14px] font-semibold">
-              <span>{vi ? 'Mua ngay' : 'Shop now'}</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </span>
-          </div>
-        </Link>
-      </section>
+      <StudioOutfitBoard vi={vi} products={products} />
 
-      {/* =================================================================
-          5. BỘ SƯU TẬP NỔI BẬT — EDITORIAL ASYMMETRIC RHYTHM OF SIZES
-      ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-20 pb-16 sm:px-6 lg:px-10">
-        <div className="flex items-baseline justify-between gap-4 mb-7">
-          <h2 className="editorial-display text-[26px] sm:text-[34px] font-extrabold text-[#141722]">
-            {vi ? 'Bộ sưu tập FITMATE' : 'FITMATE Collections'}
-          </h2>
-          <Link
-            to="/shop"
-            className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#141722] hover:text-[#2F45C5] transition"
-          >
-            <span>{vi ? 'Xem tất cả' : 'View all'}</span>
-            <ArrowUpRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Lead Collection — Dominant Focal Frame */}
-          {(() => {
-            const lead = FITMATE_COLLECTION_CARDS[0];
-            return (
-              <Link
-                to={`/shop?brand=${encodeURIComponent(lead.line)}`}
-                className="group relative overflow-hidden rounded-xl bg-[#F4F4F2] aspect-[4/5] lg:aspect-auto lg:col-span-5 lg:h-[560px]"
-              >
-                <img
-                  src={lead.image}
-                  alt={lead.line}
-                  loading="lazy"
-                  className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.03]"
-                />
-                <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
-                <div className="absolute inset-x-6 bottom-6 text-white">
-                  <h3 className="editorial-display text-[24px] sm:text-[28px] font-extrabold">
-                    {lead.line}
-                  </h3>
-                  <p className="mt-1.5 text-[14px] text-white/85 max-w-[340px]">
-                    {vi ? lead.subtitleVi : lead.subtitleEn}
-                  </p>
-                </div>
-              </Link>
-            );
-          })()}
-
-          {/* Supporting 4 Collections — Exact 272px + 16px + 272px = 560px Flush Frame */}
-          <div className="grid grid-cols-2 gap-4 lg:col-span-7">
-            {FITMATE_COLLECTION_CARDS.slice(1).map((col) => (
-              <Link
-                key={col.line}
-                to={`/shop?brand=${encodeURIComponent(col.line)}`}
-                className="group relative aspect-[4/5] lg:aspect-auto lg:h-[272px] overflow-hidden rounded-xl bg-[#F4F4F2]"
-              >
-                <img
-                  src={col.image}
-                  alt={col.line}
-                  loading="lazy"
-                  className="h-full w-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.04]"
-                />
-                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
-                <div className="absolute inset-x-4 bottom-4 text-white">
-                  <h3 className="font-heading text-[15px] sm:text-[17px] font-extrabold tracking-tight">
-                    {col.line}
-                  </h3>
-                  <p className="mt-0.5 text-[12px] text-white/80 line-clamp-1">
-                    {vi ? col.subtitleVi : col.subtitleEn}
-                  </p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* =================================================================
-          6. BÁN CHẠY & ƯU ĐÃI GIỜ VÀNG — CLEAN 4-COL PRODUCT ROW
-      ================================================================= */}
-      <section className="mx-auto max-w-[1440px] px-4 pb-16 sm:px-6 lg:px-10">
-        <div className="flex flex-wrap items-baseline justify-between gap-4 mb-6">
-          <div className="flex flex-wrap items-baseline gap-6">
-            <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
-              {featuredTab === 'flash'
-                ? flashSaleConfig?.title || (vi ? 'Ưu đãi giờ vàng' : 'Flash Deals')
-                : vi
-                ? 'Bán chạy'
-                : 'Best Sellers'}
-            </h2>
-            <div className="flex items-center gap-5 text-[14.5px] overflow-x-auto no-scrollbar">
-              {[
-                { key: 'bestseller' as const, label: vi ? 'Tất cả' : 'All' },
-                ...(flashActive
-                  ? [{ key: 'flash' as const, label: vi ? 'Ưu đãi giờ vàng' : 'Flash Deals' }]
-                  : []),
-                { key: 'nam' as const, label: vi ? 'Nam' : 'Men' },
-                { key: 'nu' as const, label: vi ? 'Nữ' : 'Women' },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setBestTab(t.key)}
-                  className={`shrink-0 pb-1 transition cursor-pointer ${
-                    featuredTab === t.key
-                      ? 'border-b-2 border-[#141722] font-bold text-[#141722]'
-                      : 'text-[#6B7280] hover:text-[#141722]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {featuredTab === 'flash' && (
-              <span className="price-num inline-flex items-center gap-1.5 rounded-full bg-[#9E1D15] px-3 py-1 text-[12px] font-bold text-[#FFF8EE]">
-                <Snowflake className="h-3.5 w-3.5 text-[#FDE68A]" />
-                <span>XMAS DEAL</span>
-                <span>
-                  {String(Math.floor(dealSecondsLeft / 3600)).padStart(2, '0')}:
-                  {String(Math.floor((dealSecondsLeft % 3600) / 60)).padStart(2, '0')}:
-                  {String(dealSecondsLeft % 60).padStart(2, '0')}
-                </span>
-              </span>
-            )}
-          </div>
-
-          <Link
-            to={featuredTab === 'flash' ? '/shop?promo=true' : '/shop?sort=bestseller'}
-            className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#141722] hover:text-[#2F45C5] transition"
-          >
-            <span>{vi ? 'Xem tất cả' : 'View all'}</span>
-            <ArrowUpRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-2 gap-x-4 gap-y-8 lg:grid-cols-4 lg:gap-x-5">
-          {bestSellers.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-[1440px] px-4 pt-12 sm:px-6 lg:px-10">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E6E8EF] bg-[#F8FAFD] p-5">
-          <div>
-            <h2 className="font-heading text-lg font-extrabold">FitMate Studio</h2>
-            <p className="mt-1 text-sm text-[#596070]">
-              {vi ? 'Gợi ý phối đồ theo dịp và ngân sách.' : 'Outfit ideas by occasion and budget.'}
-            </p>
-          </div>
-          <Link to="/studio" className="btn-secondary inline-flex items-center gap-2">
-            {vi ? 'Khám phá Studio' : 'Explore Studio'}
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-      </section>
-
-      {/* =================================================================
-          8. GÓC MẶC ĐẸP — VIDEO THỰC TẾ (MINIMAL 4-CARD ROW)
-      ================================================================= */}
-      {videoShowcase.length > 0 && (
-        <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-10">
-          <div className="flex items-baseline justify-between gap-4 mb-6">
-            <h2 className="font-heading text-[26px] sm:text-[32px] font-extrabold tracking-tight text-[#141722]">
-              {vi ? 'Lên dáng thực tế' : 'Style in Motion'}
-            </h2>
-            <Link
-              to="/shop?hasVideo=true"
-              className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#141722] hover:text-[#2F45C5] transition"
-            >
-              <span>{vi ? 'Xem tất cả' : 'View all'}</span>
-              <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5">
-            {videoShowcase.map((p) => {
-              const rv = p.reviewVideo!;
-              return (
-                <Link
-                  key={p.id}
-                  to={`/product/${p.id}`}
-                  className="group relative aspect-[9/14] overflow-hidden rounded-xl bg-[#141722] flex flex-col justify-between"
-                >
-                  <img
-                    src={rv.poster || p.image}
-                    alt={p.name}
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover opacity-90 transition-transform duration-700 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
-                  <div />
-                  <div className="relative z-10 flex justify-center">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-[#141722] shadow-md transition-transform group-hover:scale-110">
-                      <Play className="h-4 w-4 fill-[#141722] ml-0.5" />
-                    </span>
-                  </div>
-                  <div className="relative z-10 p-4 text-white">
-                    <p className="font-heading text-[13.5px] font-bold leading-snug line-clamp-1">
-                      {p.name}
-                    </p>
-                    <p className="price-num mt-0.5 text-[13.5px] font-semibold text-white/90">
-                      {formatVnd(p.price)}
-                    </p>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* =================================================================
-          9. RECENTLY VIEWED (IF AVAILABLE — CLEAN BORDERLESS)
-      ================================================================= */}
       {recentProducts.length > 0 && (
-        <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-10">
-          <div className="flex items-baseline justify-between gap-4 mb-6">
-            <h2 className="font-heading text-[24px] sm:text-[28px] font-extrabold tracking-tight text-[#141722]">
-              {vi ? 'Đã xem gần đây' : 'Recently Viewed'}
-            </h2>
-            <Link
-              to="/shop"
-              className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#141722] hover:text-[#2F45C5] transition"
-            >
-              <span>{vi ? 'Tiếp tục mua sắm' : 'Continue shopping'}</span>
-              <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-8 lg:grid-cols-4 lg:gap-x-5">
-            {recentProducts.map((item) => (
-              <ProductCard key={item.id} product={item} />
-            ))}
-          </div>
-        </section>
+        <ProductShelf
+          title={vi ? 'Đã xem gần đây' : 'Recently Viewed'}
+          products={recentProducts}
+          vi={vi}
+          to="/shop"
+          linkLabel={vi ? 'Tiếp tục mua sắm' : 'Continue shopping'}
+          low
+        />
       )}
 
-      <div className="mx-auto max-w-[1440px] px-4 pt-10 sm:px-6 lg:px-10">
-        <FirstOrderOffer vi={vi} />
-      </div>
+      <FirstOrderOffer vi={vi} />
 
-      {/* Compact Online-Only Trust Footnote Banner (Replaces scattered duplicate feature bento) */}
-      <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-10">
-        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E6E8EF] bg-[#FAFAFB] p-6 sm:p-8 md:flex-row md:items-center">
-          <div className="space-y-1">
-            <h2 className="font-heading text-[20px] sm:text-[24px] font-extrabold text-[#141722]">
-              {vi ? '100% Bán Hàng Trực Tuyến · Đổi Size Tận Nhà 15 Ngày' : '100% Online-Only D2C · 15-Day Doorstep Exchange'}
-            </h2>
-            <p className="text-[14px] text-[#5C6274]">
-              {vi
-                ? 'Thanh toán khi nhận hàng và tra cứu trực tuyến.'
-                : 'Pay on delivery and track orders online.'}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2.5 shrink-0">
-            <Link to="/orders" className="btn-secondary inline-flex items-center gap-1.5 px-5 text-[13.5px]">
-              <span>{vi ? 'Tra cứu đơn hàng' : 'Track Order'}</span>
-            </Link>
-            <Link to="/about" className="btn-primary inline-flex items-center gap-1.5 px-5 text-[13.5px]">
-              <span>{vi ? 'Giới thiệu về FitMate' : 'About FitMate'}</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
-      </section>
+      <ExchangePromise vi={vi} />
     </div>
   );
 }

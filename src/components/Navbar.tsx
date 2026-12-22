@@ -379,77 +379,82 @@ export function Navbar() {
 
   const showUtility = utilityVisible || langMenuOpen;
   const currentMega = activeMega ? MEGA_MENUS[activeMega] : null;
+  const isStaff = user?.role === 'admin' || user?.role === 'staff';
+  const shippingPolicy = meta?.checkoutPolicy;
+  const freeFrom = shippingPolicy && money(shippingPolicy.freeShippingThreshold);
+  const freeShipping =
+    shippingPolicy &&
+    (shippingPolicy.freeInnerCityHcm
+      ? vi ? `Freeship nội thành TP.HCM, nơi khác đơn từ ${freeFrom}` : `Free shipping in inner HCMC, or from ${freeFrom} elsewhere`
+      : vi ? `Miễn phí giao tiêu chuẩn từ ${freeFrom}` : `Free standard shipping from ${freeFrom}`);
 
   return (
     <header
       className={`sticky top-0 z-50 bg-white/98 backdrop-blur-md shadow-[0_2px_14px_rgba(34,38,55,0.04)] motion-safe:transition-[top] motion-safe:duration-200 ${showUtility ? '' : 'lg:-top-8'}`}
       onMouseLeave={handleMegaLeave}
     >
-      {/* 1. Slim Top Utility Bar (Clean, Zero Duplicates) */}
-      <div className="hidden lg:block relative z-30 bg-[#163128] text-[11px] text-white/90" inert={!showUtility}>
-        <div className="mx-auto flex h-8 max-w-[1440px] items-center justify-between px-8">
+      {/* 1. Utility bar: the ink and yellow of the shelf edges, with the free shipping line in the middle */}
+      <div className="hidden lg:block relative z-30 bg-[#141722] text-[12.5px] text-white/85" inert={!showUtility}>
+        <div className="mx-auto flex h-8 max-w-[1440px] items-center justify-between gap-5 whitespace-nowrap px-8">
           {/* Left: Brand Story, FitClub, Shipping & Policy, Seller Center */}
-          <div className="flex items-center divide-x divide-white/25">
+          <div className="flex flex-1 items-center gap-4 xl:gap-6">
             <Link
               to="/about"
-              className={`pr-3 font-medium tracking-wide transition hover:text-white ${
-                pathname === '/about' ? 'text-white font-semibold' : ''
-              }`}
+              className={`transition hover:text-[#FFD95C] ${pathname === '/about' ? 'font-semibold text-white' : ''}`}
             >
-              {vi ? 'VỀ FITMATE' : 'ABOUT US'}
+              {vi ? 'Về FitMate' : 'About us'}
             </Link>
             <button
               type="button"
               onClick={() => (user ? navigate('/account?tab=fitclub') : openAuthModal('register'))}
-              className="px-3 font-medium tracking-wide transition hover:text-white cursor-pointer"
+              className="cursor-pointer transition hover:text-[#FFD95C]"
             >
-              FITCLUB
+              FitClub
             </button>
             <Link
               to="/stores"
-              className={`px-3 font-medium tracking-wide transition hover:text-white ${
-                pathname === '/stores' ? 'text-white font-semibold' : ''
-              }`}
+              className={`transition hover:text-[#FFD95C] ${pathname === '/stores' ? 'font-semibold text-white' : ''}`}
             >
-              {vi ? 'GIAO NHẬN & ĐỔI TRẢ 15 NGÀY' : 'SHIPPING & 15-DAY EXCHANGE'}
+              {vi ? 'Giao nhận và đổi trả 15 ngày' : 'Shipping and 15-day exchange'}
             </Link>
-            {(user?.role === 'admin' || user?.role === 'staff') && (
+            {isStaff && (
               <Link
                 to="/admin"
-                className="pl-3 font-semibold tracking-wide text-amber-300 transition hover:text-white"
+                className="font-semibold text-white transition hover:text-[#FFD95C]"
               >
-                {user.role === 'admin' ? 'SELLER CENTER' : 'VẬN HÀNH KHO'}
+                {user.role === 'admin' ? 'Seller Center' : 'Vận hành kho'}
               </Link>
             )}
           </div>
 
+          {/* Staff have one more link on the left, so on small laptops the line makes room for it */}
+          {freeShipping && <p className={`font-semibold text-[#FFD95C] ${isStaff ? 'hidden xl:block' : ''}`}>{freeShipping}</p>}
+
           {/* Snowfall, order tracking and language */}
-          <div className="flex items-center divide-x divide-white/25">
+          <div className="flex flex-1 items-center justify-end gap-4 xl:gap-6">
             <button
               type="button"
               onClick={() => setSnowOn(toggleSnowEnabled())}
               aria-pressed={snowOn}
-              className={`inline-flex cursor-pointer items-center gap-1 pr-3 font-semibold transition hover:text-white ${snowOn ? 'text-[#FDE68A]' : 'text-white/70'}`}
+              className={`inline-flex cursor-pointer items-center gap-1.5 transition hover:text-[#FFD95C] ${snowOn ? '' : 'text-white/60'}`}
             >
-              <Snowflake aria-hidden="true" className="h-3 w-3" />
+              <Snowflake aria-hidden="true" className={`h-3 w-3 ${snowOn ? 'text-[#FFD95C]' : ''}`} />
               {vi ? 'Tuyết Noel' : 'Holiday snow'}
             </button>
             <Link
               to="/orders"
-              className={`px-3 font-medium transition hover:text-white ${
-                pathname === '/orders' ? 'text-white font-semibold' : ''
-              }`}
+              className={`transition hover:text-[#FFD95C] ${pathname === '/orders' ? 'font-semibold text-white' : ''}`}
             >
-              {vi ? 'Tra cứu đơn' : 'Track Order'}
+              {vi ? 'Tra cứu đơn' : 'Track order'}
             </Link>
 
-            <div ref={langRef} className="relative pl-3">
+            <div ref={langRef} className="relative">
               <button
                 type="button"
                 onClick={() => setLangMenuOpen((v) => !v)}
                 aria-label={vi ? 'Chọn ngôn ngữ' : 'Select language'}
                 aria-expanded={langMenuOpen}
-                className="inline-flex items-center gap-1.5 font-semibold text-white hover:text-white/80 transition cursor-pointer"
+                className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-white transition hover:text-[#FFD95C]"
               >
                 {vi ? <VietnamFlagIcon className="h-3.5 w-3.5" /> : <EnglishFlagIcon className="h-3.5 w-3.5" />}
                 <span>{vi ? 'VN' : 'EN'}</span>
@@ -493,7 +498,7 @@ export function Navbar() {
 
       {/* 2. Main Header Bar (Crisp White Coolmate Minimalism) */}
       <div className="relative bg-white">
-        <div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
           {/* Left: Mobile Hamburger + FitMate Logo */}
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -638,7 +643,7 @@ export function Navbar() {
           </nav>
 
           {/* Right: Clean Pill Search + Minimal Utility Icons */}
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex items-center sm:gap-2">
             {/* Desktop Minimalist Search Pill (Coolmate style) */}
             <div ref={searchRef} className="hidden xl:block relative">
               <form onSubmit={handleSearchSubmit} className="relative flex items-center">
@@ -1040,27 +1045,21 @@ export function Navbar() {
         )}
       </div>
 
-      {meta?.checkoutPolicy && (
-        <div className="bg-[#525252] px-4 py-1.5 text-center text-[11.5px] font-semibold text-white">
-          {vi ? 'Miễn phí giao tiêu chuẩn từ ' : 'Free standard shipping from '}
-          {money(meta.checkoutPolicy.freeShippingThreshold)}
-        </div>
-      )}
+      {/* Phones and tablets have no utility bar, so the shipping line gets its own */}
+      {freeShipping && <p className="bg-[#141722] px-3 py-1.5 text-center text-[clamp(12px,3.2vw,12.5px)] font-semibold text-[#FFD95C] lg:hidden">{freeShipping}</p>}
 
       {/* 5. Mobile / Tablet Slide-Down Drawer */}
       {mobileOpen && (
         <div className="max-h-[80vh] overflow-y-auto border-b border-[#E4E7F1] bg-white px-4 py-4 lg:hidden space-y-4 shadow-xl">
           {/* Mobile Language Switcher + Top Utility Links */}
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#163128] px-3 py-2 text-[12px] font-semibold text-white">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#141722] px-3 py-2 text-[12px] font-semibold text-white">
+            <div className="flex items-center gap-3.5 whitespace-nowrap">
               <Link to="/orders" onClick={() => setMobileOpen(false)} className="hover:underline">
-                {vi ? 'Tra cứu đơn' : 'Track Order'}
+                {vi ? 'Tra cứu đơn' : 'Track order'}
               </Link>
-              <span className="text-white/35">|</span>
               <Link to="/stores" onClick={() => setMobileOpen(false)} className="hover:underline">
-                {vi ? 'Đổi trả 15 ngày' : '15-Day Swap'}
+                {vi ? 'Đổi trả 15 ngày' : '15-day swap'}
               </Link>
-              <span className="text-white/35">|</span>
               <Link to="/about" onClick={() => setMobileOpen(false)} className="hover:underline">
                 {vi ? 'Giới thiệu' : 'About'}
               </Link>
@@ -1078,7 +1077,7 @@ export function Navbar() {
             type="button"
             onClick={() => setSnowOn(toggleSnowEnabled())}
             aria-pressed={snowOn}
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E4E7F1] px-3 py-2 text-sm font-medium ${snowOn ? 'text-[#285340]' : 'text-[#525252]'}`}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E4E7F1] px-3 py-2 text-sm font-medium ${snowOn ? 'text-[#2F45C5]' : 'text-[#565E70]'}`}
           >
             <Snowflake aria-hidden="true" className="h-4 w-4" />
             {vi ? 'Tuyết Noel' : 'Holiday snow'}
