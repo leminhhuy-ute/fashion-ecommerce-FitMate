@@ -84,7 +84,7 @@ const SIDES: { gender: 'nam' | 'nu'; vi: string; en: string; categories: { vi: s
 
 export function GenderShowcase({ vi }: { vi: boolean }) {
   return (
-    <section className="relative overflow-hidden bg-[#8FC1FF] text-[#141722] md:h-[max(40vw,440px)]" aria-label={vi ? 'Mua theo giới tính' : 'Shop by gender'}>
+    <section data-snow className="relative overflow-hidden bg-[#8FC1FF] text-[#141722] md:h-[max(40vw,440px)]" aria-label={vi ? 'Mua theo giới tính' : 'Shop by gender'}>
       <div className="relative z-10 md:absolute md:inset-0 md:mx-auto md:flex md:w-[34%] md:flex-col md:justify-center md:gap-[3.2vw]">
         {SIDES.map(({ gender, categories, strips, ...title }) => {
           const women = gender === 'nu';

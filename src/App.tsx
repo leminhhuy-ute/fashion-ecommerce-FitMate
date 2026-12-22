@@ -6,6 +6,7 @@ import { BrowserRouter, Link, Navigate, Routes, Route, useLocation } from 'react
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { HolidaySnowfall } from './components/HolidaySnowfall';
+import { SettledSnow } from './components/SettledSnow';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Footer } from './components/Footer';
 import { BundlePicker } from './components/BundlePicker';
@@ -60,6 +61,33 @@ function ScrollToTop() {
   return null;
 }
 
+const PAGE_TITLES: Record<string, string> = {
+  '/about': 'Câu chuyện FitMate 101',
+  '/stores': 'Giao nhận và đổi trả 15 ngày',
+  '/studio': 'Phối đồ AI',
+  '/stylist': 'Phối đồ AI',
+  '/fitting-room': 'Phòng thử đồ trực tuyến',
+  '/3d-view': 'Xem đồ 3D',
+  '/checkout': 'Thanh toán',
+  '/orders': 'Tra cứu đơn hàng và đổi size',
+  '/account': 'Tài khoản FitClub',
+  '/admin': 'Quản trị',
+};
+
+function pageTitle(pathname: string, search: string) {
+  if (pathname === '/') return 'FitMate — Thời trang nam và nữ';
+  const params = new URLSearchParams(search);
+  let title = PAGE_TITLES[pathname.replace(/\/$/, '')];
+  if (pathname === '/shop') {
+    const query = params.get('q');
+    const audience = { nam: 'Thời trang nam', nu: 'Thời trang nữ', unisex: 'Thời trang unisex' }[params.get('gender') || ''];
+    title = query ? `Tìm “${query}”` : params.get('sub') || audience || (params.get('promo') ? 'Ưu đãi đặc biệt' : 'Tất cả sản phẩm');
+  } else if (pathname.startsWith('/poll')) {
+    title = 'Góp ý chọn bộ đồ';
+  }
+  return (title || 'Không tìm thấy trang') + ' | FitMate';
+}
+
 function StorefrontMetadata() {
   const { pathname, search } = useLocation();
   const { products, meta } = useApp();
@@ -69,11 +97,12 @@ function StorefrontMetadata() {
     if (productPath) {
       const product = products.find((entry) => entry.id === productPath[1] || entry.sku === productPath[1]);
       if (product) setPageSeo(productMetadata(product, origin, new URLSearchParams(search).get('color')));
+      else if (products.length) setPageSeo({ title: 'Không tìm thấy sản phẩm | FitMate' });
       return;
     }
     const collection = Object.hasOwn(collections, pathname) ? collections[pathname] : undefined;
     setPageSeo({
-      title: collection ? collection.title + ' | FitMate' : 'FitMate — Thời trang nam và nữ',
+      title: collection ? collection.title + ' | FitMate' : pageTitle(pathname, search),
       description: collection?.description || 'Thời trang FitMate với gợi ý phối đồ và bảng số đo theo sản phẩm.',
       canonical: new URL(pathname, origin).href,
     });
@@ -112,7 +141,7 @@ function StorefrontLayout() {
   const checkout = pathname === '/checkout';
   const vi = lang === 'vi';
   return (
-        <div className="flex min-h-screen flex-col bg-white text-[#141722]">
+        <div className="relative flex min-h-screen flex-col bg-white text-[#141722]">
           <ScrollToTop />
           <StorefrontMetadata />
           {checkout ? (
@@ -158,6 +187,7 @@ function StorefrontLayout() {
             </Suspense>
           </main>
           {!checkout && !pathname.startsWith('/product/') && !pathname.startsWith('/3d-view') && !pathname.startsWith('/admin') && <HolidaySnowfall />}
+          {!checkout && !pathname.startsWith('/admin') && <SettledSnow />}
           {!checkout && <><Footer /><MobileBottomNav /></>}
           <CartDrawer />
           <BundlePicker />

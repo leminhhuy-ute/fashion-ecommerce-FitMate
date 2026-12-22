@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { X, Ruler, CheckCircle2, Users, Sparkles } from 'lucide-react';
 import type { Product, ProductVariant } from '../types';
+import { useDismiss } from '../lib/useDismiss';
 
 interface FitFinderModalProps {
   open: boolean;
@@ -88,6 +89,8 @@ export function FitFinderModal({
         : `Size ${chosen.size} tạm hết hàng, hệ thống gợi ý Size ${finalSize} gần nhất còn sẵn kho.`,
     };
   }, [product, pool, heightCm, weightKg, bodyBuild, fitPref]);
+
+  useDismiss(open, onClose);
 
   if (!open) return null;
 

@@ -1,5 +1,5 @@
 import { initialSize } from '../lib/variants';
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { api, setStoredAuthToken } from '../lib/api';
 import { getInitialLang, saveLang, type AppLang } from '../lib/i18n';
 import type { Product, ColorOption, ClosetItem, UserProfile, FitMateCredits, CartItem, Order, FittingSelection, AuthUser } from '../types';
@@ -121,21 +121,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  // The cart as last rendered, to check stock limits before queueing a change
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(WISHLIST_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : ['prod-01', 'prod-36'];
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return ['prod-01'];
+      return [];
     }
   });
 
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(RECENT_VIEWED_KEY);
-      return saved ? JSON.parse(saved) : ['prod-06', 'prod-37', 'prod-69', 'prod-106'];
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return ['prod-06', 'prod-37'];
+      return [];
     }
   });
 
@@ -202,24 +206,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [user, notify]
   );
 
-  const refreshAll = useCallback(async () => {
+  // A failed closet, profile or order request must not leave the whole store without products
+  const refreshAll = useCallback(async (retriesLeft = 2) => {
+    let willRetry = false;
     try {
       const [metaRes, prodRes, closetRes, profRes, ordersRes, meRes] = await Promise.all([
         api.getMeta(),
         api.getProducts(true),
-        api.getCloset(),
-        api.getProfile(),
-        api.getOrders(),
+        api.getCloset().catch(() => null),
+        api.getProfile().catch(() => null),
+        api.getOrders().catch(() => null),
         api.getMe().catch(() => ({ user: null })),
       ]);
       setMeta(metaRes);
       setProducts(prodRes.products);
-      setCloset(closetRes.closet);
-      setProfile(profRes.profile);
-      setCredits(profRes.credits || metaRes.credits);
-      setOrders(ordersRes.orders);
+      if (closetRes) setCloset(closetRes.closet);
+      if (profRes) setProfile(profRes.profile);
+      setCredits(profRes?.credits || metaRes.credits);
+      if (ordersRes) setOrders(ordersRes.orders);
       setUser(meRes.user || null);
-      if (meRes.user && Array.isArray(profRes.profile?.wishlistIds)) {
+      if (meRes.user && Array.isArray(profRes?.profile?.wishlistIds)) {
         setWishlistIds(profRes.profile.wishlistIds);
       }
 
@@ -248,8 +254,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (err) {
       console.error('Failed to initialize FitMate 5.0 data:', err);
+      if (retriesLeft > 0) {
+        willRetry = true;
+        setTimeout(() => refreshAll(retriesLeft - 1), 2500);
+      }
     } finally {
-      setLoading(false);
+      if (!willRetry) setLoading(false);
     }
   }, []);
 
@@ -257,18 +267,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const [prodRes, closetRes, profRes, ordersRes, meRes] = await Promise.all([
         api.getProducts(true),
-        api.getCloset(),
-        api.getProfile(),
-        api.getOrders(),
+        api.getCloset().catch(() => null),
+        api.getProfile().catch(() => null),
+        api.getOrders().catch(() => null),
         api.getMe().catch(() => ({ user: null })),
       ]);
       setProducts(prodRes.products);
-      setCloset(closetRes.closet);
-      setProfile(profRes.profile);
-      setCredits(profRes.credits);
-      setOrders(ordersRes.orders);
+      if (closetRes) setCloset(closetRes.closet);
+      if (profRes) {
+        setProfile(profRes.profile);
+        setCredits(profRes.credits);
+      }
+      if (ordersRes) setOrders(ordersRes.orders);
       setUser(meRes.user || null);
-      if (meRes.user && Array.isArray(profRes.profile?.wishlistIds)) {
+      if (meRes.user && Array.isArray(profRes?.profile?.wishlistIds)) {
         setWishlistIds(profRes.profile.wishlistIds);
       }
     } catch (err) {
@@ -327,7 +339,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const resolvedImage = localOpt?.image || product.image;
       const matchToken = resolvedSlug || resolvedColor;
 
-      let cappedByStock = false;
+      const alreadyInCart = cartRef.current.find((c) => c.productId === product.id &&
+        c.size === availableVariant.size && (c.colorSlug || c.color) === matchToken)?.quantity || 0;
+      const cappedByStock = alreadyInCart + quantity > availableVariant.stock;
       setCart((prev) => {
         const idx = prev.findIndex(
           (c) =>
@@ -338,13 +352,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (idx >= 0) {
           const desired = prev[idx].quantity + quantity;
           const nextQty = Math.min(availableVariant.stock, desired);
-          if (desired > availableVariant.stock) cappedByStock = true;
           const copy = [...prev];
           copy[idx] = { ...copy[idx], quantity: nextQty };
           return copy;
         }
         const safeQty = Math.min(availableVariant.stock, Math.max(1, quantity));
-        if (quantity > availableVariant.stock) cappedByStock = true;
         return [
           ...prev,
           {
@@ -417,7 +429,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const pool = matchedOpt?.variants?.length ? matchedOpt.variants : prod?.variants || [];
       const variant = pool.find((v) => v.size === size);
       const maxStock = variant ? variant.stock : 99;
-      let hitLimit = false;
+      const hitLimit = delta > 0 && cartRef.current.some((item) => item.productId === productId && item.size === size &&
+        (!colorToken || (item.colorSlug || item.color) === colorToken) && item.quantity + delta > maxStock);
       setCart((prev) =>
         prev
           .map((item) => {
@@ -425,7 +438,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (item.productId !== productId || item.size !== size || !sameColor) return item;
             const rawNext = item.quantity + delta;
             if (delta > 0 && rawNext > maxStock) {
-              hitLimit = true;
               return { ...item, quantity: maxStock };
             }
             return { ...item, quantity: Math.max(0, rawNext) };

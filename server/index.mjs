@@ -103,7 +103,11 @@ function createRateLimiter({ max = 60, windowMs = 60_000, keyPrefix = 'api', key
 
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
-app.use('/api/auth', createRateLimiter({ max: 60, windowMs: 60_000, keyPrefix: 'auth' }));
+// Every page load asks /me who is signed in, so it must not use up the limit that protects sign-in
+const authLimiter = createRateLimiter({ max: 60, windowMs: 60_000, keyPrefix: 'auth' });
+const sessionLimiter = createRateLimiter({ max: 600, windowMs: 60_000, keyPrefix: 'auth-me' });
+app.use('/api/auth', (req, res, next) =>
+  (req.method === 'GET' && req.path === '/me' ? sessionLimiter : authLimiter)(req, res, next));
 // Brute-force protection: few password attempts per IP and per account within 10 minutes
 const LOGIN_MAX_ATTEMPTS = Number(process.env.FITMATE_LOGIN_MAX_ATTEMPTS) || 20;
 app.use('/api/auth/login', createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: 10 * 60_000, keyPrefix: 'login-ip' }));
@@ -115,7 +119,11 @@ app.use('/api/auth/forgot-password', createRateLimiter({ max: 5, windowMs: 10 * 
 app.use('/api/orders/lookup', createRateLimiter({ max: 20, windowMs: 10 * 60_000, keyPrefix: 'lookup' }));
 app.use('/api/ai', createRateLimiter({ max: 90, windowMs: 60_000, keyPrefix: 'ai' }));
 app.use('/api/geo', createRateLimiter({ max: 30, windowMs: 60_000, keyPrefix: 'geo' }));
-app.use('/api/orders', createRateLimiter({ max: 80, windowMs: 60_000, keyPrefix: 'orders' }));
+// Loading a page also lists the customer's orders and prices the cart, so reads get their own, higher limit
+const orderReadLimiter = createRateLimiter({ max: 600, windowMs: 60_000, keyPrefix: 'orders-read' });
+const orderWriteLimiter = createRateLimiter({ max: 80, windowMs: 60_000, keyPrefix: 'orders' });
+app.use('/api/orders', (req, res, next) =>
+  ((req.method === 'GET' && req.path === '/') || req.path === '/quote' ? orderReadLimiter : orderWriteLimiter)(req, res, next));
 
 // Cost price (giá vốn) is internal: remove it from every /api response unless the caller is staff/admin.
 const INTERNAL_PRODUCT_KEYS = new Set(['costPrice']);

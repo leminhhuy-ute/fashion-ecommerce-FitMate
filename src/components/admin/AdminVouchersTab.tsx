@@ -280,8 +280,8 @@ export function AdminVouchersTab({
             }`}
           >
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-heading text-[17px] font-extrabold text-[#2F45C5]">{vc.code}</span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${

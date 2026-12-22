@@ -459,7 +459,7 @@ export function AdminInventoryTab({
           {filteredProducts.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–
           {Math.min(safePage * PAGE_SIZE, filteredProducts.length)} / {filteredProducts.length} SKU
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             disabled={safePage <= 1}

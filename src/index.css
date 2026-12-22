@@ -75,6 +75,13 @@
   }
 }
 
+/* Default side padding, in a layer so that px-*, p-* and w-* utilities still win */
+@layer components {
+  .btn-primary, .btn-secondary, .btn-neutral {
+    padding-inline: 1.5rem;
+  }
+}
+
 .font-heading {
   font-family: var(--font-heading);
 }

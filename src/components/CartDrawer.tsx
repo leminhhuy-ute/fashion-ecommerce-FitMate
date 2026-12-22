@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api, formatVnd, type CheckoutQuote } from '../lib/api';
+import { useDismiss } from '../lib/useDismiss';
 
 export function CartDrawer() {
   const navigate = useNavigate();
@@ -59,6 +60,8 @@ export function CartDrawer() {
   const upsellItems = recommendations?.key === cartIds ? recommendations.products : [];
   const threshold = meta?.checkoutPolicy?.freeShippingThreshold;
   const missing = threshold && quote ? Math.max(0, threshold - quote.subtotal) : 0;
+
+  useDismiss(cartOpen, () => setCartOpen(false));
 
   if (!cartOpen) return null;
 

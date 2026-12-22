@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Heart, ShoppingBag, Trash2, X, Scale, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatVnd } from '../lib/api';
+import { useDismiss } from '../lib/useDismiss';
 
 export function WishlistDrawer() {
   const {
@@ -20,6 +21,8 @@ export function WishlistDrawer() {
 
   const vi = lang === 'vi';
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
+
+  useDismiss(wishlistOpen, () => setWishlistOpen(false));
 
   if (!wishlistOpen) return null;
 

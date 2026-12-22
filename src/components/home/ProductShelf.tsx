@@ -46,7 +46,7 @@ interface ProductShelfProps {
 /** Products stand on a shop shelf. The price sits in the shelf edge, the name hangs below it. */
 export function ProductShelf({ title, products, vi, to, linkLabel, tabs, ranked, low, children }: ProductShelfProps) {
   return (
-    <section className="bg-[#E9EEFB] pb-9 pt-9 text-[#141722] lg:pb-10 lg:pt-11">
+    <section data-snow className="bg-[#E9EEFB] pb-9 pt-9 text-[#141722] lg:pb-10 lg:pt-11">
       <div className="flex flex-wrap items-baseline justify-between gap-x-7 px-5 lg:px-[3vw]">
         <h2 className="font-heading text-[27px] font-extrabold leading-tight tracking-tight lg:text-[clamp(30px,1.9vw,46px)]">{title}</h2>
         <Link to={to} className="inline-flex min-h-[44px] items-center gap-1 text-[14px] font-semibold transition-colors hover:text-[#2F45C5] lg:order-last lg:ml-auto lg:text-[clamp(14px,0.75vw,18px)]">

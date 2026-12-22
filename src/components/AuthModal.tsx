@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
+import { useDismiss } from '../lib/useDismiss';
 
 /**
  * FitMate FitClub Auth Modal — inspired by Coolmate's clean CoolClub Login/Register Modal
@@ -57,6 +58,8 @@ export function AuthModal() {
       setInfoMsg(null);
     }
   }, [authModalOpen, authModalTab]);
+
+  useDismiss(authModalOpen, closeAuthModal);
 
   if (!authModalOpen) return null;
 

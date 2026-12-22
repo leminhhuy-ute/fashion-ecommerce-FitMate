@@ -1228,7 +1228,7 @@ export default function AdminPage() {
                     <select
                       value={ord.status}
                       onChange={(e) => handleOrderStatus(ord.id, e.target.value)}
-                      className="h-10 rounded-xl border border-[#D5DCF0] bg-white px-3 text-[13px] font-semibold text-[#222637]"
+                      className="h-10 max-w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[13px] font-semibold text-[#222637]"
                     >
                       <option value="confirmed">Đã xác nhận</option>
                       <option value="packing">Đang đóng gói</option>
@@ -1278,11 +1278,11 @@ export default function AdminPage() {
                   Nội dung Organic Marketing (Nhân viên duyệt trước khi đăng)
                 </h3>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-2">
                 <select
                   value={mktProductId}
                   onChange={(e) => setMktProductId(e.target.value)}
-                  className="h-10 rounded-xl border border-[#D5DCF0] bg-white px-3 text-[13.5px]"
+                  className="h-10 max-w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[13.5px]"
                 >
                   {products.filter((p) => p.inStock).slice(0, 30).map((p) => (
                     <option key={p.id} value={p.id}>

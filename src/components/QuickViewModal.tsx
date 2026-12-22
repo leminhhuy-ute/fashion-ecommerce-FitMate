@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatVnd } from '../lib/api';
+import { useDismiss } from '../lib/useDismiss';
 import type { ColorOption } from '../types';
 import { FitFinderModal } from './FitFinderModal';
 import { getProductModel } from '../lib/product3d/modelIndex';
@@ -72,6 +73,8 @@ export function QuickViewModal() {
     const pool = opt?.variants?.length ? opt.variants : baseProduct.variants;
     setSelectedSize(initialSize(pool));
   }, [baseProduct, colorOpts]);
+
+  useDismiss(Boolean(baseProduct), () => { if (!fitFinderOpen) closeQuickView(); });
 
   if (!baseProduct) return null;
 

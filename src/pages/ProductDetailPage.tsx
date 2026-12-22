@@ -35,7 +35,7 @@ import {
   Flame,
   Rotate3d,
 } from 'lucide-react';
-import { api, formatVnd } from '../lib/api';
+import { api, formatVnd, getStoredAuthToken } from '../lib/api';
 import { setPageSeo } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
@@ -43,6 +43,8 @@ import { FitFinderModal } from '../components/FitFinderModal';
 import { ProductReviewsSection } from '../components/product/ProductReviewsSection';
 import type { Product, ColorOption, OutfitValueData, ProductReview } from '../types';
 import { getProductModel } from '../lib/product3d/modelIndex';
+import { useDismiss } from '../lib/useDismiss';
+import { useFooterInView } from '../lib/useFooterInView';
 
 type MediaSlide =
   | { type: 'video'; key: string; poster: string }
@@ -104,6 +106,8 @@ export function ProductDetailPage() {
   const [zoomHover, setZoomHover] = useState(false);
   const [zoomPos, setZoomPos] = useState<{ x: number; y: number }>({ x: 50, y: 50 });
   const [showStickyDesktopBar, setShowStickyDesktopBar] = useState(false);
+  const footerInView = useFooterInView();
+  useDismiss(lightboxOpen, () => setLightboxOpen(false));
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
@@ -127,6 +131,15 @@ export function ProductDetailPage() {
   const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed'>(
     profile?.measurements?.fitPreference || 'relaxed'
   );
+
+  // Opening the page directly renders it before the saved measurements have loaded
+  const saved = profile?.measurements;
+  useEffect(() => {
+    if (!saved) return;
+    if (saved.heightCm) setHeightCm(saved.heightCm);
+    if (saved.weightKg) setWeightKg(saved.weightKg);
+    if (saved.fitPreference) setFitPref(saved.fitPreference);
+  }, [saved?.heightCm, saved?.weightKg, saved?.fitPreference]);
 
   useEffect(() => {
     if (!id) return;
@@ -155,7 +168,7 @@ export function ProductDetailPage() {
         const loadedProd: Product = res.product;
         setProduct(loadedProd);
         setOutfitValue(res.outfitValue);
-        setSizeAdvice(user?.id && profile?.measurements ? res.sizeAdvice : null);
+        setSizeAdvice(getStoredAuthToken() ? res.sizeAdvice : null);
         setReviews(res.reviews || []);
         if (res.fitBreakdown) setFitBreakdown(res.fitBreakdown);
         setReviewSummary(res.reviewSummary || null);
@@ -193,7 +206,7 @@ export function ProductDetailPage() {
           return varPool.some((variant) => variant.size === carry && variant.stock > 0) ? carry : initialSize(varPool);
         });
       })
-      .catch(() => { if (active) setProduct(null); })
+      .catch(() => { if (active && !cached) setProduct(null); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [id]);
@@ -1059,9 +1072,9 @@ export function ProductDetailPage() {
                   type="button"
                   disabled={outOfStock}
                   onClick={handleAddToCartClick}
-                  className="btn-primary flex h-12 flex-1 items-center justify-center gap-2 text-[15.5px] cursor-pointer"
+                  className="btn-primary flex h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-[14px] cursor-pointer sm:px-6 sm:text-[15.5px]"
                 >
-                  <ShoppingBag className="h-5 w-5" />
+                  <ShoppingBag className="h-5 w-5 shrink-0" />
                   <span>
                     {outOfStock
                       ? vi
@@ -1235,7 +1248,7 @@ export function ProductDetailPage() {
       </div>
 
       {mixAndMatch.length > 0 && !outOfStock && (
-        <section className="mt-10 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] p-4 sm:p-6">
+        <section data-snow className="mt-10 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] p-4 sm:p-6">
           <h2 className="font-heading text-xl font-bold">{vi ? 'Mua theo set' : 'Shop the set'}</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             {[productWithSelectedColor, ...mixAndMatch].map((item) => (
@@ -1245,9 +1258,10 @@ export function ProductDetailPage() {
               </div>
             ))}
           </div>
-          <button type="button" className="btn-primary mt-4"
+          <button type="button" className="btn-primary mt-5 inline-flex items-center gap-2 px-7 text-[14.5px] cursor-pointer"
             onClick={() => addManyToCart([product, ...mixAndMatch], 'pdp-bundle',
               { productId: product.id, colorSlug: activeColorOpt?.slug, size: selectedSize })}>
+            <ShoppingBag className="h-4 w-4" />
             {vi ? 'Chọn món và size' : 'Choose items and sizes'}
           </button>
         </section>
@@ -1308,7 +1322,7 @@ export function ProductDetailPage() {
       })()}
 
       {/* Desktop Floating Sticky Quick-Buy Bar (Coolmate / Shopee Mall UX when scrolling down) */}
-      {!outOfStock && showStickyDesktopBar && (
+      {!outOfStock && showStickyDesktopBar && !footerInView && (
         <div className="fixed inset-x-0 bottom-4 z-30 hidden pointer-events-none md:flex justify-center pl-6 pr-24">
           <div className="pointer-events-auto flex w-full max-w-[1140px] items-center justify-between gap-6 rounded-2xl border border-[#E5E7EB] bg-white/98 px-5 py-3 shadow-[0_14px_36px_rgba(20,23,34,0.14)] backdrop-blur-md">
             <div className="flex items-center gap-3.5 min-w-0">
@@ -1435,7 +1449,7 @@ export function ProductDetailPage() {
       />
 
       {/* Mobile Sticky Bottom Add-to-Cart Bar */}
-      {!outOfStock && (
+      {!outOfStock && !footerInView && (
         <div className="fixed inset-x-0 bottom-16 z-30 flex items-center justify-between gap-3 border-t border-[#E4E7F1] bg-white/98 px-4 py-2.5 shadow-lg md:hidden">
           <div>
             <p className="price-num font-heading text-[16px] font-extrabold text-[#4658CF]">

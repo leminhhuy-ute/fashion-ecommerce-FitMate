@@ -447,7 +447,7 @@ export function HybridAssistantDrawer() {
             <button
               type="submit"
               disabled={sending}
-              className="btn-primary flex w-11 items-center justify-center rounded-full cursor-pointer"
+              className="btn-primary flex w-11 px-0 items-center justify-center rounded-full cursor-pointer"
               aria-label="Gửi tin nhắn"
             >
               <Send className="h-4 w-4" />

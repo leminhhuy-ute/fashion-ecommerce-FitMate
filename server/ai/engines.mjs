@@ -2879,9 +2879,28 @@ export function computePersonalFitScore(product, profile) {
 // =========================================================================
 // 10. NATURAL-LANGUAGE SMART SEARCH ENGINE (Vietnamese Intent Parser)
 // =========================================================================
+// Shoppers often type without accents. A query with no accents at all gets the common shop words back.
+const UNACCENTED_PHRASES = [
+  ['ao so mi', 'áo sơ mi'], ['so mi', 'sơ mi'], ['ao khoac', 'áo khoác'], ['khoac', 'khoác'], ['ao kieu', 'áo kiểu'],
+  ['quan au', 'quần âu'], ['quan tay', 'quần tây'], ['quan dui', 'quần đùi'], ['quan', 'quần'], ['ao', 'áo'],
+  ['giay', 'giày'], ['dep', 'dép'], ['tui', 'túi'], ['mu', 'mũ'], ['non', 'nón'], ['phu kien', 'phụ kiện'],
+  ['nu', 'nữ'], ['duoi', 'dưới'], ['tren', 'trên'], ['tu', 'từ'], ['den', 'đen'], ['trang', 'trắng'], ['xanh reu', 'xanh rêu'],
+  ['do', 'đồ'], ['nau', 'nâu'], ['hong', 'hồng'], ['xam', 'xám'],
+  ['cong so', 'công sở'], ['van phong', 'văn phòng'], ['di lam', 'đi làm'], ['di hoc', 'đi học'], ['di choi', 'đi chơi'],
+  ['di bien', 'đi biển'], ['hen ho', 'hẹn hò'], ['ong rong', 'ống rộng'],
+];
+
+function restoreAccents(text) {
+  // eslint-disable-next-line no-control-regex
+  if (/[^\x00-\x7F]/.test(text)) return text;
+  return UNACCENTED_PHRASES.reduce(
+    (out, [bare, accented]) => out.replace(new RegExp(`(^|\\s)${bare}(?=$|\\s)`, 'g'), `$1${accented}`), text
+  ).replace(/(từ\s*\d+\s*k\s*)đen(?=\s*\d)/g, '$1đến');
+}
+
 export function runSmartNaturalSearch(rawQuery = '', products = [], profile = null) {
   const clean = String(rawQuery || '').trim();
-  const lower = clean.toLowerCase();
+  const lower = restoreAccents(clean.normalize('NFC').toLowerCase());
   if (!clean) {
     return { query: '', chips: [], total: 0, products: [] };
   }
@@ -2972,9 +2991,12 @@ export function runSmartNaturalSearch(rawQuery = '', products = [], profile = nu
   const colorRules = [
     { rx: /màu tối|tối màu|đen|xám than/, colors: ['black', 'charcoal', 'navy', 'espresso'], label: 'Tông tối' },
     { rx: /màu sáng|sáng màu|trắng|kem|be\b/, colors: ['white', 'cream', 'beige', 'khaki'], label: 'Tông sáng' },
-    { rx: /xanh|navy|denim/, colors: ['navy', 'indigo', 'skyblue'], label: 'Tông xanh' },
+    { rx: /olive|rêu/, colors: ['olive'], label: 'Xanh rêu' },
+    { rx: /xanh|navy/, colors: ['navy', 'indigo', 'skyblue'], label: 'Tông xanh' },
+    { rx: /đỏ/, colors: ['red'], label: 'Đỏ' },
+    { rx: /hồng/, colors: ['pink'], label: 'Hồng' },
+    { rx: /xám|ghi/, colors: ['grey', 'charcoal'], label: 'Xám' },
     { rx: /nâu|camel|đất/, colors: ['camel', 'espresso', 'beige'], label: 'Tông nâu' },
-    { rx: /olive|rêu/, colors: ['olive'], label: 'Xanh olive' },
   ];
   for (const r of colorRules) {
     if (r.rx.test(lower)) {
@@ -2999,9 +3021,11 @@ export function runSmartNaturalSearch(rawQuery = '', products = [], profile = nu
     .split(/\s+/)
     .filter((t) => t.length >= 2 && !stopWords.has(t) && !/^\d+k?$/.test(t));
 
-  const scored = products
+  const rank = (onlyColor) => products
     .map((p) => {
       let score = 0;
+      if (onlyColor && !colorFilter.some((color) => p.color === color ||
+          (p.colorOptions || []).some((option) => option.colorKey === color))) return null;
       if (maxPrice !== null && p.price > maxPrice) return null;
       if (minPrice !== null && p.price < minPrice) return null;
       if (genderFilter && p.gender !== genderFilter && p.gender !== 'unisex') return null;
@@ -3050,11 +3074,15 @@ export function runSmartNaturalSearch(rawQuery = '', products = [], profile = nu
     .filter(Boolean)
     .sort((a, b) => b.score - a.score || (b.p.soldCount || 0) - (a.p.soldCount || 0));
 
+  // A named color is a requirement; only when nothing has it do the nearest matches show instead
+  const inColor = colorFilter ? rank(true) : [];
+  const scored = inColor.length ? inColor : rank(false);
+
   return {
     query: clean,
     chips,
     total: scored.length,
-    products: scored.slice(0, 24).map((x) => x.p),
+    products: scored.map((x) => x.p),
   };
 }
 

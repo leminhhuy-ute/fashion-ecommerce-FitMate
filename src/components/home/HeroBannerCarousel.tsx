@@ -277,6 +277,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
               <Link
                 to="/shop?category=outerwear"
                 aria-label="Khám phá outfit áo khoác da lộn mùa lễ hội"
+                data-snow
                 className="group relative z-20 h-52 w-full max-w-[300px] sm:h-56 lg:h-[455px] lg:w-[300px] lg:max-w-none xl:h-[480px] xl:w-[325px] overflow-hidden rounded-2xl border-2 border-white bg-[#1D232B] shadow-[0_30px_60px_-14px_rgba(0,0,0,0.52)] transition-transform duration-500 hover:scale-[1.02]"
               >
                 <img
@@ -779,7 +780,8 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
                     <Link
                       to={product ? `/product/${product.id}` : '/shop?category=outerwear'}
                       aria-label={product ? `${product.name} · ${formatVnd(product.price)}` : vi ? 'Khám phá BST Áo Khoác' : 'Shop Outerwear'}
-                      className="group relative block h-[200px] overflow-hidden rounded-md bg-[#DDE3E8] shadow-[0_26px_50px_-22px_rgba(3,25,38,0.6)] md:h-[var(--ch)]"
+                      data-snow
+                className="group relative block h-[200px] overflow-hidden rounded-md bg-[#DDE3E8] shadow-[0_26px_50px_-22px_rgba(3,25,38,0.6)] md:h-[var(--ch)]"
                     >
                       <img
                         src={look.image}
