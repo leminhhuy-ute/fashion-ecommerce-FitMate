@@ -344,7 +344,7 @@ export async function runPhotoVirtualTryOn(payload, db, reqOrigin = '') {
         status: 503,
         code: 'CLOUD_TRYON_NEEDS_GEMINI',
         error:
-          'Trên môi trường Cloud Vercel, chế độ ghép ảnh HD sử dụng Google Gemini Nano Banana. Bạn hãy chuyển sang tab "Camera Live AR" (chạy tức thì 100% trên trình duyệt, 0đ) hoặc cấu hình GEMINI_API_KEY trong mục Quản trị để bật Ghép ảnh AI HD.',
+          'Trên môi trường Cloud Vercel, chế độ ghép ảnh HD sử dụng Google Gemini Nano Banana. Bạn hãy cấu hình GEMINI_API_KEY trong mục Quản trị để bật Ghép ảnh AI HD.',
       };
     }
 
@@ -358,7 +358,7 @@ export async function runPhotoVirtualTryOn(payload, db, reqOrigin = '') {
         ok: false,
         status: 429,
         error:
-          'Chế độ Mặc thử chi tiết HD đang tạm quá tải — Bạn vui lòng chọn chế độ "Mặc thử nhanh (Miễn phí)" hoặc "Gương Camera trực tiếp" để tiếp tục trải nghiệm nhé!',
+          'Chế độ Mặc thử chi tiết HD đang tạm quá tải — Bạn vui lòng chọn chế độ "Mặc thử nhanh (Miễn phí)" để tiếp tục trải nghiệm nhé!',
         fallbackMode: 'instant',
       };
     }

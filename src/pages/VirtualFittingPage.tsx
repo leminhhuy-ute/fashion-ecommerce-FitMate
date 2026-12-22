@@ -1,8 +1,6 @@
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Wand2,
-  Camera,
   ShoppingBag,
   X,
   Search,
@@ -19,7 +17,6 @@ import type { Product, ClosetItem } from '../types';
 import { ShareOutfitModal, type ShareOutfitPayload } from '../components/ShareOutfitModal';
 
 const AiPhotoTryOnStudio = React.lazy(() => import('../components/AiPhotoTryOnStudio'));
-const CameraTryOnStudio = React.lazy(() => import('../components/CameraTryOnStudio'));
 
 const SLOTS: Array<{ key: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory'; label: string }> = [
   { key: 'top', label: 'Áo' },
@@ -38,26 +35,19 @@ const QUICK_OUTFIT_PRESETS = [
 
 export function VirtualFittingPage() {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const { products, closet, user, openAuthModal, fittingSelection, setFittingSelection, loadOutfitIntoFitting, addToCart, addManyToCart, notify } = useApp();
 
-  const [mode, setMode] = useState<'ai-photo' | 'camera'>(
-    searchParams.get('mode') === 'camera' ? 'camera' : 'ai-photo'
-  );
   const [autoTryOnMount, setAutoTryOnMount] = useState<boolean>(searchParams.get('autoTry') === '1');
   const [activeSlot, setActiveSlot] = useState<'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory'>('top');
   const [genderFilter, setGenderFilter] = useState<'all' | 'nam' | 'nu'>('all');
   const [sourceFilter, setSourceFilter] = useState<'shop' | 'closet'>('shop');
   const [pickerSearch, setPickerSearch] = useState('');
   const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
-  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [latestTryOnPhoto, setLatestTryOnPhoto] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareOutfitPayload | null>(null);
 
   useEffect(() => {
-    const param = searchParams.get('mode');
-    if (param === 'camera') setMode('camera');
-    else if (param === 'ai-photo') setMode('ai-photo');
     if (searchParams.get('autoTry') === '1') setAutoTryOnMount(true);
   }, [searchParams]);
 
@@ -73,12 +63,6 @@ export function VirtualFittingPage() {
       loadOutfitIntoFitting(matched);
     }
   }, [searchParams, products, loadOutfitIntoFitting]);
-
-  const switchMode = (next: 'ai-photo' | 'camera') => {
-    setMode(next);
-    setSearchParams({ mode: next }, { replace: true });
-    if (next === 'ai-photo') api.trackTelemetry('tryon_ai_photo');
-  };
 
   const applyPresetOutfit = (preset: (typeof QUICK_OUTFIT_PRESETS)[number]) => {
     setGenderFilter(preset.gender);
@@ -135,13 +119,6 @@ export function VirtualFittingPage() {
   const totalShopPrice = wornShopItems.reduce((sum, p) => sum + p.price, 0);
   const comboDiscountPreview = wornShopItems.length >= 2 ? Math.round(totalShopPrice * 0.12) : 0;
 
-  const primaryGarment =
-    fittingSelection.outerwear ||
-    fittingSelection.top ||
-    fittingSelection.bottom ||
-    products.find((p) => p.id === 'prod-01') ||
-    null;
-
   const getSizeForItem = (p: Product) => {
     if (itemSizes[p.id]) return itemSizes[p.id];
     const avail = p.variants?.find((v) => v.stock > 0);
@@ -172,29 +149,6 @@ export function VirtualFittingPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 self-start">
-            <div className="flex items-center gap-1 rounded-full bg-[#F4F5F7] p-1">
-              <button
-                type="button"
-                onClick={() => switchMode('ai-photo')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 sm:px-4 text-[12.5px] sm:text-[13px] font-bold transition cursor-pointer ${
-                  mode === 'ai-photo' ? 'bg-[#141722] text-white' : 'text-[#5C6274] hover:text-[#141722]'
-                }`}
-              >
-                <Wand2 className="h-3.5 w-3.5 shrink-0" />
-                <span>Ghép ảnh</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('camera')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 sm:px-4 text-[12.5px] sm:text-[13px] font-bold transition cursor-pointer ${
-                  mode === 'camera' ? 'bg-[#141722] text-white' : 'text-[#5C6274] hover:text-[#141722]'
-                }`}
-              >
-                <Camera className="h-3.5 w-3.5 shrink-0" />
-                <span>Camera Live AR</span>
-              </button>
-            </div>
-
             <Link
               to="/stylist"
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-4 text-[13px] font-bold text-[#141722] hover:border-[#141722] transition"
@@ -217,38 +171,12 @@ export function VirtualFittingPage() {
                 </div>
               }
             >
-              {mode === 'ai-photo' ? (
-                <AiPhotoTryOnStudio
-                  selection={fittingSelection}
-                  capturedPersonPhoto={capturedPhoto}
-                  onClearCapturedPhoto={() => setCapturedPhoto(null)}
-                  onSwitchToCamera={() => switchMode('camera')}
-                  autoTryOnMount={autoTryOnMount}
-                  onAutoTryConsumed={() => setAutoTryOnMount(false)}
-                  onTryOnResultChange={setLatestTryOnPhoto}
-                />
-              ) : (
-                <CameraTryOnStudio
-                  selection={fittingSelection}
-                  activeGarment={primaryGarment}
-                  quickProducts={products.filter(
-                    (p) =>
-                      p.inStock &&
-                      (genderFilter === 'all' || p.gender === genderFilter || p.gender === 'unisex')
-                  )}
-                  onQuickSelectProduct={(prod) => {
-                    const slotKey = prod.category as keyof typeof fittingSelection;
-                    setFittingSelection((prev) => ({
-                      ...prev,
-                      [slotKey]: prev[slotKey]?.id === prod.id ? null : prod,
-                    }));
-                  }}
-                  onSendSnapshotToAi={(photoDataUrl) => {
-                    setCapturedPhoto(photoDataUrl);
-                    switchMode('ai-photo');
-                  }}
-                />
-              )}
+              <AiPhotoTryOnStudio
+                selection={fittingSelection}
+                autoTryOnMount={autoTryOnMount}
+                onAutoTryConsumed={() => setAutoTryOnMount(false)}
+                onTryOnResultChange={setLatestTryOnPhoto}
+              />
             </Suspense>
           </div>
 

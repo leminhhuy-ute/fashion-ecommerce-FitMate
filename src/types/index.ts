@@ -228,6 +228,7 @@ export interface SavedAddress {
   ward: string;
   streetLine: string;
   fullAddress: string;
+  wardCode?: string;
   isDefault: boolean;
 }
 
@@ -341,6 +342,11 @@ export interface Order {
     email: string;
     address: string;
   };
+  delivery?: {
+    provinceCode: string;
+    wardCode: string;
+    location: { lat: number; lng: number } | null;
+  } | null;
   deliveryMethod?: 'shipping' | 'pickup';
   shippingSpeed?: 'standard' | 'express_2h';
   pickupStore?: string | null;
@@ -369,6 +375,7 @@ export interface Order {
     email: string;
   } | null;
   shippingFee: number;
+  freeShippingReason?: 'inner_city' | 'threshold' | 'voucher' | null;
   total: number;
   paymentMethod: string;
   paymentStatus: 'paid' | 'pending';

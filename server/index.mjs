@@ -28,7 +28,9 @@ import {
   verifyPassword,
 } from './data/store.mjs';
 import { sendOrderConfirmationEmail } from './services/mailer.mjs';
-import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS } from './data/seedData.mjs';
+import { resolveDelivery, innerWardFromText, findWard, HCM_PROVINCE_CODE } from './services/deliveryZones.mjs';
+import { searchStreet, streetAt } from './services/geocoder.mjs';
+import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS, INITIAL_PROFILE } from './data/seedData.mjs';
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
 import { getActiveGeminiConfig, saveGeminiConfig, probeGeminiKeyLive } from './ai/geminiTryOn.mjs';
 import { runSmartSalesChatbot } from './ai/salesChatbot.mjs';
@@ -69,7 +71,7 @@ app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
   next();
 });
 
@@ -114,6 +116,7 @@ app.use('/api/auth/login', createRateLimiter({
 app.use('/api/auth/forgot-password', createRateLimiter({ max: 5, windowMs: 10 * 60_000, keyPrefix: 'forgot' }));
 app.use('/api/orders/lookup', createRateLimiter({ max: 20, windowMs: 10 * 60_000, keyPrefix: 'lookup' }));
 app.use('/api/ai', createRateLimiter({ max: 90, windowMs: 60_000, keyPrefix: 'ai' }));
+app.use('/api/geo', createRateLimiter({ max: 30, windowMs: 60_000, keyPrefix: 'geo' }));
 app.use('/api/orders', createRateLimiter({ max: 80, windowMs: 60_000, keyPrefix: 'orders' }));
 
 // Cost price (giá vốn) is internal: remove it from every /api response unless the caller is staff/admin.
@@ -143,6 +146,7 @@ const siteOrigin = new URL(process.env.FITMATE_SITE_URL || DEFAULT_SITE_ORIGIN).
 const checkoutPolicy = {
   freeShippingThreshold: 399000,
   standardShippingFee: 25000,
+  freeInnerCityHcm: true,
   sandboxPayments: process.env.FITMATE_DEMO_PAYMENTS === '1' && process.env.NODE_ENV !== 'production',
 };
 
@@ -1095,7 +1099,11 @@ app.post('/api/profile/addresses', (req, res) => {
   const authUser = requireAuth(req, res, db, 'Vui lòng đăng nhập FitClub để lưu Sổ địa chỉ nhận hàng.');
   if (!authUser) return;
   const udb = getScopedDbForUser(db, authUser);
-  const { label, recipientName, phone, province, district, ward, streetLine, isDefault } = req.body || {};
+  const { label, recipientName, phone, streetLine, isDefault } = req.body || {};
+  const chosenWard = findWard(req.body?.wardCode);
+  const { province, district, ward } = chosenWard
+    ? { province: chosenWard.provinceName, district: '', ward: chosenWard.name }
+    : req.body || {};
   if (!streetLine || String(streetLine).trim().length < 3) {
     return res.status(400).json({ error: 'Vui lòng nhập đầy đủ số nhà và tên đường.' });
   }
@@ -1111,8 +1119,9 @@ app.post('/api/profile/addresses', (req, res) => {
     recipientName: String(recipientName || udb.profile.name || 'Khách hàng FitMate').trim(),
     phone: String(phone || authUser.phone || '0908662418').trim(),
     province: String(province || 'TP. Hồ Chí Minh'),
-    district: String(district || 'Quận 1'),
+    district: String(district ?? 'Quận 1'),
     ward: String(ward || 'Phường Bến Thành'),
+    wardCode: chosenWard?.code,
     streetLine: String(streetLine).trim(),
     fullAddress,
     isDefault: makeDefault,
@@ -1248,6 +1257,13 @@ app.get('/api/credits', (req, res) => {
   });
 });
 
+// New accounts start with the sample measurements, so an untouched profile says nothing about the shopper's size.
+function hasOwnMeasurements(authUser, profile) {
+  const mine = profile?.measurements;
+  if (!authUser || !mine) return false;
+  return JSON.stringify(mine) !== JSON.stringify(INITIAL_PROFILE.measurements);
+}
+
 // AI & HYBRID ROUTER (Per-User Scoped — Stage 1 SQL Pre-Filter -> Stage 2 AI Outfit Composer)
 app.post('/api/ai/stylist', async (req, res) => {
   const db = loadDb();
@@ -1255,7 +1271,10 @@ app.post('/api/ai/stylist', async (req, res) => {
   const udb = getScopedDbForUser(db, authUser);
   db.telemetry.stylistSessions += 1;
   db.aiBudget.tier2Count += 1;
-  const result = await runHybridAiStylist(req.body || {}, db.products, udb.closet, udb.profile);
+  // Guests get a sample closet and sample measurements elsewhere on the site. Never style them as if those were theirs.
+  const closet = authUser ? udb.closet : [];
+  const profile = hasOwnMeasurements(authUser, udb.profile) ? udb.profile : { ...udb.profile, measurements: null };
+  const result = await runHybridAiStylist(req.body || {}, db.products, closet, profile);
   saveDb(db);
   res.json(result);
 });
@@ -1720,6 +1739,8 @@ function releaseOrderBenefits(db, order) {
 
 function calculateCheckout(db, authUser, payload) {
   const { items, promoCode, deliveryMethod = 'shipping', shippingSpeed = 'standard', usePoints, giftWrap } = payload;
+  const delivery = payload.delivery ? resolveDelivery(payload.delivery) : null;
+  if (payload.delivery && !delivery) throw checkoutError('Phường/xã giao hàng không hợp lệ. Vui lòng chọn lại.');
   const udb = getScopedDbForUser(db, authUser);
   if (!Array.isArray(items) || !items.length || items.length > 100) {
     throw checkoutError('Giỏ hàng cần có từ 1 đến 100 dòng sản phẩm.');
@@ -1816,13 +1837,15 @@ function calculateCheckout(db, authUser, payload) {
   const maxRedeemablePoints = Math.min(availablePoints, Math.floor(subtotal * 0.2 / 100));
   const pointsUsed = Math.min(maxRedeemablePoints, Math.max(0, Math.floor(Number(usePoints) || 0)));
   const pointsDiscount = pointsUsed * 100;
-  const shippingFee = voucher?.type === 'freeship' ||
-    subtotal >= checkoutPolicy.freeShippingThreshold ? 0 : checkoutPolicy.standardShippingFee;
+  const freeShippingReason = checkoutPolicy.freeInnerCityHcm && delivery?.ward.innerCity ? 'inner_city'
+    : subtotal >= checkoutPolicy.freeShippingThreshold ? 'threshold'
+    : voucher?.type === 'freeship' ? 'voucher' : null;
+  const shippingFee = freeShippingReason ? 0 : checkoutPolicy.standardShippingFee;
   const giftFee = giftWrap && availablePoints < 250 ? 25000 : 0;
   const total = Math.max(0, subtotal - discount - pointsDiscount + shippingFee + giftFee);
   return {
-    verifiedItems, code, referrer, voucherError, voucher,
-    summary: { subtotal, discount, maxRedeemablePoints, pointsUsed, pointsDiscount, shippingFee, giftFee, total, eligibleVouchers },
+    verifiedItems, code, referrer, voucherError, voucher, delivery,
+    summary: { subtotal, discount, maxRedeemablePoints, pointsUsed, pointsDiscount, shippingFee, freeShippingReason, giftFee, total, eligibleVouchers },
   };
 }
 
@@ -1834,6 +1857,31 @@ app.post('/api/orders/quote', (req, res, next) => {
   } catch (error) {
     if (!error.checkout) return next(error);
     res.status(400).json({ error: error.message });
+  }
+});
+
+// Map pin for the checkout. The map is a convenience: every failure returns "not found" and the order still works.
+app.get('/api/geo/search', async (req, res) => {
+  const ward = findWard(req.query.wardCode);
+  const street = String(req.query.street || '').trim().slice(0, 200);
+  if (!ward || street.length < 3) return res.status(400).json({ error: 'Vui lòng nhập tên đường và chọn phường/xã.' });
+  try {
+    res.json({ place: await searchStreet(street, ward) });
+  } catch (error) {
+    console.warn('Address search failed:', error.message);
+    res.json({ place: null, unavailable: true });
+  }
+});
+
+app.get('/api/geo/reverse', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!(lat > 8 && lat < 24 && lng > 102 && lng < 115)) return res.status(400).json({ error: 'Vị trí nằm ngoài Việt Nam.' });
+  try {
+    res.json({ street: await streetAt(lat, lng) });
+  } catch (error) {
+    console.warn('Reverse address lookup failed:', error.message);
+    res.json({ street: '', unavailable: true });
   }
 });
 
@@ -1851,6 +1899,12 @@ app.post('/api/orders', async (req, res, next) => {
     email: String(customer?.email || '').trim(),
     address: String(customer?.address || '').trim(),
   };
+  // With a chosen ward the server writes the address itself, so the fee always matches where the parcel goes
+  const delivery = req.body?.delivery ? resolveDelivery(req.body.delivery) : null;
+  if (req.body?.delivery && (!delivery || delivery.street.length < 3)) {
+    return res.status(400).json({ error: 'Vui lòng nhập số nhà, tên đường và chọn phường/xã giao hàng.' });
+  }
+  if (delivery) cleanCustomer.address = delivery.address;
   if (cleanCustomer.name.length < 2 || !/^\+?\d{9,12}$/.test(cleanCustomer.phone.replace(/\s/g, '')) ||
       cleanCustomer.address.length < 8 ||
       (cleanCustomer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanCustomer.email))) {
@@ -1865,7 +1919,7 @@ app.post('/api/orders', async (req, res, next) => {
     return res.status(400).json({ error: error.message });
   }
   const { verifiedItems, code, voucherError, referrer, voucher: usedVoucher, summary } = pricing;
-  const { subtotal, discount, pointsUsed, pointsDiscount, shippingFee, giftFee, total } = summary;
+  const { subtotal, discount, pointsUsed, pointsDiscount, shippingFee, freeShippingReason, giftFee, total } = summary;
   if (voucherError) return res.status(400).json({ error: voucherError });
   if (req.body.expectedTotal !== undefined && req.body.expectedTotal !== total) {
     return res.status(409).json({ error: 'Tổng tiền đã thay đổi. Vui lòng tải lại giỏ hàng và kiểm tra giá mới.' });
@@ -1911,6 +1965,11 @@ app.post('/api/orders', async (req, res, next) => {
     shippingSpeed: 'standard',
     pickupStore: null,
     customer: cleanCustomer,
+    delivery: delivery ? {
+      provinceCode: delivery.ward.provinceCode,
+      wardCode: delivery.ward.code,
+      location: delivery.location,
+    } : null,
     items: verifiedItems,
     subtotal,
     discount,
@@ -1924,6 +1983,7 @@ app.post('/api/orders', async (req, res, next) => {
     giftMessage: giftWrap ? String(giftMessage || '').trim().slice(0, 200) : '',
     vatInvoice: cleanVat,
     shippingFee,
+    freeShippingReason,
     total,
     paymentMethod,
     transactionRef: sandboxSession ? transactionRef : null,
@@ -2138,8 +2198,17 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
         error: 'Đơn hàng đã chuyển sang khâu đóng gói/giao hàng nên không thể đổi địa chỉ trực tiếp.',
       });
     }
-    if (body.newAddress && String(body.newAddress).trim().length >= 6) {
-      order.customer.address = String(body.newAddress).trim();
+    const newAddress = String(body.newAddress || '').trim();
+    if (newAddress.length >= 6 && newAddress !== order.customer.address) {
+      const innerWard = innerWardFromText(newAddress);
+      if (order.freeShippingReason === 'inner_city' && !innerWard) {
+        return res.status(400).json({
+          error: 'Đơn này được miễn phí giao trong nội thành TP.HCM. Địa chỉ mới cần ghi rõ phường nội thành và TP.HCM; nếu giao nơi khác, vui lòng hủy đơn và đặt lại.',
+        });
+      }
+      order.customer.address = newAddress;
+      // The old map pin no longer matches the new address
+      order.delivery = innerWard ? { provinceCode: HCM_PROVINCE_CODE, wardCode: innerWard.code, location: null } : null;
     }
     if (body.reason) {
       order.customerNote = String(body.reason).trim();

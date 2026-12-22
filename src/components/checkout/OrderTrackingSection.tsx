@@ -855,6 +855,8 @@ export function OrderTrackingSection({
                 <span>
                   {invoiceOrder.shippingSpeed === 'express_2h'
                     ? 'Giao hỏa tốc 2h nội thành TP.HCM'
+                    : invoiceOrder.freeShippingReason === 'inner_city'
+                    ? 'Phí vận chuyển nội thành TP.HCM'
                     : 'Phí vận chuyển toàn quốc'}
                 </span>
                 <span className="price-num">{invoiceOrder.shippingFee === 0 ? '0đ' : formatVnd(invoiceOrder.shippingFee)}</span>

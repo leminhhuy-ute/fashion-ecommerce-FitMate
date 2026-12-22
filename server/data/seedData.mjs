@@ -86,7 +86,7 @@ export const INITIAL_CLOSET = [
     colorHex: '#BDBFB8',
     pattern: 'Trơn',
     styles: ['minimalist', 'smart-casual', 'korean'],
-    occasions: ['di-hoc', 'di-lam', 'hen-ho', 'su-kien'],
+    occasions: ['di-hoc', 'di-lam', 'hen-ho'],
     image: '/images/catalog/prod-77-1.jpg',
     source: 'uploaded',
     confirmedByUser: true,

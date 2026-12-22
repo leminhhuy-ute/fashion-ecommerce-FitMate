@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import http from 'node:http';
 
 const TEST_DB = path.join(os.tmpdir(), `fitmate_test_${Date.now()}.db`);
 process.env.FITMATE_DB_PATH = TEST_DB;
@@ -10,6 +11,20 @@ process.env.FITMATE_DEMO_PAYMENTS = '1';
 process.env.NODE_ENV = 'test';
 delete process.env.FITMATE_PICKUP_ADDRESS;
 delete process.env.RESEND_API_KEY;
+
+// Stands in for the public address search, so tests never call it
+const geocoder = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://geocoder');
+  geocoder.calls.push(url);
+  const q = url.searchParams.get('q');
+  const body = url.pathname === '/reverse' ? { address: { house_number: '12', road: 'Lê Lợi' } }
+    : q === 'Lê Lợi' ? [{ lat: '10.7731', lon: '106.7005', address: { road: 'Lê Lợi' } }] : [];
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(body));
+});
+geocoder.calls = [];
+await new Promise((resolve) => geocoder.listen(0, '127.0.0.1', resolve));
+process.env.FITMATE_GEOCODER_URL = `http://127.0.0.1:${geocoder.address().port}`;
 
 const { app } = await import('../index.mjs');
 const { getRawSqliteConnection, invalidateDbCache } = await import('../data/store.mjs');
@@ -78,6 +93,7 @@ before(async () => {
 });
 
 after(async () => {
+  geocoder.close();
   await new Promise((resolve) => server.close(resolve));
   try {
     const conn = getRawSqliteConnection();
@@ -933,6 +949,119 @@ test('20. Hybrid 2-Stage AI Stylist (SQL Database Pre-Filter -> AI Outfit Compos
   }
 });
 
+async function styleRequest(body, token) {
+  const res = await req('/api/ai/stylist', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({
+      prompt: '', budget: 900000, occasion: 'di-hoc', style: 'minimalist', gender: 'all', closetItemIds: [], useAiCompose: false, ...body,
+    }),
+  });
+  assert.equal(res.status, 200);
+  return res.json;
+}
+
+test('20b. Stylist never presents the sample closet or sample measurements as the guest\'s own', async () => {
+  const guest = await styleRequest({ closetItemIds: ['closet-01', 'closet-02'] });
+  assert.ok(guest.recommendations.length >= 1);
+  for (const rec of guest.recommendations) {
+    assert.equal(rec.closetItems.length, 0);
+    assert.equal(rec.newOutfitsUnlocked, 0);
+    for (const item of rec.shopItems) {
+      if (item.recommendedSize) assert.equal(item.recommendedSize, 'Free');
+    }
+  }
+});
+
+test('20c. Stylist builds full outfits within budget, without mixing genders', async () => {
+  for (const gender of ['nam', 'nu', 'all']) {
+    for (const budget of [500000, 900000, 2000000]) {
+      const { recommendations } = await styleRequest({ gender, budget });
+      assert.ok(recommendations.length >= 2, `${gender} ${budget} should have options`);
+      for (const rec of recommendations) {
+        const cats = rec.shopItems.map((i) => i.category);
+        assert.ok(cats.includes('bottom') && (cats.includes('top') || cats.includes('outerwear')), `${gender} ${budget}: ${cats}`);
+        assert.ok(rec.addedCost <= budget);
+        const genders = new Set(rec.shopItems.map((i) => i.gender));
+        assert.ok(!(genders.has('nam') && genders.has('nu')), 'Must not mix men and women pieces');
+      }
+    }
+  }
+  const roomy = await styleRequest({ gender: 'nam', budget: 2000000 });
+  assert.ok(roomy.recommendations.some((r) => r.shopItems.some((i) => i.category === 'footwear')), 'Should offer shoes when affordable');
+
+  const tiny = await styleRequest({ budget: 250000 });
+  assert.ok(tiny.recommendations.every((r) => !r.isComplete));
+  assert.match(tiny.notices.join(' '), /chưa đủ một bộ/);
+});
+
+test('20d. Stylist understands everyday Vietnamese phrasing', async () => {
+  const cases = [
+    ['tránh đen', (i) => assert.ok(i.excludedColors.includes('black'))],
+    ['nữ 1m60 50kg', (i) => assert.equal(i.gender, 'nu')],
+    ['dưới 700 nghìn', (i) => assert.equal(i.budget, 700000)],
+    ['1tr2', (i) => assert.equal(i.budget, 1200000)],
+    ['1 triệu rưỡi', (i) => assert.equal(i.budget, 1500000)],
+    ['cần 2 trang phục đi chơi', (i) => assert.equal(i.budget, 900000)],
+    ['không quá 500k màu trắng', (i) => { assert.equal(i.budget, 500000); assert.ok(!i.excludedColors.includes('white')); }],
+    ['tránh màu đen thích màu trắng', (i) => assert.deepEqual(i.excludedColors, ['black'])],
+    ['du lịch Việt Nam', (i) => assert.equal(i.gender, 'all')],
+    ['di lam tranh mau den duoi 500k', (i) => {
+      assert.equal(i.occasion, 'di-lam'); assert.equal(i.budget, 500000); assert.ok(i.excludedColors.includes('black'));
+    }],
+  ];
+  for (const [prompt, check] of cases) check((await styleRequest({ prompt })).structuredIntent);
+
+  const noJacket = await styleRequest({ prompt: 'không cần áo khoác' });
+  assert.ok(noJacket.recommendations.every((r) => r.shopItems.every((i) => i.category !== 'outerwear')));
+});
+
+test('20e. A tapped control beats older free text, and the retired event occasion is gone', async () => {
+  const body = { prompt: 'đi làm dưới 500k', occasion: 'hen-ho', budget: 2000000 };
+  const typed = (await styleRequest(body)).structuredIntent;
+  assert.equal(typed.occasion, 'di-lam');
+  assert.equal(typed.budget, 500000);
+  const tapped = (await styleRequest({ ...body, controlsOverride: true })).structuredIntent;
+  assert.equal(tapped.occasion, 'hen-ho');
+  assert.equal(tapped.budget, 2000000);
+
+  const meta = await req('/api/meta');
+  assert.equal(meta.json.occasions['su-kien'], undefined);
+  const party = await styleRequest({ prompt: 'đi đám cưới' });
+  assert.equal(party.structuredIntent.occasion, 'hen-ho');
+  assert.match(party.notices.join(' '), /chưa có dòng đồ dự tiệc/);
+  assert.notEqual((await styleRequest({ occasion: 'su-kien' })).structuredIntent.occasion, 'su-kien');
+});
+
+test('20f. Office requests get office clothes, and say so when the budget cannot cover them', async () => {
+  const tooCasual = /short|jogger|nỉ|tank top|thể thao/i;
+  const garments = (r) => r.shopItems.filter((i) => ['top', 'bottom', 'outerwear'].includes(i.category));
+  for (const gender of ['nam', 'nu', 'all']) {
+    for (const budget of [900000, 1500000]) {
+      const { recommendations } = await styleRequest({ occasion: 'di-lam', gender, budget });
+      assert.ok(recommendations.length >= 2, `${gender} ${budget} should have options`);
+      for (const rec of recommendations) {
+        for (const item of garments(rec)) assert.doesNotMatch(item.name, tooCasual, `${gender} ${budget}`);
+      }
+    }
+  }
+
+  const date = await styleRequest({ occasion: 'hen-ho', gender: 'nu', budget: 700000 });
+  for (const rec of date.recommendations) {
+    for (const item of garments(rec)) assert.doesNotMatch(item.name, /jogger|thể thao|compression/i);
+  }
+
+  const tight = await styleRequest({ prompt: 'nữ đi làm tránh đen dưới 700 nghìn' });
+  assert.ok(tight.recommendations.length >= 1);
+  assert.match(tight.notices.join(' '), /chưa ghép được bộ công sở/);
+  for (const rec of tight.recommendations) {
+    for (const item of garments(rec)) assert.doesNotMatch(item.name, /thể thao|compression/i);
+  }
+
+  const asked = await styleRequest({ prompt: 'nam đi làm mặc quần jogger', budget: 900000 });
+  assert.ok(asked.recommendations.some((r) => garments(r).some((i) => /jogger/i.test(i.name))), 'A named garment is kept');
+});
+
 test('21. Smart Sales Chatbot: Vietnamese Slang/Typo NLU, Multi-Intent, Multi-Turn Context Memory & Comparison', async () => {
   // Turn 1: Abbreviations + Multi-Intent (product search + shipping + return + payment)
   const t1 = await req('/api/ai/hybrid-chat', {
@@ -1440,4 +1569,70 @@ test('35. Single-outfit QR share for friend feedback & serverless cold-start URL
   assert.equal(coldRes.json.poll.mode, 'single');
   assert.equal(coldRes.json.poll.optionAItems.length, 2);
   assert.equal(coldRes.json.poll.creatorName, 'Huy');
+});
+
+test('Orders inside inner Ho Chi Minh City ship free; other areas keep the standard rule', async () => {
+  const products = (await req('/api/products')).json.products;
+  const product = products.find((p) => p.price < 390000 && p.variants.some((v) => v.stock > 5));
+  const size = product.variants.find((v) => v.stock > 5).size;
+  const items = [{ productId: product.id, size, quantity: 1 }];
+  const quote = async (wardCode, extra) => (await req('/api/orders/quote', {
+    method: 'POST', body: JSON.stringify({ items, ...(wardCode ? { delivery: { wardCode } } : {}), ...extra }),
+  }));
+  const BEN_THANH = '26743', THU_DUC = '26824', CU_CHI = '27496', BA_DINH = '00004';
+
+  assert.equal((await quote()).json.shippingFee, 25000);
+  for (const code of [BEN_THANH, THU_DUC]) {
+    const inner = (await quote(code)).json;
+    assert.equal(inner.shippingFee, 0, code);
+    assert.equal(inner.freeShippingReason, 'inner_city');
+  }
+  for (const code of [CU_CHI, BA_DINH]) assert.equal((await quote(code)).json.shippingFee, 25000, code);
+  assert.equal((await quote('99999')).status, 400);
+
+  const place = (delivery, expectedTotal) => req('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      items, expectedTotal, delivery,
+      customer: { name: 'Khach Noi Thanh', phone: '0912000077', address: 'Địa chỉ khách tự gửi, Hà Nội' },
+    }),
+  });
+  const total = (await quote(BEN_THANH)).json.total;
+  assert.equal((await place({ wardCode: BEN_THANH, streetLine: '' }, total)).status, 400);
+  assert.equal((await place({ wardCode: CU_CHI, streetLine: '12 Lê Lợi' }, total)).status, 409);
+  const created = await place({ wardCode: BEN_THANH, streetLine: '12 Lê Lợi', note: 'Gọi trước', lat: 10.7731, lng: 106.7005 }, total);
+  assert.equal(created.status, 201);
+  const { order } = created.json;
+  assert.equal(order.customer.address, '12 Lê Lợi, Phường Bến Thành, Thành phố Hồ Chí Minh (Gọi trước)');
+  assert.deepEqual(order.delivery, { provinceCode: '79', wardCode: BEN_THANH, location: { lat: 10.7731, lng: 106.7005 } });
+  assert.equal(order.shippingFee, 0);
+
+  const farPin = await place({ wardCode: BEN_THANH, streetLine: '12 Lê Lợi', lat: 21.03, lng: 105.85 }, total);
+  assert.equal(farPin.json.order.delivery.location, null);
+
+  // A free inner-city parcel cannot be redirected elsewhere afterwards
+  const move = (newAddress) => req('/api/orders/' + order.id + '/customer-action', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'update_address', newAddress, phone: '0912000077' }),
+  });
+  assert.equal((await move('5 Phố Huế, Hà Nội')).status, 400);
+  assert.equal((await move('5 Tỉnh lộ 8, Xã Củ Chi, TP.HCM')).status, 400);
+  const moved = await move('8 Trường Sơn, phường Tân Sơn Nhất, TP.HCM');
+  assert.equal(moved.status, 200);
+  assert.equal(moved.json.order.delivery.wardCode, '26968');
+  assert.equal(moved.json.order.delivery.location, null);
+});
+
+test('Address search falls back from house number to street, stays inside the ward and is cached', async () => {
+  const search = () => req('/api/geo/search?' + new URLSearchParams({ street: '999 Lê Lợi', wardCode: '26743' }));
+  const first = await search();
+  assert.deepEqual(first.json.place, { lat: 10.7731, lng: 106.7005, exact: false });
+  const calls = geocoder.calls.length;
+  assert.equal(geocoder.calls.at(-1).searchParams.get('bounded'), '1');
+  await search();
+  assert.equal(geocoder.calls.length, calls);
+  const reverse = await req('/api/geo/reverse?lat=10.7731&lng=106.7005');
+  assert.equal(reverse.json.street, '12 Lê Lợi');
+  assert.equal((await req('/api/geo/reverse?lat=48&lng=2')).status, 400);
+  assert.equal((await req('/api/geo/search?street=ab')).status, 400);
 });

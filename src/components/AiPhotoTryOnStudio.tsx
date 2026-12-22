@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Wand2,
   Upload,
-  Camera,
   Download,
   RefreshCw,
   AlertCircle,
@@ -15,9 +14,6 @@ import { useApp } from '../context/AppContext';
 
 interface AiPhotoTryOnStudioProps {
   selection: FittingSelection;
-  capturedPersonPhoto: string | null;
-  onClearCapturedPhoto: () => void;
-  onSwitchToCamera: () => void;
   autoTryOnMount?: boolean;
   onAutoTryConsumed?: () => void;
   onTryOnResultChange?: (imageDataUrl: string | null) => void;
@@ -87,9 +83,6 @@ function getPreviewCutoutOrImage(item: Product | ClosetItem): string {
 
 export default function AiPhotoTryOnStudio({
   selection,
-  capturedPersonPhoto,
-  onClearCapturedPhoto,
-  onSwitchToCamera,
   autoTryOnMount,
   onAutoTryConsumed,
   onTryOnResultChange,
@@ -125,18 +118,6 @@ export default function AiPhotoTryOnStudio({
   useEffect(() => {
     onTryOnResultChange?.(result?.imageDataUrl || null);
   }, [result?.imageDataUrl, onTryOnResultChange]);
-
-  // Pick up snapshot sent from Live Camera
-  useEffect(() => {
-    if (capturedPersonPhoto) {
-      setPersonSrc(capturedPersonPhoto);
-      setPersonLabel('Ảnh từ Camera');
-      setUserChoseCustomModel(true);
-      setResult(null);
-      setErrorMsg(null);
-      onClearCapturedPhoto();
-    }
-  }, [capturedPersonPhoto, onClearCapturedPhoto]);
 
   const upperActive = selection.outerwear || selection.top;
   const lowerActive = selection.bottom;
@@ -338,14 +319,6 @@ export default function AiPhotoTryOnStudio({
             <span>Ảnh của bạn</span>
             <input type="file" accept="image/*" onChange={handleUploadPhoto} className="hidden" />
           </label>
-          <button
-            type="button"
-            onClick={onSwitchToCamera}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white px-3 text-[12px] font-bold text-[#141722] hover:border-[#141722] transition cursor-pointer"
-          >
-            <Camera className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Camera</span>
-          </button>
         </div>
       </div>
 

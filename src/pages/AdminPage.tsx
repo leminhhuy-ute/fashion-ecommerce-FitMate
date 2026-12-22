@@ -39,6 +39,7 @@ import { AdminPackingSlipModal } from '../components/admin/AdminPackingSlipModal
 import { AdminOnlineIntelTab } from '../components/admin/AdminOnlineIntelTab';
 import { AdminPickPackModal } from '../components/admin/AdminPickPackModal';
 import type { Product, Order } from '../types';
+import { googleMapsLink } from '../lib/deliveryAreas';
 
 type AdminTab = 'economics' | 'online_intel' | 'vouchers' | 'customers' | 'inventory' | 'orders' | 'rma' | 'reviews' | 'hybrid_ai';
 
@@ -1150,6 +1151,13 @@ export default function AdminPage() {
                     </div>
                     <p className="mt-1 text-[13.5px] text-[#222637]">
                       <strong>{ord.customer.name}</strong> · {ord.customer.phone} · {ord.customer.address}
+                      {ord.delivery?.location && (
+                        <>
+                          {' · '}
+                          <a href={googleMapsLink(ord.delivery.location)} target="_blank" rel="noreferrer"
+                            className="font-semibold text-[#2F45C5] underline">Mở vị trí giao</a>
+                        </>
+                      )}
                     </p>
                   </div>
 

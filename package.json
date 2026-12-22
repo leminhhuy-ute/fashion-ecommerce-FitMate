@@ -16,12 +16,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^0.10.21",
     "@types/qrcode": "^1.5.6",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "framer-motion": "^12.4.7",
     "lucide-react": "^0.475.0",
+    "maplibre-gl": "^6.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
