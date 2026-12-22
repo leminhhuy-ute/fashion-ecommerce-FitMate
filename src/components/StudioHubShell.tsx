@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Sparkles, Wand2, Box } from 'lucide-react';
+import { Rotate3d, Sparkles, Wand2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const STUDIO_PRIMARY_TABS = [
@@ -25,14 +25,14 @@ export const STUDIO_PRIMARY_TABS = [
     match: (p: string) => p.startsWith('/fitting-room'),
   },
   {
-    key: 'wardrobe-3d',
-    to: '/wardrobe-3d',
-    labelVi: 'Tủ đồ 3D',
-    labelEn: '3D Wardrobe',
-    descVi: 'Kéo áo, quần, giày lên người mẫu 3D theo số đo',
-    descEn: 'Dress a 3D mannequin built from your size',
-    icon: Box,
-    match: (p: string) => p.startsWith('/wardrobe-3d'),
+    key: 'view3d',
+    to: '/3d-view',
+    labelVi: 'Xem đồ 3D',
+    labelEn: '3D Product View',
+    descVi: 'Tìm một món và xoay 360° để xem mọi góc',
+    descEn: 'Find any item and turn it 360°',
+    icon: Rotate3d,
+    match: (p: string) => p.startsWith('/3d-view'),
   },
 ];
 
@@ -42,7 +42,7 @@ export function isStudioRoute(pathname: string): boolean {
 
 /**
  * Unified FitMate Studio Workspace Bar
- * Groups the 4 Studio tools (AI stylist, virtual try-on, 3D outfit builder and QR poll)
+ * Groups the Studio tools (AI stylist, virtual try-on and 3D product view)
  * into one calm, 1-click workspace while keeping every direct URL and shareable query intact.
  */
 export function StudioHubShell({ children }: { children: React.ReactNode }) {

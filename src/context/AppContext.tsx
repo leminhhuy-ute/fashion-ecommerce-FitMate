@@ -58,6 +58,9 @@ interface AppContextValue {
   quickViewProduct: Product | null;
   openQuickView: (product: Product) => void;
   closeQuickView: () => void;
+  view3DProduct: Product | null;
+  openView3D: (product: Product) => void;
+  closeView3D: () => void;
   fittingSelection: FittingSelection;
   setFittingSelection: React.Dispatch<React.SetStateAction<FittingSelection>>;
   loadOutfitIntoFitting: (items: Array<Product | ClosetItem>) => void;
@@ -104,6 +107,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
+  const [view3DProduct, setView3DProduct] = useState<Product | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -481,6 +485,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const openQuickView = useCallback((product: Product) => setQuickViewProduct(product), []);
   const closeQuickView = useCallback(() => setQuickViewProduct(null), []);
+  const openView3D = useCallback((product: Product) => setView3DProduct(product), []);
+  const closeView3D = useCallback(() => setView3DProduct(null), []);
 
   const removeFromCart = useCallback((productId: string, size: string, colorToken?: string) => {
     setCart((prev) =>
@@ -621,6 +627,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         quickViewProduct,
         openQuickView,
         closeQuickView,
+        view3DProduct,
+        openView3D,
+        closeView3D,
         fittingSelection,
         setFittingSelection,
         loadOutfitIntoFitting,

@@ -40,8 +40,8 @@ const VALUE_PILLARS = [
     icon: Wand2,
     titleVi: 'CÔNG NGHỆ AI THẬT',
     titleEn: 'PRACTICAL AI',
-    descVi: 'Phối đồ AI theo dịp, thử đồ lên ảnh cá nhân, Tủ đồ 3D và chia sẻ bộ phối lấy ý kiến bạn bè qua QR.',
-    descEn: 'AI outfit stylist, virtual photo try-on, 3D wardrobe, and instant QR outfit sharing for friend feedback.',
+    descVi: 'Phối đồ AI theo dịp, thử đồ lên ảnh cá nhân, xem sản phẩm 3D xoay 360° và chia sẻ bộ phối lấy ý kiến bạn bè qua QR.',
+    descEn: 'AI outfit stylist, virtual photo try-on, 360° 3D product view, and instant QR outfit sharing for friend feedback.',
   },
   {
     icon: ShieldCheck,
@@ -114,8 +114,8 @@ const JOURNEY_NODES = [
   {
     period: '2026',
     tone: 'pink' as const,
-    titleVi: 'Phòng Thử Đồ AI, Tủ đồ 3D & QR Poll',
-    titleEn: 'AI Fitting Studio, 3D Wardrobe & QR Poll',
+    titleVi: 'Phòng Thử Đồ AI, Sản phẩm 3D & QR Poll',
+    titleEn: 'AI Fitting Studio, 3D Products & QR Poll',
     descVi: 'Hệ sinh thái mua sắm online khép kín từ ướm thử lên ảnh, hỏi bạn bè qua QR đến Pick-Pack chống nhầm size.',
     descEn: 'Full closed-loop online fashion platform from AI try-on to zero-mistake fulfillment.',
     image: '/images/catalog/prod-39-1.jpg',
@@ -386,8 +386,8 @@ export function AboutPage() {
                   {
                     icon: Sparkles,
                     num: '3 AI',
-                    textVi: 'Công cụ mua sắm online thiết thực: Phối đồ AI, Thử đồ Ảo & Tủ đồ 3D (kèm chia sẻ góp ý qua QR).',
-                    textEn: 'Practical online shopping tools: AI Stylist, Virtual Try-On & 3D Wardrobe with instant QR sharing.',
+                    textVi: 'Công cụ mua sắm online thiết thực: Phối đồ AI, Thử đồ Ảo & Xem sản phẩm 3D (kèm chia sẻ góp ý qua QR).',
+                    textEn: 'Practical online shopping tools: AI Stylist, Virtual Try-On & 3D product view with instant QR sharing.',
                   },
                   {
                     icon: PackageCheck,

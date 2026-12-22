@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Heart, Play, Star, Sparkles, Eye, Scale } from 'lucide-react';
+import { Heart, Play, Star, Sparkles, Eye, Scale, Rotate3d } from 'lucide-react';
 import type { Product, ColorOption } from '../types';
 import { formatVnd } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { getProductModel } from '../lib/product3d/modelIndex';
 
 /**
  * Flagship Retail Product Card (Coolmate / Routine / Uniqlo inspired)
@@ -13,7 +14,7 @@ import { useApp } from '../context/AppContext';
  */
 export function ProductCard({ product }: { product: Product }) {
   const navigate = useNavigate();
-  const { products, user, addToCart, openQuickView, loadOutfitIntoFitting, wishlistIds, toggleWishlist, compareIds, toggleCompare, lang } = useApp();
+  const { products, user, addToCart, openQuickView, openView3D, loadOutfitIntoFitting, wishlistIds, toggleWishlist, compareIds, toggleCompare, lang } = useApp();
   const vi = lang === 'vi';
 
   const colorOpts: ColorOption[] =
@@ -111,8 +112,8 @@ export function ProductCard({ product }: { product: Product }) {
           />
         )}
 
-        {/* Top-Right Single Quiet Editorial Tag (Never stack multiple badges on photography) */}
-        <div className="absolute right-2.5 top-2.5 z-10">
+        {/* Top-Right: one quiet editorial tag, then the 3D button (visible at rest so touch screens get it too) */}
+        <div className="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1.5">
           {outOfStock ? (
             <span className="inline-block rounded-md bg-[#141722]/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
               {vi ? 'Hết hàng' : 'Sold out'}
@@ -132,6 +133,22 @@ export function ProductCard({ product }: { product: Product }) {
               {targetProduct.badge}
             </span>
           ) : null}
+          {getProductModel(targetProduct.id) && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openView3D(targetProduct);
+              }}
+              title={vi ? 'Xem model 3D xoay 360°' : '360° 3D view'}
+              aria-label={vi ? `Xem 3D ${targetProduct.name}` : `View ${targetProduct.name} in 3D`}
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-black/8 bg-white/92 px-2.5 text-[11px] font-bold text-[#141722] shadow-xs transition hover:bg-[#141722] hover:text-white cursor-pointer"
+            >
+              <Rotate3d className="h-3.5 w-3.5" />
+              3D
+            </button>
+          )}
         </div>
 
         {/* Top-Left Subtle Hover Actions (clean resting frame — Wishlist visible only if active or on hover) */}

@@ -13,6 +13,7 @@ import { CartDrawer } from './components/CartDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { CompareDrawer } from './components/CompareDrawer';
 import { QuickViewModal } from './components/QuickViewModal';
+import { ProductModelHost } from './components/product3d/ProductModelHost';
 import { StyleProfileModal } from './components/StyleProfileModal';
 import { AuthModal } from './components/AuthModal';
 import { HybridAssistantDrawer } from './components/HybridAssistantDrawer';
@@ -32,6 +33,7 @@ const AiStylistPage = React.lazy(() => import('./pages/AiStylistPage').then((m) 
 const VirtualFittingPage = React.lazy(() =>
   import('./pages/VirtualFittingPage').then((m) => ({ default: m.VirtualFittingPage }))
 );
+const Product3DPage = React.lazy(() => import('./pages/Product3DPage').then((m) => ({ default: m.Product3DPage })));
 const OutfitPollPage = React.lazy(() =>
   import('./pages/OutfitPollPage').then((m) => ({ default: m.OutfitPollPage }))
 );
@@ -40,7 +42,6 @@ const OrdersPage = React.lazy(() => import('./pages/OrdersPage').then((m) => ({ 
 const AccountPage = React.lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminPage = React.lazy(() => import('./pages/AdminPage'));
 const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
-const Wardrobe3DPage = React.lazy(() => import('./pages/Wardrobe3DPage'));
 import { StudioHubShell } from './components/StudioHubShell';
 
 function ScrollToTop() {
@@ -134,13 +135,14 @@ function StorefrontLayout() {
                 <Route path="/product/:id" element={<ProductDetailPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/stores" element={<StoresPage />} />
-                {/* Unified FitMate Studio Workspace (AI stylist, virtual try-on, 3D outfit builder & QR poll) */}
+                {/* Unified FitMate Studio Workspace (AI stylist, virtual try-on, 3D product view & QR poll) */}
                 <Route path="/studio" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
                 <Route path="/stylist" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
                 <Route path="/fitting-room" element={<StudioHubShell><VirtualFittingPage /></StudioHubShell>} />
+                <Route path="/3d-view" element={<StudioHubShell><Product3DPage /></StudioHubShell>} />
+                <Route path="/wardrobe-3d" element={<Navigate to="/3d-view" replace />} />
                 <Route path="/poll" element={<OutfitPollPage />} />
                 <Route path="/poll/:id" element={<OutfitPollPage />} />
-                <Route path="/wardrobe-3d" element={<StudioHubShell><Wardrobe3DPage /></StudioHubShell>} />
                 {/* Removed tools (closet & capsule, trip packer, shop by photo): old links open the Studio instead of a 404 */}
                 {['/closet', '/outfit-value', '/capsule', '/trip-packer', '/look-finder'].map((path) => (
                   <Route key={path} path={path} element={<Navigate to="/studio" replace />} />
@@ -155,13 +157,14 @@ function StorefrontLayout() {
               </Routes>
             </Suspense>
           </main>
-          {!checkout && !pathname.startsWith('/product/') && !pathname.startsWith('/admin') && <HolidaySnowfall />}
+          {!checkout && !pathname.startsWith('/product/') && !pathname.startsWith('/3d-view') && !pathname.startsWith('/admin') && <HolidaySnowfall />}
           {!checkout && <><Footer /><MobileBottomNav /></>}
           <CartDrawer />
           <BundlePicker />
           <WishlistDrawer />
           <CompareDrawer />
           <QuickViewModal />
+          <ProductModelHost />
           <StyleProfileModal />
           <AuthModal />
           <HybridAssistantDrawer />
