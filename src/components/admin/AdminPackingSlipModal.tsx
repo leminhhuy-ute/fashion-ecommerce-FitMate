@@ -1,137 +1,74 @@
 import React from 'react';
-import { Printer, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Printer } from 'lucide-react';
 import { formatDateVi, formatVnd } from '../../lib/api';
 import type { Order } from '../../types';
+import { Button, Modal } from './adminUi';
 
-interface AdminPackingSlipModalProps {
-  order: Order | null;
-  onClose: () => void;
-}
+const cashToCollect = (order: Order) =>
+  order.paymentStatus === 'paid' ? '0đ (khách đã trả tiền)'
+    : order.paymentMethod === 'VIETQR' ? '0đ (chưa nhận được chuyển khoản, chưa gửi hàng)'
+      : formatVnd(order.total);
 
-export function AdminPackingSlipModal({ order, onClose }: AdminPackingSlipModalProps) {
-  if (!order) return null;
-
+function Slip({ order }: { order: Order }) {
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-[#141722]/60 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-2xl rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
-        <div className="flex items-start justify-between border-b-2 border-dashed border-[#141722] pb-4">
-          <div>
-            <p className="font-heading text-[20px] font-black tracking-tight text-[#141722]">
-              FITMATE ONLINE D2C · PHIẾU ĐÓNG GÓI &amp; VẬN ĐƠN
-            </p>
-            <p className="text-[12.5px] text-[#596070]">
-              Trung tâm Kho vận Online TP. Hồ Chí Minh (100% Bán hàng trực tuyến) · Hotline: 1900 27 27 37
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng phiếu vận đơn"
-            className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[#F3F4F6] cursor-pointer print:hidden"
-          >
-            <X className="h-4 w-4 text-[#596070]" />
-          </button>
+    <div className="space-y-4 text-[14px] text-[#141722]">
+      <div className="flex items-start justify-between gap-4 border-b-2 border-dashed border-[#141722] pb-3">
+        <div>
+          <p className="font-heading text-[18px] font-bold">FitMate · Phiếu gửi hàng</p>
+          <p>Hotline 1900 27 27 37</p>
         </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-[13px]">
-          <div className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5 space-y-1">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#596070]">Người nhận hàng</p>
-            <p className="font-heading text-[15px] font-extrabold text-[#141722]">{order.customer.name}</p>
-            <p className="font-semibold text-[#141722]">SĐT: {order.customer.phone}</p>
-            <p className="text-[#596070]">{order.customer.address}</p>
-          </div>
-          <div className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5 space-y-1">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#596070]">Thông tin Vận đơn</p>
-            <p className="font-mono text-[16px] font-black text-[#2F45C5]">{order.id}</p>
-            <p className="text-[#141722]">
-              Hình thức:{' '}
-              <strong>
-                {order.shippingSpeed === 'express_2h'
-                  ? 'HỎA TỐC 2H NỘI THÀNH TP.HCM'
-                  : 'Giao hàng Tiêu chuẩn Toàn quốc'}
-              </strong>
-            </p>
-            <p className="text-[#596070]">Ngày tạo: {formatDateVi(order.createdAt)}</p>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto rounded-xl border border-[#E5E7EB]">
-          <table className="w-full text-left text-[13px]">
-            <thead className="bg-[#F8F9FB] text-[11.5px] font-bold uppercase text-[#596070]">
-              <tr>
-                <th className="px-3.5 py-2.5">Mã SKU</th>
-                <th className="px-3.5 py-2.5">Sản phẩm</th>
-                <th className="px-3.5 py-2.5">Phân loại</th>
-                <th className="px-3.5 py-2.5 text-center">SL</th>
-                <th className="px-3.5 py-2.5 text-right">Thành tiền</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E5E7EB]">
-              {order.items.map((it, idx) => (
-                <tr key={idx}>
-                  <td className="px-3.5 py-2.5 font-mono text-[12px] text-[#596070]">{it.sku}</td>
-                  <td className="px-3.5 py-2.5 font-bold text-[#141722]">{it.name}</td>
-                  <td className="px-3.5 py-2.5 text-[#596070]">
-                    {it.color} · Size {it.size}
-                  </td>
-                  <td className="px-3.5 py-2.5 text-center font-extrabold text-[#141722]">{it.quantity}</td>
-                  <td className="price-num px-3.5 py-2.5 text-right font-bold text-[#141722]">
-                    {formatVnd(it.price * it.quantity)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {(order.giftWrap || order.vatInvoice || order.customerNote) && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-[12.5px] text-amber-950 space-y-1">
-            {order.giftWrap && (
-              <p>
-                <strong>🎁 Gói quà tặng cao cấp:</strong> {order.giftMessage || 'Kèm hộp cứng & thiệp FitMate'}
-              </p>
-            )}
-            {order.vatInvoice && (
-              <p>
-                <strong>🧾 Xuất Hóa đơn VAT:</strong> {order.vatInvoice.companyName} (MST: {order.vatInvoice.taxId})
-              </p>
-            )}
-            {order.customerNote && (
-              <p>
-                <strong>📝 Ghi chú:</strong> {order.customerNote}
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#E5E7EB] pt-4">
-          <div>
-            <p className="text-[12px] font-semibold text-[#596070]">Tiền thu hộ (COD) shipper cần thu:</p>
-            <p className="price-num font-heading text-[22px] font-black text-[#E53935]">
-              {order.paymentStatus === 'paid' ? '0đ (ĐÃ THANH TOÁN)'
-                : order.paymentMethod === 'VIETQR' ? '0đ (CHỜ CHUYỂN KHOẢN)' : formatVnd(order.total)}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 print:hidden">
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-neutral px-4 text-[13.5px] cursor-pointer"
-            >
-              Đóng
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="btn-primary inline-flex items-center gap-1.5 px-5 text-[13.5px] cursor-pointer"
-            >
-              <Printer className="h-4 w-4" />
-              <span>In phiếu vận đơn</span>
-            </button>
-          </div>
+        <div className="text-right">
+          <p className="font-heading text-[18px] font-bold">{order.id}</p>
+          <p>{formatDateVi(order.createdAt)}</p>
         </div>
       </div>
+      <div>
+        <p className="text-[13px] text-[#414757]">Người nhận</p>
+        <p className="font-heading text-[18px] font-bold">{order.customer.name} · {order.customer.phone}</p>
+        <p className="text-[15px]">{order.customer.address}</p>
+        <p className="mt-1 font-semibold">
+          {order.shippingSpeed === 'express_2h' ? 'GIAO GẤP TRONG 2 GIỜ' : 'Giao tiêu chuẩn'}
+          {order.fulfillment && ` · ${order.fulfillment.carrier}${order.fulfillment.trackingCode ? ` · Mã vận đơn ${order.fulfillment.trackingCode}` : ''}`}
+        </p>
+      </div>
+      <table className="w-full text-left">
+        <thead><tr className="border-b border-[#141722]"><th className="py-1.5 pr-2">Sản phẩm</th><th className="px-2">Size, màu</th><th className="px-2 text-right">SL</th></tr></thead>
+        <tbody>
+          {order.items.map((item, index) => (
+            <tr key={index} className="border-b border-[#D9DDE6]">
+              <td className="py-2 pr-2">{item.name}<span className="block text-[13px] text-[#414757]">{item.sku}</span></td>
+              <td className="px-2 font-semibold">{item.size}, {item.color}</td>
+              <td className="px-2 text-right font-bold">{item.quantity}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {order.giftWrap && <p><strong>Gói quà:</strong> {order.giftMessage || 'không có lời nhắn'}</p>}
+      {order.vatInvoice && <p><strong>Hóa đơn VAT:</strong> {order.vatInvoice.companyName}, MST {order.vatInvoice.taxId}</p>}
+      {order.customerNote && <p><strong>Khách dặn:</strong> {order.customerNote}</p>}
+      <p className="border-t-2 border-dashed border-[#141722] pt-3 text-[16px]">
+        Người giao thu hộ: <strong className="price-num font-heading text-[20px]">{cashToCollect(order)}</strong>
+      </p>
     </div>
+  );
+}
+
+export function AdminPackingSlipModal({ order, onClose }: { order: Order; onClose: () => void }) {
+  return (
+    <>
+      <Modal title="Phiếu gửi hàng" wide onClose={onClose}
+        footer={<><Button onClick={onClose}>Đóng</Button><Button tone="primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> In phiếu</Button></>}>
+        <Slip order={order} />
+      </Modal>
+      {/* Printing takes this copy alone, without the page behind the dialog */}
+      {createPortal(
+        <div className="admin-print-sheet">
+          <style>{'.admin-print-sheet{display:none}@media print{body>*:not(.admin-print-sheet){display:none!important}.admin-print-sheet{display:block;padding:12mm}}'}</style>
+          <Slip order={order} />
+        </div>,
+        document.body
+      )}
+    </>
   );
 }

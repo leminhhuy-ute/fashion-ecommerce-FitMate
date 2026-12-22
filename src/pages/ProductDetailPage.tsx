@@ -927,7 +927,7 @@ export function ProductDetailPage() {
                     >
                       <span className="inline-flex items-center gap-1">
                         <span className={disabled ? 'line-through' : ''}>{v.size}</span>
-                        {disabled && <Bell className="h-3 w-3 text-amber-600" />}
+                        {disabled && !product.discontinued && <Bell className="h-3 w-3 text-amber-600" />}
                       </span>
                     </button>
                   );
@@ -961,7 +961,7 @@ export function ProductDetailPage() {
                 )}
               </div>
 
-              {restockSize && (
+              {restockSize && !product.discontinued && (
                 <div className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
                   <p className="text-sm font-bold">{vi ? 'Báo hàng về' : 'Back in stock'} · {activeColorLabel} · {restockSize}</p>
                   {user ? (
@@ -1002,7 +1002,11 @@ export function ProductDetailPage() {
                   <p className="flex items-center gap-1.5 font-medium text-red-700">
                     <AlertCircle className="h-4 w-4 shrink-0" />
                     <span>
-                      {vi
+                      {product.discontinued
+                        ? vi
+                          ? 'Sản phẩm này đã ngừng bán. Bạn xem các mẫu khác trong cửa hàng nhé.'
+                          : 'This product is no longer sold.'
+                        : vi
                         ? 'Màu này hiện tạm hết hàng toàn bộ size — bạn có thể chọn phiên bản màu khác bên trên.'
                         : 'This colorway is temporarily sold out across all sizes.'}
                     </span>
@@ -1078,7 +1082,7 @@ export function ProductDetailPage() {
                   <span>
                     {outOfStock
                       ? vi
-                        ? 'Tạm hết hàng'
+                        ? product.discontinued ? 'Đã ngừng bán' : 'Tạm hết hàng'
                         : 'Sold Out'
                       : vi
                       ? `Thêm vào giỏ · ${formatVnd(product.price * quantity)}`

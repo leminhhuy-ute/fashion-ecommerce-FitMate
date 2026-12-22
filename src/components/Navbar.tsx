@@ -427,7 +427,7 @@ export function Navbar() {
                 to="/admin"
                 className="font-semibold text-white transition hover:text-[#FFD95C]"
               >
-                {user.role === 'admin' ? 'Seller Center' : 'Vận hành kho'}
+                {user.role === 'admin' ? 'Trang quản trị' : 'Trang nhân viên'}
               </Link>
             )}
           </div>
@@ -887,11 +887,7 @@ export function Navbar() {
                       onClick={() => setAccountMenuOpen(false)}
                       className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-bold text-[#2F45C5] hover:bg-[#EEF3FF]"
                     >
-                      {user.role === 'admin'
-                        ? 'Seller Center (Admin)'
-                        : vi
-                        ? 'Vận hành Kho Online (Staff)'
-                        : 'Warehouse Ops (Staff)'}
+                      {vi ? (user.role === 'admin' ? 'Trang quản trị' : 'Trang nhân viên') : 'Back office'}
                     </Link>
                   )}
                   <button
@@ -1179,7 +1175,7 @@ export function Navbar() {
                 onClick={() => setMobileOpen(false)}
                 className="flex min-h-[42px] items-center justify-center rounded-xl bg-[#141722] px-3 text-[13px] font-bold text-white"
               >
-                {user.role === 'admin' ? 'Seller Center (Admin)' : 'Vận hành Kho Online (Staff)'}
+                {user.role === 'admin' ? 'Trang quản trị' : 'Trang nhân viên'}
               </Link>
             )}
           </div>

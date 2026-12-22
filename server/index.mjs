@@ -206,7 +206,8 @@ function getAuthUser(req, db) {
     saveDb(db);
     return null;
   }
-  return (db.users || []).find((u) => u.id === sess.userId) || null;
+  const user = (db.users || []).find((u) => u.id === sess.userId);
+  return user && !user.locked ? user : null;
 }
 
 function requireAuth(req, res, db, customMsg) {
@@ -219,6 +220,13 @@ function requireAuth(req, res, db, customMsg) {
     return null;
   }
   return user;
+}
+
+// A password that someone else handed over opens nothing until its owner replaces it
+function blockTemporaryPassword(res, user) {
+  if (!user.mustChangePassword) return user;
+  res.status(403).json({ error: 'Vui lòng đổi mật khẩu tạm trước khi làm việc.', code: 'PASSWORD_CHANGE_REQUIRED' });
+  return null;
 }
 
 function requireAdmin(req, res, db) {
@@ -237,7 +245,7 @@ function requireAdmin(req, res, db) {
     });
     return null;
   }
-  return user;
+  return blockTemporaryPassword(res, user);
 }
 
 function requireStaffOrAdmin(req, res, db) {
@@ -256,13 +264,14 @@ function requireStaffOrAdmin(req, res, db) {
     });
     return null;
   }
-  return user;
+  return blockTemporaryPassword(res, user);
 }
 
 function logAudit(db, actor, action, target, detail) {
   db.auditLogs = db.auditLogs || [];
   db.auditLogs.unshift({
     id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    actorId: actor?.id || null,
     actorName: actor?.name || 'Hệ thống',
     actorRole: actor?.role || 'system',
     action,
@@ -292,6 +301,11 @@ function pushNotification(db, { userId = 'all', type = 'promo', title, body, lin
     perUser.set(n.userId, count);
     return count <= 30;
   }).slice(0, 3000);
+}
+
+// Only the account that placed the order hears about it. Guests have no inbox, so nothing is sent for their orders.
+function notifyBuyer(db, record, message) {
+  if (record?.userId) pushNotification(db, { ...message, userId: record.userId });
 }
 
 function normalizePhone(p) {
@@ -412,8 +426,13 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'Email/SĐT hoặc mật khẩu chưa chính xác.' });
   }
 
+  if (user.locked) {
+    return res.status(403).json({ error: 'Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.', code: 'ACCOUNT_LOCKED' });
+  }
+
   const userState = getUserState(db, user);
   const token = issueSession(db, user);
+  user.lastLoginAt = new Date().toISOString();
   saveDb(db);
 
   return res.json({
@@ -476,18 +495,36 @@ app.post('/api/auth/change-password', (req, res) => {
   if (String(newPassword || '').length < 8) {
     return res.status(400).json({ error: 'Mật khẩu mới cần tối thiểu 8 ký tự.' });
   }
+  if (verifyPassword(String(newPassword), authUser.passwordHash)) {
+    return res.status(400).json({ error: 'Mật khẩu mới cần khác mật khẩu hiện tại.' });
+  }
   authUser.passwordHash = hashPassword(String(newPassword));
+  authUser.mustChangePassword = false;
   saveDb(db);
   return res.json({ ok: true, message: 'Đổi mật khẩu tài khoản thành công!' });
 });
 
 // PRODUCTS
+// A discontinued product stays in the database, so old orders, reviews and stock history keep working,
+// but shoppers can no longer find, buy or be recommended it.
+const onSale = (db) => db.products.filter((product) => !product.discontinued);
+
+// Old links and order history still open a discontinued product: show it as sold out in every size
+function withoutStock(product) {
+  const empty = (variants) => (variants || []).map((variant) => ({ ...variant, stock: 0 }));
+  return {
+    ...product,
+    variants: empty(product.variants),
+    colorOptions: product.colorOptions?.map((option) => ({ ...option, variants: empty(option.variants) })),
+  };
+}
+
 app.get('/api/products', (req, res) => {
   const db = loadDb();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   const includeOutfitValue = req.query.outfitValue !== 'false';
-  const enriched = db.products.map((p) => ({
+  const enriched = onSale(db).map((p) => ({
     ...withStorefrontPrice(db, p),
     ...ratingFromReviews(publicProductReviews(db, p.id)),
     totalStock: getTotalStock(p),
@@ -504,7 +541,7 @@ app.get('/api/products/smart-search', (req, res) => {
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   const q = String(req.query.q || '').trim();
-  const result = runSmartNaturalSearch(q, db.products, udb.profile);
+  const result = runSmartNaturalSearch(q, onSale(db), udb.profile);
   const enriched = result.products.map((p) => ({
     ...p,
     ...ratingFromReviews(publicProductReviews(db, p.id)),
@@ -657,7 +694,7 @@ app.post('/api/products/recommendations', (req, res) => {
   const db = loadDb();
   const ids = Array.isArray(req.body?.productIds) ? new Set(req.body.productIds.slice(0, 30)) : new Set();
   const anchors = db.products.filter((product) => ids.has(product.id));
-  const recommendations = anchors.flatMap((product) => buildMixAndMatchSet(product, db.products, ids));
+  const recommendations = anchors.flatMap((product) => buildMixAndMatchSet(product, onSale(db), ids));
   const products = [...new Map(recommendations.map((product) => [product.id, product])).values()].slice(0, 3);
   res.json({ products });
 });
@@ -666,25 +703,27 @@ app.get('/api/products/:id', (req, res) => {
   const db = loadDb();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
-  const product = db.products.find((p) => p.id === req.params.id || p.sku === req.params.id);
-  if (!product) return res.status(404).json({ error: 'Không tìm thấy sản phẩm' });
+  const found = db.products.find((p) => p.id === req.params.id || p.sku === req.params.id);
+  if (!found) return res.status(404).json({ error: 'Không tìm thấy sản phẩm' });
+  const product = found.discontinued ? withoutStock(found) : found;
+  const catalog = onSale(db);
 
   const outfitValue = computeOutfitValue(product, udb.closet, udb.profile);
   const sizeAdvice = adviseSize(product, udb.profile.measurements);
   let compareCandidate = null;
   if (product.id === 'prod-02') {
-    compareCandidate = db.products.find((p) => p.id === 'prod-03') || db.products.find((p) => p.id === 'prod-01');
+    compareCandidate = catalog.find((p) => p.id === 'prod-03') || catalog.find((p) => p.id === 'prod-01');
   } else if (product.id === 'prod-01' || product.id === 'prod-03') {
-    compareCandidate = db.products.find((p) => p.id === 'prod-02');
+    compareCandidate = catalog.find((p) => p.id === 'prod-02');
   } else {
-    compareCandidate = db.products.find((p) => p.category === product.category && p.id !== product.id && isInStock(p));
+    compareCandidate = catalog.find((p) => p.category === product.category && p.id !== product.id && isInStock(p));
   }
 
   const comparison = compareCandidate ? compareOutfitValue(product, compareCandidate, udb.closet, udb.profile) : null;
 
   const reviews = publicProductReviews(db, product.id);
   const fitBreakdown = summarizeReviewFit(reviews);
-  const mixAndMatch = buildMixAndMatchSet(product, db.products);
+  const mixAndMatch = buildMixAndMatchSet(product, catalog);
   if (sizeAdvice && sizeAdvice.recommendedSize) {
     sizeAdvice.communityTip = communitySizeTip(reviews, udb.profile?.measurements, sizeAdvice.recommendedSize);
   }
@@ -783,6 +822,7 @@ app.post('/api/products/:id/restock-alert', (req, res) => {
   if (!user) return;
   const product = db.products.find((item) => item.id === req.params.id);
   if (!product) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+  if (product.discontinued) return res.status(400).json({ error: 'Sản phẩm này đã ngừng bán.' });
   const { size, color, colorSlug } = req.body || {};
   const selected = findRestockVariant(product, { size, color, colorSlug });
   if (!selected || selected.variant.stock > 0) {
@@ -803,10 +843,35 @@ app.post('/api/products/:id/restock-alert', (req, res) => {
   return res.status(duplicate ? 200 : 201).json({ ok: true, message: 'Đã lưu yêu cầu báo hàng trong FitMate.' });
 });
 
+// Photos picked in the admin form arrive as small data URLs; anything else must already be on this site
+function productFieldError(fields) {
+  if (fields.name !== undefined && String(fields.name).trim().length < 3) return 'Tên sản phẩm cần ít nhất 3 ký tự.';
+  for (const [key, label] of [['price', 'Giá bán'], ['originalPrice', 'Giá gốc'], ['costPrice', 'Giá vốn']]) {
+    if (fields[key] === undefined) continue;
+    const amount = Number(fields[key]);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 100_000_000) return `${label} không hợp lệ.`;
+  }
+  if (fields.image !== undefined) {
+    const image = String(fields.image);
+    if (!/^\/images\/[\w./-]+$/.test(image) && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) {
+      return 'Ảnh sản phẩm không hợp lệ.';
+    }
+    if (image.length > 600_000) return 'Ảnh sản phẩm quá lớn. Vui lòng chọn ảnh khác.';
+  }
+  return null;
+}
+
 app.post('/api/products', (req, res) => {
   const db = loadDb();
-  if (!requireAdmin(req, res, db)) return;
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
   const body = req.body || {};
+  const invalid = productFieldError(body);
+  if (invalid) return res.status(400).json({ error: invalid });
+  const sku = String(body.sku || '').trim().toUpperCase().slice(0, 30);
+  if (sku && db.products.some((product) => String(product.sku).toUpperCase() === sku)) {
+    return res.status(409).json({ error: `Mã sản phẩm "${sku}" đã được dùng. Vui lòng nhập mã khác.` });
+  }
   const id = `prod-${Date.now().toString(36)}`;
   const colorMeta = COLOR_PALETTE[body.color] || COLOR_PALETTE.beige;
   const cat = body.category || 'top';
@@ -825,9 +890,15 @@ app.post('/api/products', (req, res) => {
       ? [{ size: 'Free', color: colorMeta.label, colorHex: colorMeta.hex, stock: 15 }]
       : ['S', 'M', 'L', 'XL'].map((sz) => ({ size: sz, color: colorMeta.label, colorHex: colorMeta.hex, stock: 10 }));
 
+  // Opening stock per size, as typed in the form
+  for (const variant of defaultVariants) {
+    const opening = Number(body.stockBySize?.[variant.size]);
+    if (body.stockBySize) variant.stock = Number.isSafeInteger(opening) ? Math.max(0, Math.min(9999, opening)) : 0;
+  }
+
   const newProduct = {
     id,
-    sku: body.sku || `FM-NEW-${Math.floor(100 + Math.random() * 899)}`,
+    sku: sku || `FM-NEW-${Date.now().toString(36).toUpperCase().slice(-6)}`,
     createdAt: new Date().toISOString(),
     name: body.name || 'Sản phẩm mới FitMate',
     subtitle: body.subtitle || 'Thiết kế dễ phối hàng ngày',
@@ -863,6 +934,8 @@ app.post('/api/products', (req, res) => {
   };
 
   db.products.unshift(newProduct);
+  logAudit(db, actor, 'Thêm sản phẩm', `${newProduct.sku} · ${newProduct.name}`,
+    `Giá: ${newProduct.price.toLocaleString('vi-VN')}đ · Tổng tồn: ${getTotalStock(newProduct)}`);
   saveDb(db);
   res.status(201).json({ product: newProduct });
 });
@@ -882,16 +955,21 @@ app.patch('/api/products/:id', (req, res) => {
     patch.originalPrice !== undefined ||
     patch.badge !== undefined ||
     patch.description !== undefined ||
+    patch.costPrice !== undefined ||
+    patch.image !== undefined ||
     patch.featured !== undefined;
   if (isPriceOrMetaEdit && actor.role !== 'admin') {
     return res.status(403).json({ error: 'Nhân viên chỉ được cập nhật số lượng tồn kho, không thể thay đổi giá bán.' });
   }
+  const invalid = productFieldError(patch);
+  if (invalid) return res.status(400).json({ error: invalid });
 
   const updated = {
     ...current,
     ...(patch.name !== undefined ? { name: String(patch.name).trim() } : {}),
     ...(patch.price !== undefined ? { price: Math.max(10000, Number(patch.price)) } : {}),
     ...(patch.originalPrice !== undefined ? { originalPrice: Math.max(10000, Number(patch.originalPrice)) } : {}),
+    ...(patch.costPrice !== undefined ? { costPrice: Number(patch.costPrice) } : {}),
     ...(patch.variants !== undefined ? { variants: patch.variants } : {}),
     ...(patch.badge !== undefined ? { badge: patch.badge || null } : {}),
     ...(patch.description !== undefined ? { description: String(patch.description).trim().slice(0, 2000) } : {}),
@@ -904,6 +982,14 @@ app.patch('/api/products/:id', (req, res) => {
         ? { ...opt, variants: structuredClone(patch.variants) }
         : opt
     );
+  }
+
+  if (patch.image !== undefined && patch.image !== current.image) {
+    updated.image = patch.image;
+    updated.images = [patch.image, ...(current.images || []).filter((image) => image !== current.image)];
+    updated.colorOptions = updated.colorOptions?.map((option, i) => i === 0 && (!option.linkedProductId || option.linkedProductId === updated.id)
+      ? { ...option, image: patch.image, images: [patch.image, ...(option.images || []).filter((image) => image !== option.image)] }
+      : option);
   }
 
   const newStock = getTotalStock(updated);
@@ -1179,7 +1265,7 @@ app.get('/api/vouchers', (req, res) => {
 app.post('/api/admin/vouchers', (req, res) => {
   const db = loadDb();
   if (!requireAdmin(req, res, db)) return;
-  const { code, title, description, type, value, minSubtotal, minItems, memberOnly, badge, active, hidden } = req.body || {};
+  const { code, title, description, type, value, minSubtotal, minItems, memberOnly, badge, active, hidden, maxUses, expiresAt } = req.body || {};
   const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (cleanCode.length < 3) {
     return res.status(400).json({ error: 'Mã giảm giá phải có ít nhất 3 ký tự chữ/số.' });
@@ -1190,6 +1276,7 @@ app.post('/api/admin/vouchers', (req, res) => {
   }
   const cleanType = type === 'fixed' || type === 'freeship' ? type : 'percent';
   const numVal = cleanType === 'freeship' ? 0 : Math.max(1, Number(value) || 10);
+  if (cleanType === 'percent' && numVal > 100) return res.status(400).json({ error: 'Mức giảm theo phần trăm tối đa là 100%.' });
   const newVoucher = {
     id: `vc-${Date.now().toString(36)}`,
     code: cleanCode,
@@ -1213,6 +1300,8 @@ app.post('/api/admin/vouchers', (req, res) => {
     memberOnly: Boolean(memberOnly),
     active: active === false ? false : true,
     hidden: Boolean(hidden),
+    ...(Number(maxUses) > 0 ? { maxUses: Math.floor(Number(maxUses)) } : {}),
+    ...(Date.parse(expiresAt) > Date.now() ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
     createdAt: new Date().toISOString(),
   };
   db.vouchers.unshift(newVoucher);
@@ -1281,7 +1370,7 @@ app.post('/api/ai/stylist', async (req, res) => {
   // Guests get a sample closet and sample measurements elsewhere on the site. Never style them as if those were theirs.
   const closet = authUser ? udb.closet : [];
   const profile = hasOwnMeasurements(authUser, udb.profile) ? udb.profile : { ...udb.profile, measurements: null };
-  const result = await runHybridAiStylist(req.body || {}, db.products, closet, profile);
+  const result = await runHybridAiStylist(req.body || {}, onSale(db), closet, profile);
   saveDb(db);
   res.json(result);
 });
@@ -1306,7 +1395,7 @@ app.get('/api/saved-outfits', (req, res) => {
         price: p.price,
         image: p.image,
         colorLabel: p.colorLabel,
-        sizes: (p.variants || []).filter((v) => v.stock > 0).map((v) => v.size),
+        sizes: (p.discontinued ? [] : p.variants || []).filter((v) => v.stock > 0).map((v) => v.size),
       }));
     return {
       ...o,
@@ -1403,7 +1492,7 @@ app.post('/api/ai/capsule', (req, res) => {
   const udb = getScopedDbForUser(db, authUser);
   db.telemetry.capsuleGenerated += 1;
   saveDb(db);
-  const result = buildCapsuleWardrobe(req.body || {}, db.products, udb.closet, udb.profile);
+  const result = buildCapsuleWardrobe(req.body || {}, onSale(db), udb.closet, udb.profile);
   res.json(result);
 });
 
@@ -1413,7 +1502,7 @@ app.post('/api/ai/look-finder', (req, res) => {
   const udb = getScopedDbForUser(db, authUser);
   db.telemetry.lookFinderSearches += 1;
   saveDb(db);
-  const result = runLookFinder(req.body || {}, db.products, udb.profile);
+  const result = runLookFinder(req.body || {}, onSale(db), udb.profile);
   res.json(result);
 });
 
@@ -1658,6 +1747,14 @@ function checkoutError(message) {
 }
 
 const ORDER_STATUSES = ['confirmed', 'packing', 'shipping', 'delivered', 'returned', 'cancelled'];
+const ORDER_STATUS_LABELS = {
+  confirmed: 'Đã xác nhận',
+  packing: 'Đang đóng gói',
+  shipping: 'Đang giao hàng',
+  delivered: 'Đã giao hoàn tất',
+  returned: 'Hoàn hàng',
+  cancelled: 'Đã hủy đơn',
+};
 const PAYMENT_STATUSES = ['pending', 'paid', 'refunded', 'failed'];
 const REFERRAL_REWARD_POINTS = 500;
 
@@ -1774,6 +1871,7 @@ function calculateCheckout(db, authUser, payload) {
   for (const item of items) {
     const product = db.products.find((p) => p.id === item.productId);
     if (!product) throw checkoutError('Sản phẩm trong giỏ không tồn tại.');
+    if (product.discontinued) throw checkoutError(product.name + ' đã ngừng bán. Vui lòng bỏ món này khỏi giỏ hàng.');
     const colorOpt = resolveProductColorOption(product, item);
     if (!colorOpt && (localColorOptions(product).length || item.colorSlug && item.colorSlug !== 'mac-dinh' && item.colorSlug !== product.color)) {
       throw checkoutError('Màu sản phẩm trong giỏ không còn khả dụng. Vui lòng chọn lại.');
@@ -2091,6 +2189,9 @@ app.patch('/api/orders/:id', (req, res) => {
       return res.status(400).json({ error: 'Trạng thái thanh toán không hợp lệ.' });
     }
     const current = db.orders[idx].status;
+    if (current === 'delivered' && body.status !== undefined && !['delivered', 'returned'].includes(body.status)) {
+      return res.status(409).json({ error: 'Đơn đã giao xong chỉ có thể chuyển sang hoàn hàng.' });
+    }
     if ((current === 'cancelled' || current === 'returned') && body.status !== undefined && body.status !== current) {
       return res.status(409).json({ error: 'Đơn đã hủy hoặc đã hoàn trả không thể mở lại. Vui lòng tạo đơn mới.' });
     }
@@ -2112,16 +2213,14 @@ app.patch('/api/orders/:id', (req, res) => {
     } : { fitFeedback: body.fitFeedback }),
   };
   const nextStatus = db.orders[idx].status;
+  // The carrier collects cash on delivery, so a delivered COD order is a paid one
+  if (prevStatus !== 'delivered' && nextStatus === 'delivered' && isCashOnDelivery(db.orders[idx].paymentMethod) &&
+      prevPayment === 'pending') {
+    db.orders[idx].paymentStatus = 'paid';
+  }
 
   if (isUpdatingOperationalStatus && actor) {
-    const stLabels = {
-      confirmed: 'Đã xác nhận',
-      packing: 'Đang đóng gói',
-      shipping: 'Đang giao hàng',
-      delivered: 'Đã giao hoàn tất',
-      returned: 'Đổi / Trả hàng 15 ngày',
-      cancelled: 'Đã hủy đơn',
-    };
+    const stLabels = ORDER_STATUS_LABELS;
     const nextPayment = db.orders[idx].paymentStatus;
     if (prevPayment !== nextPayment) {
       const payLabels = { pending: 'Chờ thanh toán', paid: 'Đã nhận tiền', refunded: 'Đã hoàn tiền', failed: 'Thanh toán lỗi' };
@@ -2147,8 +2246,7 @@ app.patch('/api/orders/:id', (req, res) => {
       );
     }
     if (prevStatus !== nextStatus) {
-      pushNotification(db, {
-        userId: db.orders[idx].userId || 'all',
+      notifyBuyer(db, db.orders[idx], {
         type: 'order',
         title: `Đơn ${db.orders[idx].id}: ${stLabels[nextStatus] || nextStatus}`,
         body: `Cập nhật mới nhất từ FitMate cho đơn hàng của bạn.`,
@@ -2323,8 +2421,7 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
       status: 'pending',
       createdAt: new Date().toISOString(),
     });
-    pushNotification(db, {
-      userId: order.userId || 'usr-demo-01',
+    notifyBuyer(db, order, {
       type: 'order',
       title: `Đã tiếp nhận yêu cầu đổi trả ${rmaId}`,
       body: `Bộ phận CSKH FitMate sẽ kiểm tra kho size ${targetSizeClean || 'mới'} và xác nhận yêu cầu cho đơn ${order.id} sớm nhất.`,
@@ -2517,7 +2614,7 @@ app.put('/api/admin/flash-sale', (req, res) => {
     // % off applied to the real checkout price of the selected products while the sale runs (0 = label only)
     discountPct: Math.max(0, Math.min(70, Math.round(Number(body.discountPct ?? db.flashSaleConfig?.discountPct) || 0))),
   };
-  logAudit(db, actor, 'Cập nhật Flash Sale', db.flashSaleConfig.title, `Trạng thái: ${db.flashSaleConfig.enabled ? 'Đang chạy' : 'Tạm tắt'} · ${db.flashSaleConfig.productIds.length} SP chọn lọc`);
+  logAudit(db, actor, 'Cập nhật giảm giá theo giờ', db.flashSaleConfig.title, `Trạng thái: ${db.flashSaleConfig.enabled ? 'Đang chạy' : 'Tạm tắt'} · ${db.flashSaleConfig.productIds.length} sản phẩm`);
   saveDb(db);
   res.json({ flashSale: db.flashSaleConfig });
 });
@@ -2624,10 +2721,6 @@ app.get('/api/admin/reviews', (req, res) => {
       });
     }
   }
-  // Include top seeded reviews so Admin/Staff can immediately test replying & moderating
-  for (const prod of db.products.slice(0, 6)) {
-
-  }
   res.json({ reviews: list });
 });
 
@@ -2643,14 +2736,14 @@ app.post('/api/admin/reviews/:productId/:reviewId/reply', (req, res) => {
     repliedBy: actor.role === 'admin' ? 'FitMate Store Sài Gòn' : actor.name,
     repliedAt: new Date().toISOString(),
   };
-  pushNotification(db, {
-    userId: 'all',
+  const review = (db.productReviews?.[req.params.productId] || []).find((entry) => entry.id === req.params.reviewId);
+  notifyBuyer(db, review, {
     type: 'review',
-    title: 'FitMate vừa phản hồi đánh giá sản phẩm',
+    title: 'FitMate vừa phản hồi đánh giá của bạn',
     body: text.slice(0, 120),
     link: `/product/${req.params.productId}#reviews`,
   });
-  logAudit(db, actor, 'Phản hồi đánh giá', req.params.productId, text.slice(0, 80));
+  logAudit(db, actor, 'Trả lời đánh giá', db.products.find((p) => p.id === req.params.productId)?.name || req.params.productId, text.slice(0, 80));
   saveDb(db);
   res.json({ ok: true });
 });
@@ -2675,24 +2768,175 @@ app.patch('/api/admin/reviews/:productId/:reviewId/hide', (req, res) => {
   res.json({ ok: true, hidden });
 });
 
+// PRODUCT LIST FOR THE BACK OFFICE: shelf prices, stock of every colour, and discontinued products too
+app.get('/api/admin/products', (req, res) => {
+  const db = loadDb();
+  if (!requireStaffOrAdmin(req, res, db)) return;
+  res.json({
+    products: db.products.map((product) => {
+      const colors = localColorOptions(product).filter((option) => option.variants?.length);
+      const pools = colors.length ? colors.map((option) => option.variants) : [product.variants || []];
+      const totalStock = pools.flat().reduce((sum, variant) => sum + Math.max(0, Number(variant.stock) || 0), 0);
+      return { ...product, totalStock, inStock: totalStock > 0 };
+    }),
+  });
+});
+
+app.patch('/api/admin/products/:id/selling', (req, res) => {
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const product = db.products.find((p) => p.id === req.params.id);
+  if (!product) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+  if (typeof req.body?.selling !== 'boolean') return res.status(400).json({ error: 'Thiếu trạng thái bán hàng.' });
+  const discontinued = !req.body.selling;
+  if (Boolean(product.discontinued) !== discontinued) {
+    if (discontinued) {
+      product.discontinued = true;
+      product.discontinuedAt = new Date().toISOString();
+    } else {
+      delete product.discontinued;
+      delete product.discontinuedAt;
+    }
+    logAudit(db, actor, discontinued ? 'Ngừng bán sản phẩm' : 'Bán lại sản phẩm', `${product.sku} · ${product.name}`,
+      discontinued ? 'Đã ẩn khỏi cửa hàng' : 'Đã hiện lại trên cửa hàng');
+    saveDb(db);
+  }
+  res.json({ product });
+});
+
+// STAFF ACCOUNTS (admin only)
+const isBackOffice = (user) => user.role === 'staff' || user.role === 'admin';
+const ROLE_TITLES = { staff: 'Nhân viên', admin: 'Quản trị viên' };
+
+// Easy to read aloud: no 0/O, 1/l/I
+function temporaryPassword() {
+  const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+  return Array.from({ length: 10 }, () => letters[crypto.randomInt(letters.length)]).join('');
+}
+
+function endSessions(db, userId) {
+  for (const [token, session] of Object.entries(db.sessions || {})) {
+    if (session.userId === userId) delete db.sessions[token];
+  }
+}
+
+function staffView(db, user) {
+  const logs = (db.auditLogs || []).filter((log) => log.actorId ? log.actorId === user.id : log.actorName === user.name && log.actorRole === user.role);
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  return {
+    id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role,
+    locked: Boolean(user.locked), mustChangePassword: Boolean(user.mustChangePassword),
+    createdAt: user.createdAt, lastLoginAt: user.lastLoginAt || null,
+    actionsThisWeek: logs.filter((log) => Date.parse(log.createdAt) >= weekAgo).length,
+    recentActions: logs.slice(0, 5).map(({ id, action, target, createdAt }) => ({ id, action, target, createdAt })),
+  };
+}
+
+app.get('/api/admin/staff', (req, res) => {
+  const db = loadDb();
+  if (!requireAdmin(req, res, db)) return;
+  res.json({ staff: (db.users || []).filter(isBackOffice).map((user) => staffView(db, user)) });
+});
+
+app.post('/api/admin/staff', (req, res) => {
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const name = String(req.body?.name || '').trim().slice(0, 60);
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const phone = String(req.body?.phone || '').replace(/\s+/g, '');
+  const role = req.body?.role;
+  if (name.length < 2) return res.status(400).json({ error: 'Vui lòng nhập họ và tên (tối thiểu 2 ký tự).' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Địa chỉ email không hợp lệ.' });
+  if (!/^\+?[0-9]{9,12}$/.test(phone)) return res.status(400).json({ error: 'Số điện thoại không hợp lệ (cần 9–11 chữ số).' });
+  if (!Object.hasOwn(ROLE_TITLES, role)) return res.status(400).json({ error: 'Vui lòng chọn quyền Nhân viên hoặc Quản trị viên.' });
+  const taken = (db.users || []).find((user) => user.email.toLowerCase() === email || normalizePhone(user.phone) === normalizePhone(phone));
+  if (taken) {
+    return res.status(409).json({ error: isBackOffice(taken)
+      ? `Email hoặc số điện thoại này đã thuộc tài khoản của ${taken.name}.`
+      : 'Email hoặc số điện thoại này đang là tài khoản khách hàng. Vui lòng dùng email và số khác.' });
+  }
+  const password = temporaryPassword();
+  const user = {
+    id: `usr-${crypto.randomUUID().slice(0, 12)}`,
+    name, email, phone, address: '', role, tier: ROLE_TITLES[role], vouchers: [],
+    passwordHash: hashPassword(password), mustChangePassword: true, locked: false,
+    createdAt: new Date().toISOString(),
+  };
+  db.users.push(user);
+  getUserState(db, user).profile.name = name;
+  logAudit(db, actor, 'Tạo tài khoản nhân viên', name, `${ROLE_TITLES[role]} · ${email}`);
+  saveDb(db);
+  // The only time the password is readable: the database keeps a hash
+  res.status(201).json({ staff: staffView(db, user), temporaryPassword: password });
+});
+
+app.patch('/api/admin/staff/:id', (req, res) => {
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const user = (db.users || []).find((entry) => entry.id === req.params.id && isBackOffice(entry));
+  if (!user) return res.status(404).json({ error: 'Không tìm thấy tài khoản nhân viên.' });
+  const { role, locked } = req.body || {};
+  if (role !== undefined && !Object.hasOwn(ROLE_TITLES, role)) return res.status(400).json({ error: 'Quyền không hợp lệ.' });
+  if (locked !== undefined && typeof locked !== 'boolean') return res.status(400).json({ error: 'Trạng thái khóa không hợp lệ.' });
+  // This also means an active admin always remains
+  if (user.id === actor.id) return res.status(409).json({ error: 'Bạn không thể khóa hoặc đổi quyền tài khoản đang dùng.' });
+  if (role !== undefined && role !== user.role) {
+    logAudit(db, actor, 'Đổi quyền nhân viên', user.name, `${ROLE_TITLES[user.role]} → ${ROLE_TITLES[role]}`);
+    user.role = role;
+    user.tier = ROLE_TITLES[role];
+  }
+  if (locked !== undefined && locked !== Boolean(user.locked)) {
+    user.locked = locked;
+    if (locked) endSessions(db, user.id);
+    logAudit(db, actor, locked ? 'Khóa tài khoản' : 'Mở khóa tài khoản', user.name, user.email);
+  }
+  saveDb(db);
+  res.json({ staff: staffView(db, user) });
+});
+
+app.post('/api/admin/staff/:id/reset-password', (req, res) => {
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const user = (db.users || []).find((entry) => entry.id === req.params.id && isBackOffice(entry));
+  if (!user) return res.status(404).json({ error: 'Không tìm thấy tài khoản nhân viên.' });
+  if (user.id === actor.id) return res.status(409).json({ error: 'Hãy đổi mật khẩu của bạn ở trang Tài khoản.' });
+  const password = temporaryPassword();
+  user.passwordHash = hashPassword(password);
+  user.mustChangePassword = true;
+  endSessions(db, user.id);
+  logAudit(db, actor, 'Cấp lại mật khẩu', user.name, user.email);
+  saveDb(db);
+  res.json({ staff: staffView(db, user), temporaryPassword: password });
+});
+
 // ADMIN & STAFF OPERATIONAL ANALYTICS
+const STAFF_ANALYTICS_KEYS = new Set(['inventoryAlerts', 'codRiskSummary']);
+
 app.get('/api/admin/analytics', (req, res) => {
   const db = loadDb();
   const actor = requireStaffOrAdmin(req, res, db);
   if (!actor) return;
   const analytics = computeAdminAnalytics(db);
+  // Revenue, profit and budgets are the owner's figures. Staff get only what their daily work needs.
+  if (actor.role !== 'admin') {
+    for (const key of Object.keys(analytics)) if (!STAFF_ANALYTICS_KEYS.has(key)) delete analytics[key];
+  }
   const rmaRequests = db.rmaRequests || [];
   res.json({
     ...analytics,
-    storefrontFunnel: getStorefrontFunnel(),
+    storefrontFunnel: actor.role === 'admin' ? getStorefrontFunnel() : [],
     actorRole: actor.role,
     storageInfo: getStorageInfo(),
     rmaRequests,
     pendingRmaCount: rmaRequests.filter((r) => r.status === 'pending').length,
     inventoryLedger: listInventoryLedger(30),
     marketingDrafts: actor.role === 'admin' ? db.marketingDrafts || [] : [],
-    vouchers: db.vouchers || [],
-    flashSaleConfig: db.flashSaleConfig || null,
+    vouchers: actor.role === 'admin' ? db.vouchers || [] : [],
+    flashSaleConfig: actor.role === 'admin' ? db.flashSaleConfig || null : null,
     restockAlerts: db.restockAlerts || [],
     auditLogs: actor.role === 'admin' ? db.auditLogs || [] : [],
   });
@@ -2772,18 +3016,16 @@ app.post('/api/admin/rma/:id/resolve', (req, res) => {
             order.exchangeRequest.status = 'approved';
             order.exchangeRequest.staffNote = rma.staffNote;
           }
-          if (isSizeExchange && order.items?.[0]) {
-            order.items[0].size = rma.targetSize;
-          }
+          const line = (order.items || []).find((item) => item.productId === rma.productId && item.size === rma.oldSize);
+          if (isSizeExchange && line) line.size = rma.targetSize;
         }
-        pushNotification(txDb, {
-          userId: rma.userId || 'usr-demo-01',
+        notifyBuyer(txDb, rma, {
           type: 'order',
           title: `Đã duyệt đổi trả ${rma.id}`,
           body: rma.staffNote,
           link: '/account',
         });
-        logAudit(txDb, actor, 'Duyệt đổi trả RMA', rma.id, `${rma.orderId}: ${rma.oldSize} → ${rma.targetSize}`);
+        logAudit(txDb, actor, 'Đồng ý đổi trả', `Đơn ${rma.orderId}`, `${rma.productName}: size ${rma.oldSize} → ${rma.targetSize}`);
       } else {
         rma.status = 'rejected';
         rma.resolvedBy = actor.name;
@@ -2793,14 +3035,13 @@ app.post('/api/admin/rma/:id/resolve', (req, res) => {
           order.exchangeRequest.status = 'rejected';
           order.exchangeRequest.staffNote = rma.staffNote;
         }
-        pushNotification(txDb, {
-          userId: rma.userId || 'usr-demo-01',
+        notifyBuyer(txDb, rma, {
           type: 'order',
           title: `Cập nhật phiếu đổi trả ${rma.id}`,
           body: rma.staffNote,
           link: '/account',
         });
-        logAudit(txDb, actor, 'Từ chối đổi trả RMA', rma.id, rma.staffNote);
+        logAudit(txDb, actor, 'Từ chối đổi trả', `Đơn ${rma.orderId}`, rma.staffNote);
       }
 
       return { rma, rmaRequests: txDb.rmaRequests, inventoryLedger: listInventoryLedger(30) };
@@ -2863,12 +3104,35 @@ app.post('/api/admin/products/:id/clearance', (req, res) => {
   logAudit(
     db,
     actor,
-    'Đẩy Xả lẻ size (Gãy size)',
+    'Giảm giá xả hàng',
     prod.sku,
     `Giảm ${discountPct}% còn ${nextPrice.toLocaleString('vi-VN')}đ (giá gốc ${baseOriginal.toLocaleString('vi-VN')}đ)`
   );
   saveDb(db);
   return res.json({ ok: true, product: prod, discountPct });
+});
+
+const cleanTrackingCode = (value) => String(value || '').trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 40);
+
+app.patch('/api/admin/orders/:id/tracking', (req, res) => {
+  const db = loadDb();
+  const actor = requireStaffOrAdmin(req, res, db);
+  if (!actor) return;
+  const order = (db.orders || []).find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
+  if (!order.fulfillment || order.status !== 'shipping') {
+    return res.status(409).json({ error: 'Chỉ nhập mã vận đơn cho đơn đang giao.' });
+  }
+  const trackingCode = cleanTrackingCode(req.body?.trackingCode);
+  if (trackingCode.length < 4) return res.status(400).json({ error: 'Mã vận đơn cần ít nhất 4 ký tự.' });
+  order.fulfillment.trackingCode = trackingCode;
+  notifyBuyer(db, order, {
+    type: 'order', title: `Đơn ${order.id}: đã có mã vận đơn`,
+    body: `${order.fulfillment.carrier}: ${trackingCode}`, link: '/orders',
+  });
+  logAudit(db, actor, 'Nhập mã vận đơn', order.id, `${order.fulfillment.carrier} · ${trackingCode}`);
+  saveDb(db);
+  res.json({ ok: true, order });
 });
 
 app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
@@ -2879,6 +3143,12 @@ app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
   if (!order) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
   if (['cancelled', 'returned'].includes(order.status)) {
     return res.status(400).json({ error: 'Không thể đóng gói xuất kho cho đơn đã hủy hoặc hoàn trả.' });
+  }
+  if (!['confirmed', 'packing'].includes(order.status)) {
+    return res.status(409).json({ error: 'Đơn này đã được bàn giao cho hãng vận chuyển.' });
+  }
+  if (order.paymentMethod === 'VIETQR' && order.paymentStatus === 'pending') {
+    return res.status(409).json({ error: 'Đơn chuyển khoản chưa nhận được tiền. Hãy xác nhận đã nhận tiền trước khi giao hàng.' });
   }
 
   const { verifiedKeys, carrier, trackingCode, note } = req.body || {};
@@ -2898,11 +3168,8 @@ app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
     : order.shippingSpeed === 'express_2h'
     ? 'Ahamove 2H'
     : 'GHN';
-  const prefix =
-    cleanCarrier === 'GHN' ? 'GHN' : cleanCarrier === 'GHTK' ? 'GHTK' : cleanCarrier === 'ViettelPost' ? 'VTP' : 'AHA2H';
-  const cleanTracking =
-    String(trackingCode || '').trim().slice(0, 40) ||
-    `${prefix}-${Date.now().toString(36).toUpperCase().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
+  // The tracking code comes from the carrier. Without one the order ships with none, never with an invented code.
+  const cleanTracking = cleanTrackingCode(trackingCode);
 
   order.fulfillment = {
     packedBy: actor.name,
@@ -2915,19 +3182,18 @@ app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
   };
   order.status = 'shipping';
 
-  pushNotification(db, {
-    userId: order.userId || 'usr-demo-01',
+  notifyBuyer(db, order, {
     type: 'order',
     title: `Đơn ${order.id} đã kiểm đủ size & bàn giao ${cleanCarrier}`,
-    body: `Mã vận đơn: ${cleanTracking}. Nhân viên kho ${actor.name} đã kiểm tra khớp 100% mã hàng và kích cỡ trước khi đóng gói.`,
+    body: `${cleanTracking ? `Mã vận đơn: ${cleanTracking}. ` : ''}Nhân viên kho ${actor.name} đã kiểm tra khớp 100% mã hàng và kích cỡ trước khi đóng gói.`,
     link: '/checkout',
   });
   logAudit(
     db,
     actor,
-    'Kiểm hàng & Bàn giao vận chuyển',
+    'Đóng gói và giao hãng vận chuyển',
     order.id,
-    `${cleanCarrier} · Mã vận đơn ${cleanTracking} · Đã kiểm ${requiredKeys.length} dòng SKU/Size`
+    `${cleanCarrier} · ${cleanTracking ? `Mã vận đơn ${cleanTracking}` : 'Chưa có mã vận đơn'} · Đã kiểm ${requiredKeys.length} món`
   );
   saveDb(db);
   return res.json({ ok: true, order: { ...order, codRisk: computeCodRiskForOrder(order, db.orders) } });
@@ -2950,7 +3216,7 @@ app.patch('/api/admin/inventory/bulk', (req, res) => {
   }
 
   const applied = [];
-  for (const u of updates.slice(0, 60)) {
+  for (const u of updates.slice(0, 300)) {
     const prod = db.products.find((p) => p.id === u.productId);
     if (!prod || !Array.isArray(prod.variants)) continue;
     const options = localColorOptions(prod);
@@ -2960,7 +3226,8 @@ app.patch('/api/admin/inventory/bulk', (req, res) => {
     const pool = option?.variants?.length ? option.variants : prod.variants;
     const v = pool.find((entry) => entry.size === String(u.size));
     if (!v) continue;
-    const nextStock = Number(u.stock);
+    // `delta` adds to whatever is in stock now, so goods received never overwrite a sale made in the meantime
+    const nextStock = u.delta !== undefined ? v.stock + Number(u.delta) : Number(u.stock);
     if (!Number.isSafeInteger(nextStock) || nextStock < 0 || nextStock > 9999 || nextStock === v.stock) continue;
 
     const delta = nextStock - v.stock;
@@ -2974,7 +3241,7 @@ app.patch('/api/admin/inventory/bulk', (req, res) => {
 
     appendInventoryLedger({
       productId: prod.id,
-      productName: prod.name,
+      productName: options.length > 1 && option ? `${prod.name} (${option.label})` : prod.name,
       size: v.size,
       delta,
       stockAfter: nextStock,
@@ -2985,7 +3252,7 @@ app.patch('/api/admin/inventory/bulk', (req, res) => {
   }
 
   if (applied.length > 0) {
-    logAudit(db, actor, 'Cập nhật nhanh tồn kho', `${applied.length} biến thể size`, String(reason || 'Kiểm kho Online TP.HCM'));
+    logAudit(db, actor, 'Sửa tồn kho', `${applied.length} size`, String(reason || 'Kiểm kho Online TP.HCM'));
     saveDb(db);
   }
   res.json({ ok: true, applied, ledger: listInventoryLedger(30) });
@@ -3007,8 +3274,8 @@ app.get('/api/admin/export/orders.csv', (req, res) => {
     o.createdAt,
     o.customer?.name || '',
     o.customer?.phone || '',
-    o.status,
-    o.paymentMethod || 'cod',
+    ORDER_STATUS_LABELS[o.status] || o.status,
+    o.paymentMethod || 'COD',
     o.total,
     (o.items || []).reduce((s, i) => s + (i.quantity || 1), 0),
     o.customer?.address || '',
@@ -3331,7 +3598,7 @@ app.post('/api/ai/trip-packer', (req, res) => {
       activities: Array.isArray(activities) && activities.length ? activities : ['cafe_checkin', 'outdoor_explore'],
       useCloset: useCloset !== false,
     },
-    db.products,
+    onSale(db),
     udb.closet || [],
     udb.profile || null
   );
@@ -3345,7 +3612,7 @@ function escapeHtml(value) {
 
 app.get('/sitemap.xml', (_req, res) => {
   const paths = ['/', '/shop', ...Object.keys(collections),
-    ...loadDb().products.map((product) => '/product/' + encodeURIComponent(product.id))];
+    ...onSale(loadDb()).map((product) => '/product/' + encodeURIComponent(product.id))];
   const urls = paths.map((pathname) => '<url><loc>' + escapeHtml(new URL(pathname, siteOrigin).href) + '</loc></url>');
   res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?>' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join('') + '</urlset>');
@@ -3362,7 +3629,7 @@ if ((process.env.NODE_ENV === 'production' || process.env.SERVE_DIST === '1') &&
       let id;
       try { id = decodeURIComponent(productMatch[1]); } catch { return res.sendStatus(400); }
       const product = loadDb().products.find((entry) => entry.id === id || entry.sku === id);
-      if (product) metadata = productMetadata(product, siteOrigin, req.query.color);
+      if (product) metadata = productMetadata(product.discontinued ? withoutStock(product) : product, siteOrigin, req.query.color);
       else res.status(404);
     } else if (Object.hasOwn(collections, pathname)) {
       const collection = collections[pathname];

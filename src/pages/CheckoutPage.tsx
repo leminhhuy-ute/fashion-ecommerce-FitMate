@@ -316,7 +316,7 @@ export function CheckoutPage() {
               </button>}
               {user?.role === 'admin' && (
                 <Link
-                  to="/admin"
+                  to="/admin/orders"
                   className="btn-secondary inline-flex items-center gap-1.5 px-4 text-[13.5px]"
                 >
                   <span>Xem trong Quản trị</span>

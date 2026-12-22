@@ -1,5 +1,5 @@
 import { getStorefrontAttribution } from './attribution';
-import type { CartItem, Product, Voucher } from '../types';
+import type { CartItem, Order, Product, StaffAccount, Voucher } from '../types';
 
 // FitMate 5.0 — Frontend API Client & On-Device Image Analyzer
 
@@ -385,7 +385,10 @@ export const api = {
     }),
   getAdminInventoryLedger: (limit = 50) =>
     request<{ ledger: any[]; storageInfo: any }>(`/api/admin/inventory/ledger?limit=${limit}`),
-  bulkUpdateInventory: (payload: { updates: Array<{ productId: string; colorSlug?: string; size: string; stock: number }>; reason?: string }) =>
+  bulkUpdateInventory: (payload: {
+    updates: Array<{ productId: string; colorSlug?: string; size: string; stock?: number; delta?: number }>;
+    reason?: string;
+  }) =>
     request<{ ok: boolean; applied: any[]; ledger: any[] }>('/api/admin/inventory/bulk', {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -406,6 +409,33 @@ export const api = {
         body: JSON.stringify({ discountPct }),
       }
     ),
+  getAdminProducts: () => request<{ products: Product[] }>('/api/admin/products'),
+  setProductSelling: (id: string, selling: boolean) =>
+    request<{ product: Product }>(`/api/admin/products/${encodeURIComponent(id)}/selling`, {
+      method: 'PATCH',
+      body: JSON.stringify({ selling }),
+    }),
+  getAdminStaff: () => request<{ staff: StaffAccount[] }>('/api/admin/staff'),
+  createStaff: (payload: { name: string; email: string; phone: string; role: StaffAccount['role'] }) =>
+    request<{ staff: StaffAccount; temporaryPassword: string }>('/api/admin/staff', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateStaff: (id: string, payload: { role?: StaffAccount['role']; locked?: boolean }) =>
+    request<{ staff: StaffAccount }>(`/api/admin/staff/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  resetStaffPassword: (id: string) =>
+    request<{ staff: StaffAccount; temporaryPassword: string }>(
+      `/api/admin/staff/${encodeURIComponent(id)}/reset-password`,
+      { method: 'POST' }
+    ),
+  setTrackingCode: (orderId: string, trackingCode: string) =>
+    request<{ ok: boolean; order: Order }>(`/api/admin/orders/${encodeURIComponent(orderId)}/tracking`, {
+      method: 'PATCH',
+      body: JSON.stringify({ trackingCode }),
+    }),
   packAndShipOrder: (
     orderId: string,
     payload: { verifiedKeys: string[]; carrier: string; trackingCode?: string; note?: string }

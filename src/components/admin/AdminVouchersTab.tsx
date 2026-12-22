@@ -1,334 +1,216 @@
-import React, { useEffect, useState } from 'react';
-import { Check, Flame, Plus, Trash2 } from 'lucide-react';
-import { api, formatVnd } from '../../lib/api';
-import type { Product, Voucher } from '../../types';
+import React, { useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { api, formatDateVi, formatVnd } from '../../lib/api';
+import type { FlashSaleConfig, Voucher } from '../../types';
+import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, PageHead, Panel, errorText, matchesSearch, searchWords, inputClass, type ConfirmRequest } from './adminUi';
+import { isSoldOut, type AdminData } from './adminData';
 
-interface AdminVouchersTabProps {
-  analytics: any;
-  products: Product[];
-  fetchAnalytics: () => Promise<void>;
-  notify: (msg: string, tone?: 'success' | 'info' | 'warning') => void;
-}
+const FLASH_LIMIT = 8;
 
-export function AdminVouchersTab({
-  analytics,
-  products,
-  fetchAnalytics,
-  notify,
-}: AdminVouchersTabProps) {
-  const [vcCode, setVcCode] = useState('');
-  const [vcType, setVcType] = useState<'percent' | 'fixed' | 'freeship'>('percent');
-  const [vcValue, setVcValue] = useState<number>(15);
-  const [vcMinSub, setVcMinSub] = useState<number>(299000);
-  const [vcMemberOnly, setVcMemberOnly] = useState<boolean>(false);
-  const [vcBusy, setVcBusy] = useState<boolean>(false);
+/** datetime-local works in the browser's own time zone, without the zone in the text. */
+const toLocalInput = (iso: string) => {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
 
-  const [fsEnabled, setFsEnabled] = useState(analytics?.flashSaleConfig?.enabled !== false);
-  const [fsTitle, setFsTitle] = useState(
-    analytics?.flashSaleConfig?.title || 'Ưu Đãi Giờ Vàng — Số Lượng Có Hạn'
-  );
-  const [fsHours, setFsHours] = useState(5);
-  const [fsProductIds, setFsProductIds] = useState<string[]>(
-    Array.isArray(analytics?.flashSaleConfig?.productIds) ? analytics.flashSaleConfig.productIds : []
-  );
-  const [fsBusy, setFsBusy] = useState(false);
+function FlashSale({ data }: { data: AdminData }) {
+  const { products, analytics, notify, reload } = data;
+  const saved = analytics.flashSaleConfig as FlashSaleConfig | null;
+  const running = Boolean(saved?.enabled && Date.parse(saved.endsAt) > Date.now() && saved.productIds.length);
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState('');
+  const [endsAt, setEndsAt] = useState('');
+  const [pct, setPct] = useState('');
+  const [ids, setIds] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
 
-  useEffect(() => {
-    if (analytics?.flashSaleConfig) {
-      setFsEnabled(analytics.flashSaleConfig.enabled !== false);
-      setFsTitle(analytics.flashSaleConfig.title || 'Ưu Đãi Giờ Vàng — Số Lượng Có Hạn');
-      setFsProductIds(
-        Array.isArray(analytics.flashSaleConfig.productIds) ? analytics.flashSaleConfig.productIds : []
-      );
-    }
-  }, [analytics?.flashSaleConfig]);
+  const open = () => {
+    setTitle(saved?.title || 'Ưu đãi giờ vàng');
+    setEndsAt(toLocalInput(saved && Date.parse(saved.endsAt) > Date.now() ? saved.endsAt : new Date(Date.now() + 24 * 3600_000).toISOString()));
+    setPct(saved?.discountPct ? String(saved.discountPct) : '10');
+    setIds(saved?.productIds || []);
+    setSearch('');
+    setEditing(true);
+  };
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!(Date.parse(endsAt) > Date.now())) return notify('Giờ kết thúc phải ở sau lúc này.', 'warning');
+    if (!ids.length) return notify('Hãy chọn ít nhất một sản phẩm.', 'warning');
+    setBusy(true);
+    try {
+      await api.updateAdminFlashSale({ enabled: true, title: title.trim(), endsAt: new Date(endsAt).toISOString(), discountPct: Number(pct), productIds: ids });
+      await reload();
+      notify('Đợt giảm giá đang chạy trên trang chủ.');
+      setEditing(false);
+    } catch (error) {
+      notify(errorText(error, 'Chưa lưu được đợt giảm giá.'), 'warning');
+    } finally { setBusy(false); }
+  };
+
+  const words = searchWords(search);
+  const found = words.length
+    ? products.filter((product) => !product.discontinued && !isSoldOut(product) && !ids.includes(product.id) && matchesSearch(`${product.name} ${product.sku}`, words)).slice(0, 6)
+    : [];
+  const chosen = (list: string[]) => list.flatMap((id) => products.find((product) => product.id === id) || []);
 
   return (
-    <div className="space-y-6">
-      {/* Flash Sale Campaign Config */}
-      <div className="rounded-2xl border border-[#F1D5D0] bg-gradient-to-b from-[#FFF8F6] to-white p-6 space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E53935] px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">
-              <Flame className="h-3 w-3 fill-white" />
-              CHIẾN DỊCH FLASH SALE TRANG CHỦ
-            </span>
-            <h2 className="mt-1.5 font-heading text-[19px] font-extrabold text-[#141722]">
-              Cấu hình Khung Giờ Vàng &amp; Sản phẩm Ưu đãi nổi bật
-            </h2>
-          </div>
-
-          <label className="inline-flex items-center gap-2 rounded-full border border-[#E5E7EB] bg-white px-4 py-2 text-[13px] font-bold text-[#141722] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={fsEnabled}
-              onChange={(e) => setFsEnabled(e.target.checked)}
-              className="h-4 w-4 accent-[#E53935]"
-            />
-            <span>{fsEnabled ? 'Đang bật Flash Sale' : 'Đang tạm tắt'}</span>
-          </label>
+    <Panel title="Giảm giá theo giờ" hint="Các sản phẩm được chọn giảm giá thật khi thanh toán và nằm trong khung đếm ngược ở trang chủ."
+      action={<div className="flex flex-wrap gap-2">
+        {running && <Button onClick={() => setConfirm({
+          title: 'Dừng đợt giảm giá?', body: 'Giá trở lại như cũ ngay. Đơn đã đặt vẫn giữ giá giảm.', confirmLabel: 'Dừng giảm giá', danger: true,
+          action: async () => { await api.updateAdminFlashSale({ ...saved, enabled: false }); await reload(); notify('Đã dừng đợt giảm giá.'); },
+        })}>Dừng</Button>}
+        <Button tone={running ? 'secondary' : 'primary'} onClick={open}>{running ? 'Sửa' : 'Mở đợt giảm giá'}</Button>
+      </div>}>
+      {running && saved ? (
+        <div className="space-y-3 text-[14.5px]">
+          <p><Badge tone="green">Đang chạy</Badge> <strong className="ml-1">{saved.title}</strong>, {saved.discountPct ? `giảm ${saved.discountPct}%` : 'giữ giá đang bán'}, đến {formatDateVi(saved.endsAt)}</p>
+          <ul className="flex flex-wrap gap-2">{chosen(saved.productIds).map((product) => <li key={product.id}><img src={product.image} alt={product.name} title={product.name} className="h-18 w-14 rounded-md bg-[#F1F3F7] object-cover" /></li>)}</ul>
         </div>
+      ) : <p className="text-[14.5px] text-[#5C6274]">Hiện không có đợt giảm giá nào.</p>}
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-12 items-end">
-          <div className="md:col-span-6">
-            <label className="text-[12px] font-bold text-[#141722]">Tiêu đề hiển thị trên Trang chủ</label>
-            <input
-              value={fsTitle}
-              onChange={(e) => setFsTitle(e.target.value)}
-              placeholder="VD: Ưu Đãi Giờ Vàng — Giảm Sốc Cuối Tuần"
-              className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3.5 text-[14px] text-[#141722]"
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <label className="text-[12px] font-bold text-[#141722]">Thời lượng đếm ngược mới</label>
-            <select
-              value={fsHours}
-              onChange={(e) => setFsHours(Number(e.target.value))}
-              className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]"
-            >
-              <option value={2}>+2 giờ từ bây giờ</option>
-              <option value={5}>+5 giờ từ bây giờ</option>
-              <option value={12}>+12 giờ từ bây giờ</option>
-              <option value={24}>+24 giờ (Cả ngày)</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-3">
-            <button
-              type="button"
-              disabled={fsBusy}
-              onClick={async () => {
-                setFsBusy(true);
-                try {
-                  await api.updateAdminFlashSale({
-                    enabled: fsEnabled,
-                    title: fsTitle,
-                    endsAt: new Date(Date.now() + fsHours * 3600 * 1000).toISOString(),
-                    productIds: fsProductIds,
-                  });
-                  await fetchAnalytics();
-                  notify('Đã lưu & đồng bộ cấu hình Flash Sale lên Trang chủ!');
-                } catch (err: any) {
-                  notify(err.message || 'Không thể lưu cấu hình Flash Sale.', 'warning');
-                } finally {
-                  setFsBusy(false);
-                }
-              }}
-              className="btn-primary h-11 w-full text-[13.5px] cursor-pointer"
-            >
-              {fsBusy ? 'Đang lưu...' : 'Lưu cấu hình Flash Sale'}
-            </button>
-          </div>
-        </div>
-
-        <div>
-          <p className="text-[12px] font-bold text-[#596070] mb-2">
-            Chọn tối đa 4 sản phẩm ưu đãi ghim lên khối Flash Deal ({fsProductIds.length}/4 đã chọn):
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {products
-              .filter((p) => p.inStock && p.originalPrice > p.price)
-              .slice(0, 8)
-              .map((p) => {
-                const checked = fsProductIds.includes(p.id);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setFsProductIds((prev) => {
-                        if (prev.includes(p.id)) return prev.filter((id) => id !== p.id);
-                        if (prev.length >= 4) return [...prev.slice(1), p.id];
-                        return [...prev, p.id];
-                      });
-                    }}
-                    className={`flex items-center gap-2.5 rounded-xl border p-2 text-left transition cursor-pointer ${
-                      checked
-                        ? 'border-[#E53935] bg-[#FFF5F5] ring-1 ring-[#E53935]/30'
-                        : 'border-[#E5E7EB] bg-white hover:border-[#141722]'
-                    }`}
-                  >
-                    <img src={p.image} alt={p.name} className="h-11 w-9 rounded-lg object-cover shrink-0 bg-[#F4F5F7]" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12px] font-bold text-[#141722]">{p.name}</p>
-                      <p className="price-num text-[11.5px] font-extrabold text-[#E53935]">{formatVnd(p.price)}</p>
-                    </div>
-                    {checked && <Check className="h-4 w-4 shrink-0 text-[#E53935]" />}
-                  </button>
-                );
-              })}
-          </div>
-        </div>
-      </div>
-
-      {/* Create New Voucher Card */}
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (vcCode.trim().length < 3) {
-            notify('Mã giảm giá cần tối thiểu 3 ký tự (VD: SAIGON20).', 'warning');
-            return;
-          }
-          setVcBusy(true);
-          try {
-            const cleanCode = vcCode.trim().toUpperCase();
-            await api.createAdminVoucher({
-              code: cleanCode,
-              type: vcType,
-              value: vcValue,
-              minSubtotal: vcMinSub,
-              memberOnly: vcMemberOnly,
-            });
-            setVcCode('');
-            await fetchAnalytics();
-            notify(`Đã tạo mã khuyến mãi ${cleanCode} — áp dụng ngay tại Thanh toán!`);
-          } catch (err: any) {
-            notify(err.message || 'Không thể tạo mã giảm giá.', 'warning');
-          } finally {
-            setVcBusy(false);
-          }
-        }}
-        className="rounded-2xl border border-[#E5E7EB] bg-white p-6 space-y-4"
-      >
-        <div>
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2F45C5]">
-            KHUYẾN MÃI THỜI GIAN THỰC
-          </span>
-          <h2 className="mt-0.5 font-heading text-[19px] font-extrabold text-[#141722]">
-            Tạo Mã Giảm Giá Mới (Đồng bộ ngay sang Trang Thanh toán &amp; FitClub)
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5 items-end">
-          <div>
-            <label className="text-[12px] font-bold text-[#141722]">Mã Voucher *</label>
-            <input
-              value={vcCode}
-              onChange={(e) => setVcCode(e.target.value.toUpperCase())}
-              placeholder="VD: SAIGON20"
-              className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[14px] font-bold uppercase text-[#141722]"
-            />
-          </div>
-
-          <div>
-            <label className="text-[12px] font-bold text-[#141722]">Loại ưu đãi</label>
-            <select
-              value={vcType}
-              onChange={(e) => setVcType(e.target.value as any)}
-              className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13.5px]"
-            >
-              <option value="percent">Giảm theo %</option>
-              <option value="fixed">Giảm tiền cố định (VNĐ)</option>
-              <option value="freeship">Miễn phí vận chuyển</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[12px] font-bold text-[#141722]">
-              {vcType === 'percent' ? 'Mức giảm (%)' : vcType === 'fixed' ? 'Số tiền giảm (VNĐ)' : 'Giá trị'}
-            </label>
-            <input
-              type="number"
-              disabled={vcType === 'freeship'}
-              value={vcType === 'freeship' ? 0 : vcValue}
-              onChange={(e) => setVcValue(Number(e.target.value))}
-              className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[14px] disabled:bg-[#F3F4F6]"
-            />
-          </div>
-
-          <div>
-            <label className="text-[12px] font-bold text-[#141722]">Đơn tối thiểu (VNĐ)</label>
-            <input
-              type="number"
-              step={50000}
-              value={vcMinSub}
-              onChange={(e) => setVcMinSub(Number(e.target.value))}
-              className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[14px]"
-            />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#596070] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={vcMemberOnly}
-                onChange={(e) => setVcMemberOnly(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#141722]"
-              />
-              <span>Riêng thành viên FitClub</span>
-            </label>
-            <button
-              type="submit"
-              disabled={vcBusy}
-              className="btn-primary h-11 inline-flex items-center justify-center gap-1.5 text-[13.5px] cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{vcBusy ? 'Đang tạo...' : 'Tạo mã ngay'}</span>
-            </button>
-          </div>
-        </div>
-      </form>
-
-      {/* Voucher List */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {(analytics.vouchers || []).map((vc: Voucher) => (
-          <div
-            key={vc.id}
-            className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition ${
-              vc.active ? 'border-[#E5E7EB] bg-white' : 'border-dashed border-[#D1D5DB] bg-[#FAFAFB] opacity-70'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-heading text-[17px] font-extrabold text-[#2F45C5]">{vc.code}</span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      vc.active ? 'bg-emerald-50 text-emerald-700' : 'bg-[#E5E7EB] text-[#596070]'
-                    }`}
-                  >
-                    {vc.active ? 'Đang hoạt động' : 'Tạm ngưng'}
-                  </span>
-                  {vc.memberOnly && (
-                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
-                      FitClub
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 font-heading text-[15px] font-bold text-[#141722]">{vc.title}</p>
-                <p className="text-[12.5px] text-[#596070]">{vc.description}</p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await api.updateAdminVoucher(vc.id, { active: !vc.active });
-                    await fetchAnalytics();
-                    notify(`Đã ${vc.active ? 'tạm ngưng' : 'kích hoạt lại'} mã ${vc.code}.`, 'info');
-                  }}
-                  className="rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-[12px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
-                >
-                  {vc.active ? 'Tạm dừng' : 'Bật lại'}
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await api.deleteAdminVoucher(vc.id);
-                    await fetchAnalytics();
-                    notify(`Đã xóa mã ${vc.code}.`, 'info');
-                  }}
-                  aria-label={`Xóa mã ${vc.code}`}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] text-[#8A92A6] hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
+      {editing && (
+        <Modal title="Giảm giá theo giờ" wide locked onClose={() => setEditing(false)}
+          footer={<><Button onClick={() => setEditing(false)}>Quay lại</Button><Button tone="primary" type="submit" form="flash-form" busy={busy}>Chạy trên trang chủ</Button></>}>
+          <form id="flash-form" onSubmit={save} className="space-y-4">
+            <Field label="Tên đợt giảm giá">{(props) => <input {...props} required minLength={3} maxLength={60} value={title} onChange={(event) => setTitle(event.target.value)} className={inputClass} />}</Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Giảm bao nhiêu phần trăm" hint="Từ 1 đến 70, tính trên giá đang bán">{(props) => <input {...props} required type="number" min={1} max={70} value={pct} onChange={(event) => setPct(event.target.value)} className={inputClass} />}</Field>
+              <Field label="Kết thúc lúc">{(props) => <input {...props} required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className={inputClass} />}</Field>
             </div>
-          </div>
-        ))}
-      </div>
+            <Field label={`Thêm sản phẩm (${ids.length}/${FLASH_LIMIT})`}>{(props) => <input {...props} type="search" disabled={ids.length >= FLASH_LIMIT} placeholder="Gõ tên hoặc mã sản phẩm" value={search} onChange={(event) => setSearch(event.target.value)} className={inputClass} />}</Field>
+            {words.length > 0 && (
+              <ul className="divide-y divide-[#EEF0F4] rounded-lg border border-[#E1E4EC]">
+                {found.map((product) => (
+                  <li key={product.id}>
+                    <button type="button" onClick={() => { setIds([...ids, product.id]); setSearch(''); }} className="flex min-h-14 w-full items-center gap-3 px-3 py-1.5 text-left text-[14.5px] font-medium hover:bg-[#F7F8FC] cursor-pointer">
+                      <img src={product.image} alt="" className="h-11 w-9 rounded object-cover" /><span className="flex-1">{product.name}</span><span className="price-num">{formatVnd(product.price)}</span><Plus className="h-4 w-4" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+                {!found.length && <li className="px-3 py-3 text-[14.5px] text-[#5C6274]">Không có sản phẩm còn hàng nào khớp.</li>}
+              </ul>
+            )}
+            <ul className="space-y-2">
+              {chosen(ids).map((product) => (
+                <li key={product.id} className="flex items-center gap-3 rounded-lg bg-[#F7F8FC] p-2 text-[14.5px]">
+                  <img src={product.image} alt="" className="h-14 w-11 rounded object-cover" />
+                  <span className="min-w-0 flex-1"><span className="block font-medium leading-snug">{product.name}</span>
+                    <span className="price-num"><s className="text-[#5C6274]">{formatVnd(product.price)}</s> còn <strong>{formatVnd(Math.max(1000, Math.round((product.price * (100 - (Number(pct) || 0))) / 100 / 1000) * 1000))}</strong></span></span>
+                  <button type="button" aria-label={`Bỏ ${product.name}`} onClick={() => setIds(ids.filter((id) => id !== product.id))} className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[#E6E8EF] cursor-pointer"><X className="h-4 w-4" /></button>
+                </li>
+              ))}
+            </ul>
+          </form>
+        </Modal>
+      )}
+      {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} notify={notify} />}
+    </Panel>
+  );
+}
+
+function CreateVoucher({ data, onClose }: { data: AdminData; onClose: () => void }) {
+  const { notify, reload } = data;
+  const [code, setCode] = useState('');
+  const [type, setType] = useState<Voucher['type']>('percent');
+  const [value, setValue] = useState('10');
+  const [minimum, setMinimum] = useState('299000');
+  const [memberOnly, setMemberOnly] = useState(false);
+  const [maxUses, setMaxUses] = useState('');
+  const [expires, setExpires] = useState('');
+  const [busy, setBusy] = useState(false);
+  const digits = (set: (text: string) => void) => (event: React.ChangeEvent<HTMLInputElement>) => set(event.target.value.replace(/\D/g, '').slice(0, 8));
+  const amount = Number(value) || 0;
+  const reward = type === 'freeship' ? 'được miễn phí giao hàng' : type === 'percent' ? `được giảm ${amount}%` : `được giảm ${formatVnd(amount)}`;
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (type === 'percent' && (amount < 1 || amount > 100)) return notify('Mức giảm từ 1 đến 100%.', 'warning');
+    if (type === 'fixed' && amount < 1000) return notify('Số tiền giảm từ 1.000đ.', 'warning');
+    // The code works until the end of the chosen day
+    const expiresAt = expires ? new Date(`${expires}T23:59:59`).toISOString() : undefined;
+    if (expiresAt && Date.parse(expiresAt) <= Date.now()) return notify('Ngày hết hạn đã qua.', 'warning');
+    setBusy(true);
+    try {
+      await api.createAdminVoucher({ code, type, value: amount, minSubtotal: Number(minimum) || 0, memberOnly, maxUses: Number(maxUses) || undefined, expiresAt });
+      await reload();
+      notify(`Mã ${code} đã dùng được.`);
+      onClose();
+    } catch (error) {
+      notify(errorText(error, 'Chưa tạo được mã.'), 'warning');
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Tạo mã giảm giá" locked onClose={onClose}
+      footer={<><Button onClick={onClose}>Quay lại</Button><Button tone="primary" type="submit" form="voucher-form" busy={busy} disabled={code.length < 3}>Tạo mã</Button></>}>
+      <form id="voucher-form" onSubmit={submit} className="space-y-4">
+        <Field label="Mã khách nhập" hint="Ít nhất 3 ký tự, chỉ gồm chữ không dấu và số. VD: TET2027">{(props) => <input {...props} autoFocus value={code} maxLength={20} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} className={inputClass} />}</Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Kiểu giảm">{(props) => (
+            <select {...props} value={type} onChange={(event) => { const next = event.target.value as Voucher['type']; setType(next); setValue(next === 'fixed' ? '30000' : '10'); }} className={inputClass}>
+              <option value="percent">Theo phần trăm</option><option value="fixed">Số tiền</option><option value="freeship">Miễn phí giao</option>
+            </select>
+          )}</Field>
+          {type !== 'freeship' && <Field label={type === 'percent' ? 'Giảm (%)' : 'Giảm (đ)'}>{(props) => <input {...props} inputMode="numeric" value={type === 'fixed' && value ? amount.toLocaleString('vi-VN') : value} onChange={digits(setValue)} className={`${inputClass} price-num`} />}</Field>}
+          <Field label="Cho đơn từ (đ)">{(props) => <input {...props} inputMode="numeric" value={minimum ? Number(minimum).toLocaleString('vi-VN') : ''} placeholder="0" onChange={digits(setMinimum)} className={`${inputClass} price-num`} />}</Field>
+          <Field label="Số lượt dùng" hint="Để trống là không giới hạn">{(props) => <input {...props} inputMode="numeric" value={maxUses} onChange={digits(setMaxUses)} className={`${inputClass} price-num`} />}</Field>
+          <Field label="Ngày hết hạn" hint="Để trống là không hết hạn">{(props) => <input {...props} type="date" value={expires} onChange={(event) => setExpires(event.target.value)} className={inputClass} />}</Field>
+        </div>
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px]"><input type="checkbox" checked={memberOnly} onChange={(event) => setMemberOnly(event.target.checked)} className="h-5 w-5 accent-[#2F45C5]" /> Chỉ khách có tài khoản dùng được</label>
+        <p className="rounded-lg bg-[#F1F3F7] px-3 py-2.5 text-[14.5px]">
+          {memberOnly ? 'Khách có tài khoản' : 'Khách'} nhập <strong>{code || '...'}</strong> {reward}{Number(minimum) > 0 && ` cho đơn từ ${formatVnd(Number(minimum))}`}.
+        </p>
+      </form>
+    </Modal>
+  );
+}
+
+export function AdminVouchersTab({ data }: { data: AdminData }) {
+  const { analytics, notify, reload } = data;
+  const [creating, setCreating] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const vouchers = (analytics.vouchers || []) as Voucher[];
+  const ended = (voucher: Voucher) => Boolean((voucher.expiresAt && Date.parse(voucher.expiresAt) <= Date.now()) || (voucher.maxUses && (voucher.usedCount || 0) >= voucher.maxUses));
+  const toggle = async (voucher: Voucher) => {
+    try {
+      await api.updateAdminVoucher(voucher.id, { active: !voucher.active });
+      await reload();
+      notify(voucher.active ? `Đã tạm dừng mã ${voucher.code}.` : `Mã ${voucher.code} dùng lại được.`);
+    } catch (error) { notify(errorText(error, 'Chưa đổi được mã này.'), 'warning'); }
+  };
+  return (
+    <div className="space-y-5">
+      <PageHead title="Khuyến mãi" />
+      <FlashSale data={data} />
+      <Panel title="Mã giảm giá" hint="Khách nhập mã ở bước thanh toán." action={<Button tone="primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> Tạo mã</Button>}>
+        {!vouchers.length && <EmptyState title="Chưa có mã giảm giá nào" />}
+        <ul className="divide-y divide-[#E6E8EF]">
+          {vouchers.map((voucher) => (
+            <li key={voucher.id} className="flex flex-col gap-3 py-4 text-[14.5px] first:pt-0 last:pb-0 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2"><strong className="font-heading text-[16px]">{voucher.code}</strong>
+                  {ended(voucher) ? <Badge>Đã hết hạn hoặc hết lượt</Badge> : voucher.active ? <Badge tone="green">Đang dùng được</Badge> : <Badge>Tạm dừng</Badge>}
+                  {voucher.memberOnly && <Badge tone="blue">Khách có tài khoản</Badge>}</p>
+                <p className="mt-0.5">{voucher.title}. <span className="text-[#5C6274]">{voucher.description}</span></p>
+                <p className="text-[13.5px] text-[#5C6274]">
+                  Đã dùng {voucher.usedCount || 0}{voucher.maxUses ? `/${voucher.maxUses}` : ''} lượt{voucher.expiresAt ? `, hết hạn ${formatDateVi(voucher.expiresAt)}` : ''}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button onClick={() => toggle(voucher)} disabled={ended(voucher)}>{voucher.active ? 'Tạm dừng' : 'Dùng lại'}</Button>
+                <Button onClick={() => setConfirm({
+                  title: `Xóa mã ${voucher.code}?`, body: 'Khách đang giữ mã này sẽ không dùng được nữa. Nếu chỉ muốn ngưng một thời gian, hãy bấm Tạm dừng.', confirmLabel: 'Xóa mã', danger: true,
+                  action: async () => { await api.deleteAdminVoucher(voucher.id); await reload(); notify(`Đã xóa mã ${voucher.code}.`); },
+                })}>Xóa</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      {creating && <CreateVoucher data={data} onClose={() => setCreating(false)} />}
+      {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} notify={notify} />}
     </div>
   );
 }

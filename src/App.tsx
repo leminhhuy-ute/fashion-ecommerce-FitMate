@@ -71,13 +71,13 @@ const PAGE_TITLES: Record<string, string> = {
   '/checkout': 'Thanh toán',
   '/orders': 'Tra cứu đơn hàng và đổi size',
   '/account': 'Tài khoản FitClub',
-  '/admin': 'Quản trị',
+  '/admin': 'Trang làm việc',
 };
 
 function pageTitle(pathname: string, search: string) {
   if (pathname === '/') return 'FitMate — Thời trang nam và nữ';
   const params = new URLSearchParams(search);
-  let title = PAGE_TITLES[pathname.replace(/\/$/, '')];
+  let title = PAGE_TITLES[pathname.startsWith('/admin/') ? '/admin' : pathname.replace(/\/$/, '')];
   if (pathname === '/shop') {
     const query = params.get('q');
     const audience = { nam: 'Thời trang nam', nu: 'Thời trang nữ', unisex: 'Thời trang unisex' }[params.get('gender') || ''];
@@ -114,8 +114,10 @@ function ToastOverlay() {
   const { toasts, cartOpen } = useApp();
   const { pathname } = useLocation();
   if (!toasts.length || pathname === '/checkout') return null;
+  // In the back office the bottom of the screen holds the save and confirm buttons, so messages sit at the top
+  const admin = pathname.startsWith('/admin');
   return (
-    <div className={`pointer-events-none fixed right-4 z-[70] flex max-w-[calc(100vw-2rem)] flex-col gap-2 sm:max-w-sm ${cartOpen ? 'bottom-46 sm:bottom-40' : 'bottom-22'}`}>
+    <div className={`pointer-events-none fixed right-4 z-[70] flex max-w-[calc(100vw-2rem)] flex-col gap-2 sm:max-w-sm ${admin ? 'top-16 lg:top-4' : cartOpen ? 'bottom-46 sm:bottom-40' : 'bottom-22'}`}>
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -140,6 +142,19 @@ function StorefrontLayout() {
   const { lang, setCartOpen } = useApp();
   const checkout = pathname === '/checkout';
   const vi = lang === 'vi';
+  // The back office is a workplace of its own: no shop menu, footer or floating buttons around it
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return (
+      <>
+        <ScrollToTop />
+        <StorefrontMetadata />
+        <Suspense fallback={<PageSkeleton />}>
+          <Routes><Route path="/admin/*" element={<AdminPage />} /></Routes>
+        </Suspense>
+        <ToastOverlay />
+      </>
+    );
+  }
   return (
         <div className="relative flex min-h-screen flex-col bg-white text-[#141722]">
           <ScrollToTop />
@@ -181,13 +196,12 @@ function StorefrontLayout() {
                 <Route path="/cart" element={<Navigate to="/checkout" replace />} />
                 <Route path="/orders" element={<OrdersPage />} />
                 <Route path="/account" element={<AccountPage />} />
-                <Route path="/admin" element={<AdminPage />} />
-                <Route path="*" element={<NotFoundPage />} />
+                                <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>
           </main>
-          {!checkout && !pathname.startsWith('/product/') && !pathname.startsWith('/3d-view') && !pathname.startsWith('/admin') && <HolidaySnowfall />}
-          {!checkout && !pathname.startsWith('/admin') && <SettledSnow />}
+          {!checkout && !pathname.startsWith('/product/') && !pathname.startsWith('/3d-view') && <HolidaySnowfall />}
+          {!checkout && <SettledSnow />}
           {!checkout && <><Footer /><MobileBottomNav /></>}
           <CartDrawer />
           <BundlePicker />
@@ -199,7 +213,7 @@ function StorefrontLayout() {
           <AuthModal />
           <HybridAssistantDrawer />
           {/* One floating stack (support + back-to-top) instead of separate buttons that overlapped */}
-          {!checkout && !pathname.startsWith('/admin') && <FloatingSupportWidget />}
+          {!checkout && <FloatingSupportWidget />}
           <ToastOverlay />
         </div>
   );

@@ -267,7 +267,7 @@ export function AccountPage() {
                 className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13.5px] font-bold text-[#2F45C5] hover:bg-[#EEF3FF]"
               >
                 <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>{user.role === 'admin' ? 'Seller Center (Admin)' : 'Vận hành Kho Online (Staff)'}</span>
+                <span>{user.role === 'admin' ? 'Trang quản trị' : 'Trang nhân viên'}</span>
               </Link>
             )}
 
