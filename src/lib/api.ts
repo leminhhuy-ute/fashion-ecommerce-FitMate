@@ -1,5 +1,7 @@
 import { getStorefrontAttribution } from './attribution';
-import type { CartItem, Order, Product, StaffAccount, Voucher } from '../types';
+import type {
+  AdminAffiliateView, AffiliateBank, AffiliatePartner, AffiliateSettings, AffiliateView, CartItem, Order, Product, StaffAccount, Voucher,
+} from '../types';
 
 // FitMate 5.0 — Frontend API Client & On-Device Image Analyzer
 
@@ -65,12 +67,12 @@ export function setStoredAuthToken(token: string | null) {
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const token = getStoredAuthToken();
   const res = await fetch(url, {
+    ...options,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options?.headers || {}),
     },
-    ...options,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -80,6 +82,9 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   }
   return data as T;
 }
+
+/** How well each product combines with the shopper's closet, by product id. */
+export type OutfitScores = Record<string, { S: number; newOutfitsCount: number }>;
 
 export interface TransferDetails {
   mode: 'live' | 'demo';
@@ -101,6 +106,11 @@ export const api = {
     request<any>('/api/auth/oauth-demo', { method: 'POST', body: JSON.stringify({ provider }) }),
   forgotPassword: (identifier: string) =>
     request<any>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
+  resetPassword: (token: string, newPassword: string) =>
+    request<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    }),
   logout: () => request<any>('/api/auth/logout', { method: 'POST' }),
   changePassword: (payload: { currentPassword: string; newPassword: string }) =>
     request<{ ok: boolean; message: string }>('/api/auth/change-password', {
@@ -154,7 +164,8 @@ export const api = {
     request<{ products: Product[] }>('/api/products/recommendations', {
       method: 'POST', body: JSON.stringify({ productIds }),
     }),
-  getProducts: (outfitValue = true) => request<{ products: any[] }>(`/api/products?outfitValue=${outfitValue}`),
+  getProducts: () => request<{ products: any[] }>('/api/products?outfitValue=false'),
+  getOutfitScores: () => request<{ scores: OutfitScores }>('/api/products/outfit-scores'),
   getProduct: (id: string) => request<any>(`/api/products/${id}`),
   addProductReview: (
     id: string,
@@ -324,7 +335,10 @@ export const api = {
       `/api/geo/search?${new URLSearchParams({ street, wardCode })}`),
   getStreetAt: (lat: number, lng: number) =>
     request<{ street: string }>(`/api/geo/reverse?${new URLSearchParams({ lat: String(lat), lng: String(lng) })}`),
-  createOrder: (payload: any) => request<any>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }),
+  createOrder: (payload: any, idempotencyKey: string) =>
+    request<any>('/api/orders', {
+      method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(payload),
+    }),
   initSandboxPayment: (payload: { provider: 'VNPAY' | 'MOMO'; amount: number; orderMemo: string }) =>
     request<{
       sessionId: string;
@@ -409,6 +423,35 @@ export const api = {
         body: JSON.stringify({ discountPct }),
       }
     ),
+  recordAffiliateClick: (payload: { code: string; sessionId: string; productId?: string; subId?: string }) =>
+    request<{ clickId: string | null; days?: number }>('/api/affiliate/click', { method: 'POST', body: JSON.stringify(payload) }),
+  getAffiliate: () => request<AffiliateView>('/api/affiliate'),
+  joinAffiliate: (payload: { channel: string; bank: AffiliateBank; acceptTerms: boolean }) =>
+    request<AffiliateView>('/api/affiliate/join', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAffiliateBank: (bank: AffiliateBank) =>
+    request<AffiliateView>('/api/affiliate/bank', { method: 'PUT', body: JSON.stringify(bank) }),
+  requestAffiliatePayout: () => request<AffiliateView>('/api/affiliate/payouts', { method: 'POST' }),
+  getAdminAffiliate: () => request<AdminAffiliateView>('/api/admin/affiliate'),
+  updateAdminAffiliateSettings: (payload: Omit<AffiliateSettings, 'xtra'>) =>
+    request<AdminAffiliateView>('/api/admin/affiliate/settings', { method: 'PATCH', body: JSON.stringify(payload) }),
+  updateAdminAffiliatePartner: (
+    id: string,
+    payload: { status: AffiliatePartner['status']; note?: string }
+  ) =>
+    request<AdminAffiliateView>(`/api/admin/affiliate/partners/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  setAdminAffiliateXtra: (productId: string, pct: number) =>
+    request<AdminAffiliateView>(`/api/admin/affiliate/xtra/${encodeURIComponent(productId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ pct }),
+    }),
+  resolveAdminAffiliatePayout: (id: string, payload: { decision: 'paid' | 'rejected'; note: string }) =>
+    request<AdminAffiliateView>(`/api/admin/affiliate/payouts/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getAdminProducts: () => request<{ products: Product[] }>('/api/admin/products'),
   setProductSelling: (id: string, selling: boolean) =>
     request<{ product: Product }>(`/api/admin/products/${encodeURIComponent(id)}/selling`, {

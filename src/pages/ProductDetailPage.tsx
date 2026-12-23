@@ -126,19 +126,18 @@ export function ProductDetailPage() {
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoTimeLabel, setVideoTimeLabel] = useState('0:00');
 
-  const [heightCm, setHeightCm] = useState(profile?.measurements?.heightCm || 172);
-  const [weightKg, setWeightKg] = useState(profile?.measurements?.weightKg || 64);
-  const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed'>(
-    profile?.measurements?.fitPreference || 'relaxed'
+  const [heightCm, setHeightCm] = useState<number | null>(profile?.measurements?.heightCm || null);
+  const [weightKg, setWeightKg] = useState<number | null>(profile?.measurements?.weightKg || null);
+  const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed' | null>(
+    profile?.measurements?.fitPreference || null
   );
 
   // Opening the page directly renders it before the saved measurements have loaded
   const saved = profile?.measurements;
   useEffect(() => {
-    if (!saved) return;
-    if (saved.heightCm) setHeightCm(saved.heightCm);
-    if (saved.weightKg) setWeightKg(saved.weightKg);
-    if (saved.fitPreference) setFitPref(saved.fitPreference);
+    setHeightCm(saved?.heightCm || null);
+    setWeightKg(saved?.weightKg || null);
+    setFitPref(saved?.fitPreference || null);
   }, [saved?.heightCm, saved?.weightKg, saved?.fitPreference]);
 
   useEffect(() => {
@@ -772,6 +771,7 @@ export function ProductDetailPage() {
                     onClick={() => {
                       const url = new URL('/product/' + encodeURIComponent(product.id), window.location.origin);
                       if (activeColorOpt && product.colorOptions?.length) url.searchParams.set('color', activeColorOpt.slug);
+                      if (user?.affiliateCode) url.searchParams.set('aff', user.affiliateCode);
                       if (navigator.share) {
                         navigator.share({ title: product.name, url: url.href }).catch(() => {});
                       } else {
@@ -782,7 +782,7 @@ export function ProductDetailPage() {
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#FAFAFB] px-3 py-1 text-[12px] font-bold text-[#141722] hover:border-[#141722] transition cursor-pointer"
                   >
                     <Share2 className="h-3.5 w-3.5" />
-                    <span>{vi ? 'Chia sẻ' : 'Share'}</span>
+                    <span>{user?.affiliateCode ? (vi ? 'Chia sẻ link tiếp thị' : 'Share affiliate link') : vi ? 'Chia sẻ' : 'Share'}</span>
                   </button>
                 </div>
               </div>
@@ -949,7 +949,7 @@ export function ProductDetailPage() {
               {/* Inline Back-in-Stock Notification Box */}
               <div className="mt-3 space-y-2">
                 <SizeMeasurements product={product} vi={vi} />
-                {sizeAdvice && (
+                {sizeAdvice && heightCm && weightKg && (
                   <p className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-2.5 text-sm">
                     {vi ? 'Gợi ý theo số đo' : 'Suggested size'} {heightCm} cm · {weightKg} kg
                     <strong className="ml-2">Size {sizeAdvice.recommendedSize}</strong>
@@ -1183,7 +1183,11 @@ export function ProductDetailPage() {
                     {vi ? 'GỢI Ý PHỐI ĐỒ THÔNG MINH' : 'STYLING VERSATILITY'}
                   </span>
                   <h2 className="mt-1 font-heading text-[18px] font-extrabold text-[#141722]">
-                    {outfitValue.newOutfitsCount > 0
+                    {outfitValue.newOutfitsCount > 0 && !user
+                      ? vi
+                        ? `Dễ dàng phối thành ${outfitValue.newOutfitsCount} bộ với các món cơ bản`
+                        : `Pairs effortlessly into ${outfitValue.newOutfitsCount} outfits with everyday basics`
+                      : outfitValue.newOutfitsCount > 0
                       ? vi
                         ? `Dễ dàng phối thành ${outfitValue.newOutfitsCount} bộ trang phục cùng Tủ đồ của bạn`
                         : `Pairs effortlessly into ${outfitValue.newOutfitsCount} outfits with your closet`
@@ -1449,7 +1453,7 @@ export function ProductDetailPage() {
           setWeightKg(w);
           setFitPref(fp);
           setSizeError(null);
-          notify(`Đã chọn Size ${sz} phù hợp với số đo ${h}cm · ${w}kg`);
+          notify(h && w ? `Đã chọn Size ${sz} phù hợp với số đo ${h}cm · ${w}kg` : `Đã chọn Size ${sz}`);
         }}
       />
 

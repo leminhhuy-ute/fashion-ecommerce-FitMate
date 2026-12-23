@@ -445,7 +445,7 @@ export function AuthModal() {
             <div>
               <h3 className="font-heading text-[17px] font-bold text-[#222637]">Khôi phục mật khẩu</h3>
               <p className="mt-1 text-[13px] text-[#5A6075]">
-                Nhập Email hoặc Số điện thoại đã đăng ký để nhận hướng dẫn đặt lại mật khẩu.
+                Nhập Email hoặc Số điện thoại đã đăng ký để nhận link đặt lại mật khẩu qua email.
               </p>
             </div>
 
@@ -462,7 +462,7 @@ export function AuthModal() {
               disabled={submitting}
               className="btn-primary w-full text-[14.5px] cursor-pointer"
             >
-              {submitting ? 'Đang gửi...' : 'Gửi mã khôi phục'}
+              {submitting ? 'Đang gửi...' : 'Gửi link đặt lại mật khẩu'}
             </button>
 
             <button

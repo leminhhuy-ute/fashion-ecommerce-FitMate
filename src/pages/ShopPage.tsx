@@ -28,7 +28,7 @@ export function ShopPage() {
   const { pathname, search, key: locationKey } = useLocation();
   const navigationType = useNavigationType();
   const collection = Object.hasOwn(collections, pathname) ? collections[pathname] : undefined;
-  const { products, loading, wishlistIds, lang, setProfileModalOpen } = useApp();
+  const { products, outfitScores, loadOutfitScores, loading, wishlistIds, lang, user, setProfileModalOpen } = useApp();
   const vi = lang === 'vi';
   const [smart, setSmart] = useState<{ query: string; ids: string[] | null; chips: string[] } | null>(null);
 
@@ -128,6 +128,13 @@ export function ShopPage() {
   useDismiss(drawerOpen, () => setDrawerOpen(false));
 
   // Scroll restoration when returning to /shop from a product detail page
+  const sortsByOutfit = sortBy === 'balanced' || sortBy === 'outfitValue';
+  useEffect(() => {
+    if (sortsByOutfit) loadOutfitScores();
+  }, [sortsByOutfit, loadOutfitScores]);
+  // Wait for the scores, so the products don't change places right after they appear
+  const listPending = loading || (sortsByOutfit && !outfitScores);
+
   useEffect(() => {
     const savedScroll = Number(sessionStorage.getItem('fitmate_shop_scroll') || 0);
     if (navigationType === 'POP' && saved.url && savedScroll > 120) {
@@ -339,7 +346,7 @@ export function ShopPage() {
       list = [...list].sort(
         (a, b) =>
           (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) ||
-          (b.outfitValue?.ranking?.S || 0) - (a.outfitValue?.ranking?.S || 0)
+          (outfitScores?.[b.id]?.S || 0) - (outfitScores?.[a.id]?.S || 0)
       );
     } else if (sortBy === 'newest') {
       list = [...list].sort((a, b) => catalogDate(b) - catalogDate(a));
@@ -349,7 +356,7 @@ export function ShopPage() {
       list = [...list].sort(
         (a, b) =>
           (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0) ||
-          (b.outfitValue?.newOutfitsCount || 0) - (a.outfitValue?.newOutfitsCount || 0)
+          (outfitScores?.[b.id]?.newOutfitsCount || 0) - (outfitScores?.[a.id]?.newOutfitsCount || 0)
       );
     } else if (sortBy === 'priceAsc') {
       list = [...list].sort((a, b) => a.price - b.price);
@@ -360,6 +367,7 @@ export function ShopPage() {
     return list;
   }, [
     products,
+    outfitScores,
     query,
     smartMatchIds,
     collection,
@@ -838,7 +846,7 @@ export function ShopPage() {
             className="h-10 max-w-full rounded-full border border-[#D1D5DB] bg-white px-3 text-xs font-semibold text-[#141722] sm:px-4 sm:text-[13px] focus:border-[#141722] focus:outline-none"
           >
             <option value="balanced">{vi ? 'Đề xuất nổi bật' : 'Featured'}</option>
-            <option value="personalFit">{vi ? 'Hợp dáng & tông da tôi nhất' : 'Best Match for My Body'}</option>
+            {user && <option value="personalFit">{vi ? 'Hợp dáng & tông da tôi nhất' : 'Best Match for My Body'}</option>}
             <option value="newest">{vi ? 'Mới nhất' : 'Newest'}</option>
             <option value="bestseller">{vi ? 'Bán chạy nhất' : 'Best Selling'}</option>
             <option value="outfitValue">{vi ? 'Dễ phối đồ nhất' : 'Most Versatile'}</option>
@@ -942,8 +950,8 @@ export function ShopPage() {
         </aside>
 
         <div className="lg:col-span-9">
-          {filtered.length === 0 ? (
-            loading || smartPending ? (
+          {listPending || filtered.length === 0 ? (
+            listPending || smartPending ? (
               <p role="status" className="py-16 text-center text-[14.5px] text-[#5A6075]">
                 {vi ? 'Đang tìm sản phẩm…' : 'Searching…'}
               </p>

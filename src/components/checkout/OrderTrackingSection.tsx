@@ -724,7 +724,7 @@ export function OrderTrackingSection({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF3FF] px-2.5 py-0.5 text-[11px] font-extrabold text-[#2F45C5]">
                     <Mail className="h-3 w-3" />
-                    EMAIL XÁC NHẬN ĐƠN HÀNG ({activeEmailPreview.transport === 'resend' ? 'Resend Live' : 'Hộp thư FitMate Outbox'})
+                    EMAIL XÁC NHẬN ĐƠN HÀNG ({activeEmailPreview.status === 'sent_live' ? 'Đã gửi' : 'Bản xem trước'})
                   </span>
                 </div>
                 <h3 className="mt-1 font-heading text-[16px] font-extrabold text-[#141722] truncate">

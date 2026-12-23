@@ -1,4 +1,5 @@
 import { getStorefrontAttribution } from '../lib/attribution';
+import { getAffiliateClickId } from '../lib/affiliate';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -15,6 +16,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { api, formatVnd, type CheckoutQuote } from '../lib/api';
+import { clearCheckoutKey, getCheckoutKey } from '../lib/checkoutKey';
 import { useApp } from '../context/AppContext';
 import { BankTransferPanel, isAwaitingTransfer } from '../components/checkout/BankTransferPanel';
 import { SandboxPaymentGatewayModal } from '../components/checkout/SandboxPaymentGatewayModal';
@@ -164,7 +166,7 @@ export function CheckoutPage() {
     setSubmitting(true);
     setServerError(null);
     try {
-      const res = await api.createOrder({
+      const purchase = {
         customer: { name: customerName, phone, email },
         delivery: {
           wardCode: address.wardCode,
@@ -172,18 +174,24 @@ export function CheckoutPage() {
           note: deliveryNote,
           ...(address.pin?.confirmed ? { lat: address.pin.lat, lng: address.pin.lng } : {}),
         },
-        expectedTotal: total,
-        attribution: getStorefrontAttribution(),
-        items: cart,
         paymentMethod,
-        ...(transactionRef ? { transactionRef } : {}),
         promoCode,
-            usePoints: pointsUsed,
         giftWrap,
         giftMessage: giftWrap ? giftMessage : '',
         vatInvoice: wantVat ? { companyName: vatCompany, taxId: vatTaxId, email: vatEmail || email } : null,
+      };
+      const lines = cart.map(({ productId, size, quantity, colorSlug, color }) => [productId, size, quantity, colorSlug, color]);
+      const res = await api.createOrder({
+        ...purchase,
+        items: cart,
+        expectedTotal: total,
+        attribution: getStorefrontAttribution(),
+        affiliateClickId: getAffiliateClickId(),
+        ...(transactionRef ? { transactionRef } : {}),
+        usePoints: pointsUsed,
         source: cart[0]?.source || 'storefront',
-      });
+      }, getCheckoutKey([user?.id, purchase, lines]));
+      clearCheckoutKey();
       setQrModalOpen(false);
       setPlacedOrder(res.order);
       clearCart();

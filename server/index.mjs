@@ -8,7 +8,12 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   loadDb,
+  loadDbCopy,
   saveDb,
+  runInTransaction,
+  findIdempotentOrder,
+  rememberIdempotentOrder,
+  StorageUnavailableError,
   resetDb,
   withDbTransaction,
   getStorageInfo,
@@ -19,6 +24,10 @@ import {
   checkSqliteRateLimit,
   recordStorefrontEvent,
   getStorefrontFunnel,
+  recordAffiliateClick,
+  findAffiliateClick,
+  countAffiliateClicks,
+  listAffiliateClicks,
   getEmailsFromOutbox,
   listOutfitPolls,
   getOutfitPollById,
@@ -27,10 +36,18 @@ import {
   hashPassword,
   verifyPassword,
 } from './data/store.mjs';
-import { sendOrderConfirmationEmail } from './services/mailer.mjs';
+import {
+  canSendEmail, findResetUser, orderConfirmationEmail, orderUpdateEmail, passwordResetEmail, reportEmailStatus, sendInBackground,
+} from './services/mailer.mjs';
 import { resolveDelivery, innerWardFromText, findWard, HCM_PROVINCE_CODE } from './services/deliveryZones.mjs';
+import { parseVnPhone } from './services/phone.mjs';
 import { DEMO_MODE } from './services/runtime.mjs';
 import { bankTransfer, demoPayments, isCashOnDelivery, transferDetails } from './services/payments.mjs';
+import { startBackups } from './services/backup.mjs';
+import {
+  CLICK_DAYS, activePartner, affiliateProgram, affiliateTodo, cleanSubId, commissionStatus, findPartner, joinProgram, orderCommission,
+  partnerCommissions, partnerPayouts, partnerSummary, requestPayout, resolvePayout, setXtra, updateBank, updatePartner, updateSettings,
+} from './services/affiliate.mjs';
 import { searchStreet, streetAt } from './services/geocoder.mjs';
 import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS, INITIAL_PROFILE } from './data/seedData.mjs';
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
@@ -103,6 +120,56 @@ function createRateLimiter({ max = 60, windowMs = 60_000, keyPrefix = 'api', key
 
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
+
+// Unreadable data stops the shop with a clear message. Nothing is written, so the data can still be repaired.
+app.use(['/api', '/sitemap.xml'], (_req, res, next) => {
+  try {
+    loadDb();
+  } catch (error) {
+    if (!(error instanceof StorageUnavailableError)) return next(error);
+    console.error(error.message);
+    return res.status(503).json({
+      error: 'Cửa hàng đang tạm dừng để bảo vệ dữ liệu. Vui lòng quay lại sau.', code: error.code,
+    });
+  }
+  next();
+});
+
+// Every route that changes data runs in one SQL transaction: it reads current data, no other server process can
+// save in between, and an error undoes all of it. The answer leaves only after the data is committed.
+// Async routes are left out, because a transaction must not stay open while waiting on another service.
+for (const method of ['post', 'put', 'patch', 'delete']) {
+  const register = app[method].bind(app);
+  app[method] = (route, ...handlers) => {
+    const handler = handlers.pop();
+    const isAsync = handler.constructor.name === 'AsyncFunction';
+    return register(route, ...handlers, isAsync ? handler : inTransaction(handler));
+  };
+}
+
+// Emails written by the route that is running. They leave only once its changes are committed.
+let outgoingEmails = [];
+
+function inTransaction(handler) {
+  return (req, res, next) => {
+    const sendJson = res.json;
+    let reply = null;
+    outgoingEmails = [];
+    res.json = (body) => {
+      reply = { body };
+      return res;
+    };
+    try {
+      runInTransaction(() => handler(req, res, (error) => { throw error; }));
+    } catch (error) {
+      res.json = sendJson;
+      return next(error);
+    }
+    res.json = sendJson;
+    sendInBackground(outgoingEmails);
+    if (reply) res.json(reply.body);
+  };
+}
 // Every page load asks /me who is signed in, so it must not use up the limit that protects sign-in
 const authLimiter = createRateLimiter({ max: 60, windowMs: 60_000, keyPrefix: 'auth' });
 const sessionLimiter = createRateLimiter({ max: 600, windowMs: 60_000, keyPrefix: 'auth-me' });
@@ -125,8 +192,9 @@ const orderWriteLimiter = createRateLimiter({ max: 80, windowMs: 60_000, keyPref
 app.use('/api/orders', (req, res, next) =>
   ((req.method === 'GET' && req.path === '/') || req.path === '/quote' ? orderReadLimiter : orderWriteLimiter)(req, res, next));
 
-// Cost price (giá vốn) is internal: remove it from every /api response unless the caller is staff/admin.
-const INTERNAL_PRODUCT_KEYS = new Set(['costPrice']);
+// Cost price (giá vốn) and the commission on an order are internal: remove them from every /api response unless the
+// caller is staff/admin.
+const INTERNAL_PRODUCT_KEYS = new Set(['costPrice', 'affiliate']);
 function stripInternalFields(value, depth = 0) {
   if (depth > 12 || value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((item) => stripInternalFields(item, depth + 1));
@@ -149,6 +217,9 @@ app.use('/api', (req, res, next) => {
 });
 
 const siteOrigin = new URL(process.env.FITMATE_SITE_URL || DEFAULT_SITE_ORIGIN).origin;
+// Links in emails. A shop running on this computer links to itself, not to the live site.
+const isLocalRun = !process.env.FITMATE_SITE_URL && process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'production';
+const emailSiteUrl = !isLocalRun ? siteOrigin : `http://localhost:${process.env.SERVE_DIST === '1' ? PORT : 5173}`;
 const checkoutPolicy = {
   freeShippingThreshold: 399000,
   standardShippingFee: 25000,
@@ -303,13 +374,17 @@ function pushNotification(db, { userId = 'all', type = 'promo', title, body, lin
   }).slice(0, 3000);
 }
 
-// Only the account that placed the order hears about it. Guests have no inbox, so nothing is sent for their orders.
+// The account that placed the order sees it under the bell. News about an order also goes to the email on that order,
+// which is the only way to reach a guest.
 function notifyBuyer(db, record, message) {
   if (record?.userId) pushNotification(db, { ...message, userId: record.userId });
+  if (message.type !== 'order') return;
+  const order = record.orderId ? db.orders.find((entry) => entry.id === record.orderId) : record;
+  if (order?.customer?.email) outgoingEmails.push(orderUpdateEmail(order, message, emailSiteUrl));
 }
 
 function normalizePhone(p) {
-  return String(p || '').replace(/\D+/g, '');
+  return parseVnPhone(p) || String(p || '').replace(/\D+/g, '');
 }
 
 function canUserAccessOrder(user, order) {
@@ -342,22 +417,24 @@ app.get('/api/auth/me', (req, res) => {
   const user = getAuthUser(req, db);
   if (!user) return res.json({ user: null });
   const userState = getUserState(db, user);
-  return res.json({ user: sanitizeUser(user), credits: userState.credits });
+  const partner = findPartner(db, user.id);
+  const affiliateCode = partner && activePartner(db, partner.code) ? partner.code : undefined;
+  return res.json({ user: { ...sanitizeUser(user), affiliateCode }, credits: userState.credits });
 });
 
 app.post('/api/auth/register', (req, res) => {
   const db = loadDb();
   const { name, phone, email, password, acceptPrivacy } = req.body || {};
   const cleanName = String(name || '').trim();
-  const cleanPhone = String(phone || '').replace(/\s+/g, '');
+  const cleanPhone = parseVnPhone(phone);
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanPass = String(password || '');
 
   if (cleanName.length < 2) {
     return res.status(400).json({ error: 'Vui lòng nhập họ và tên (tối thiểu 2 ký tự).' });
   }
-  if (!/^[0-9+]{9,12}$/.test(cleanPhone)) {
-    return res.status(400).json({ error: 'Số điện thoại không hợp lệ (cần 9–11 chữ số).' });
+  if (!cleanPhone) {
+    return res.status(400).json({ error: 'Số điện thoại không hợp lệ. Vui lòng nhập số Việt Nam, ví dụ 0901234567 hoặc +84901234567.' });
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return res.status(400).json({ error: 'Địa chỉ email không hợp lệ.' });
@@ -370,13 +447,13 @@ app.post('/api/auth/register', (req, res) => {
   }
 
   db.users = db.users || [];
-  const exists = db.users.find((u) => u.email.toLowerCase() === cleanEmail || u.phone === cleanPhone);
+  const exists = db.users.find((u) => u.email.toLowerCase() === cleanEmail || normalizePhone(u.phone) === cleanPhone);
   if (exists) {
     return res.status(409).json({ error: 'Email hoặc số điện thoại này đã được đăng ký. Bạn hãy đăng nhập nhé!' });
   }
 
   const newUser = {
-    id: `usr-${Date.now().toString(36)}`,
+    id: `usr-${crypto.randomUUID().slice(0, 12)}`,
     name: cleanName,
     email: cleanEmail,
     phone: cleanPhone,
@@ -412,7 +489,7 @@ app.post('/api/auth/login', (req, res) => {
   const db = loadDb();
   const { identifier, password } = req.body || {};
   const idClean = String(identifier || '').trim().toLowerCase();
-  const phoneClean = idClean.replace(/\s+/g, '');
+  const phoneClean = parseVnPhone(idClean);
   const pass = String(password || '');
 
   if (!idClean || !pass) {
@@ -420,7 +497,7 @@ app.post('/api/auth/login', (req, res) => {
   }
 
   const user = (db.users || []).find(
-    (u) => u.email.toLowerCase() === idClean || u.phone.replace(/\s+/g, '') === phoneClean
+    (u) => u.email.toLowerCase() === idClean || (phoneClean && normalizePhone(u.phone) === phoneClean)
   );
   if (!user || !verifyPassword(pass, user.passwordHash)) {
     return res.status(401).json({ error: 'Email/SĐT hoặc mật khẩu chưa chính xác.' });
@@ -468,10 +545,35 @@ app.post('/api/auth/forgot-password', (req, res) => {
   if (!identifier) {
     return res.status(400).json({ error: 'Vui lòng nhập Email hoặc Số điện thoại đã đăng ký.' });
   }
+  if (!canSendEmail()) {
+    return res.status(503).json({
+      error: 'Cửa hàng chưa bật khôi phục mật khẩu qua email. Vui lòng gọi 1900 27 27 37 để được hỗ trợ.', code: 'EMAIL_OFF',
+    });
+  }
+  const phone = parseVnPhone(identifier);
+  const user = (loadDb().users || []).find((entry) =>
+    entry.email.toLowerCase() === identifier.toLowerCase() || (phone && normalizePhone(entry.phone) === phone));
+  if (user && !user.locked) outgoingEmails.push(passwordResetEmail(user, emailSiteUrl));
+  // The same answer either way, so nobody can find out who has an account
   return res.json({
     ok: true,
-    message: `Nếu "${identifier.slice(0, 80)}" đã đăng ký, hướng dẫn khôi phục mật khẩu sẽ được gửi tới bạn.`,
+    message: `Nếu "${identifier.slice(0, 80)}" đã đăng ký, link đặt lại mật khẩu sẽ tới email của tài khoản trong vài phút. Bạn nhớ xem cả mục Thư rác.`,
   });
+});
+
+app.post('/api/auth/reset-password', (req, res) => {
+  const db = loadDb();
+  const newPassword = String(req.body?.newPassword || '');
+  if (newPassword.length < 8) return res.status(400).json({ error: 'Mật khẩu mới cần tối thiểu 8 ký tự.' });
+  const user = findResetUser(db.users || [], req.body?.token);
+  if (!user) {
+    return res.status(400).json({ error: 'Link đặt lại mật khẩu không đúng, đã dùng hoặc đã hết hạn. Bạn hãy yêu cầu link mới.', code: 'RESET_LINK_INVALID' });
+  }
+  user.passwordHash = hashPassword(newPassword);
+  user.mustChangePassword = false;
+  endSessions(db, user.id);
+  saveDb(db);
+  return res.json({ ok: true, message: 'Đã đổi mật khẩu. Bạn hãy đăng nhập bằng mật khẩu mới.' });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -530,9 +632,22 @@ app.get('/api/products', (req, res) => {
     totalStock: getTotalStock(p),
     inStock: isInStock(p),
     personalFit: computePersonalFitScore(p, udb.profile),
-    outfitValue: includeOutfitValue ? computeOutfitValue(p, udb.closet, udb.profile) : undefined,
+    outfitValue: includeOutfitValue ? computeOutfitValue(p, udb.stylingItems, udb.profile) : undefined,
   }));
   res.json({ products: enriched });
+});
+
+// How each product combines with the shopper's closet: only what sorting the shop needs. The ideas themselves
+// are on the product page.
+app.get('/api/products/outfit-scores', (req, res) => {
+  const db = loadDb();
+  const udb = getScopedDbForUser(db, getAuthUser(req, db));
+  const scores = {};
+  for (const product of onSale(db)) {
+    const value = computeOutfitValue(product, udb.stylingItems, udb.profile);
+    scores[product.id] = { S: value.ranking?.S || 0, newOutfitsCount: value.newOutfitsCount || 0 };
+  }
+  res.json({ scores });
 });
 
 // NATURAL-LANGUAGE SMART SEARCH (e.g., "áo nam đi biển dưới 350k", "đồ nữ công sở ống rộng")
@@ -548,7 +663,7 @@ app.get('/api/products/smart-search', (req, res) => {
     totalStock: getTotalStock(p),
     inStock: isInStock(p),
     personalFit: computePersonalFitScore(p, udb.profile),
-    outfitValue: computeOutfitValue(p, udb.closet, udb.profile),
+    outfitValue: computeOutfitValue(p, udb.stylingItems, udb.profile),
   }));
   res.json({
     query: result.query,
@@ -708,8 +823,8 @@ app.get('/api/products/:id', (req, res) => {
   const product = found.discontinued ? withoutStock(found) : found;
   const catalog = onSale(db);
 
-  const outfitValue = computeOutfitValue(product, udb.closet, udb.profile);
-  const sizeAdvice = adviseSize(product, udb.profile.measurements);
+  const outfitValue = computeOutfitValue(product, udb.stylingItems, udb.profile);
+  const sizeAdvice = udb.profile.measurements ? adviseSize(product, udb.profile.measurements) : null;
   let compareCandidate = null;
   if (product.id === 'prod-02') {
     compareCandidate = catalog.find((p) => p.id === 'prod-03') || catalog.find((p) => p.id === 'prod-01');
@@ -719,7 +834,7 @@ app.get('/api/products/:id', (req, res) => {
     compareCandidate = catalog.find((p) => p.category === product.category && p.id !== product.id && isInStock(p));
   }
 
-  const comparison = compareCandidate ? compareOutfitValue(product, compareCandidate, udb.closet, udb.profile) : null;
+  const comparison = compareCandidate ? compareOutfitValue(product, compareCandidate, udb.stylingItems, udb.profile) : null;
 
   const reviews = publicProductReviews(db, product.id);
   const fitBreakdown = summarizeReviewFit(reviews);
@@ -1353,7 +1468,7 @@ app.get('/api/credits', (req, res) => {
   });
 });
 
-// New accounts start with the sample measurements, so an untouched profile says nothing about the shopper's size.
+// Accounts made before profiles started empty still hold the sample measurements, which say nothing about the shopper's size.
 function hasOwnMeasurements(authUser, profile) {
   const mine = profile?.measurements;
   if (!authUser || !mine) return false;
@@ -1362,15 +1477,13 @@ function hasOwnMeasurements(authUser, profile) {
 
 // AI & HYBRID ROUTER (Per-User Scoped — Stage 1 SQL Pre-Filter -> Stage 2 AI Outfit Composer)
 app.post('/api/ai/stylist', async (req, res) => {
-  const db = loadDb();
+  const db = loadDbCopy();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   db.telemetry.stylistSessions += 1;
   db.aiBudget.tier2Count += 1;
-  // Guests get a sample closet and sample measurements elsewhere on the site. Never style them as if those were theirs.
-  const closet = authUser ? udb.closet : [];
   const profile = hasOwnMeasurements(authUser, udb.profile) ? udb.profile : { ...udb.profile, measurements: null };
-  const result = await runHybridAiStylist(req.body || {}, onSale(db), closet, profile);
+  const result = await runHybridAiStylist(req.body || {}, onSale(db), udb.closet, profile);
   saveDb(db);
   res.json(result);
 });
@@ -1448,7 +1561,7 @@ app.delete('/api/saved-outfits/:id', (req, res) => {
 });
 
 app.post('/api/ai/hybrid-chat', async (req, res) => {
-  const db = loadDb();
+  const db = loadDbCopy();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   const safeHistory = Array.isArray(req.body?.history)
@@ -1482,7 +1595,7 @@ app.post('/api/ai/outfit-value/compare', (req, res) => {
   const { productAId, productBId } = req.body || {};
   const prodA = db.products.find((p) => p.id === productAId) || db.products.find((p) => p.id === 'prod-02');
   const prodB = db.products.find((p) => p.id === productBId) || db.products.find((p) => p.id === 'prod-03');
-  const result = compareOutfitValue(prodA, prodB, udb.closet, udb.profile);
+  const result = compareOutfitValue(prodA, prodB, udb.stylingItems, udb.profile);
   res.json(result);
 });
 
@@ -1550,7 +1663,7 @@ app.post('/api/ai/gemini-config', async (req, res) => {
 });
 
 app.post('/api/ai/photo-tryon', async (req, res) => {
-  const db = loadDb();
+  const db = loadDbCopy();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   const reqQuality = req.body?.quality || 'balanced';
@@ -1755,6 +1868,14 @@ const ORDER_STATUS_LABELS = {
   returned: 'Hoàn hàng',
   cancelled: 'Đã hủy đơn',
 };
+const ORDER_STATUS_NEWS = {
+  confirmed: 'FitMate đã xác nhận đơn hàng của bạn.',
+  packing: 'Kho đang chuẩn bị và đóng gói đơn hàng của bạn.',
+  shipping: 'Đơn hàng đã được giao cho đơn vị vận chuyển và đang trên đường tới bạn.',
+  delivered: 'Đơn hàng đã được giao. Bạn có thể đăng ký đổi size trong 15 ngày kể từ ngày đặt.',
+  returned: 'FitMate đã ghi nhận đơn hàng được hoàn trả.',
+  cancelled: 'Đơn hàng của bạn đã được hủy.',
+};
 const PAYMENT_STATUSES = ['pending', 'paid', 'refunded', 'failed'];
 const REFERRAL_REWARD_POINTS = 500;
 
@@ -1766,18 +1887,27 @@ function isVoucherUsableBy(voucher, authUser) {
   return true;
 }
 
-// Referral codes are for a friend's first order only: never the referrer themself, and not again after a first order.
-function referralBlockReason(db, referrer, authUser, customer) {
-  const selfMsg = 'Không thể dùng mã giới thiệu của chính bạn. Hãy gửi mã này cho bạn bè nhé!';
-  if (authUser && authUser.id === referrer.id) return selfMsg;
+// The buyer is this member: same account, or the member's own phone or email on the order.
+function isOwnPurchase(member, authUser, customer) {
   const phone = normalizePhone(customer?.phone);
   const email = String(customer?.email || '').trim().toLowerCase();
-  if (phone.length >= 9 && phone === normalizePhone(referrer.phone)) return selfMsg;
-  if (email && email === String(referrer.email || '').trim().toLowerCase()) return selfMsg;
-  const hasPreviousOrder = (db.orders || []).some((o) => o.status !== 'cancelled' && (
+  return authUser?.id === member.id || (phone.length >= 9 && phone === normalizePhone(member.phone)) ||
+    Boolean(email && email === String(member.email || '').trim().toLowerCase());
+}
+
+function hasPreviousOrder(db, authUser, customer) {
+  const phone = normalizePhone(customer?.phone);
+  return (db.orders || []).some((o) => o.status !== 'cancelled' && (
     (authUser && o.userId === authUser.id) ||
     (phone.length >= 9 && normalizePhone(o.customer?.phone) === phone)));
-  if (hasPreviousOrder) return 'Mã giới thiệu chỉ áp dụng cho đơn hàng đầu tiên.';
+}
+
+// Referral codes are for a friend's first order only: never the referrer themself, and not again after a first order.
+function referralBlockReason(db, referrer, authUser, customer) {
+  if (isOwnPurchase(referrer, authUser, customer)) {
+    return 'Không thể dùng mã giới thiệu của chính bạn. Hãy gửi mã này cho bạn bè nhé!';
+  }
+  if (hasPreviousOrder(db, authUser, customer)) return 'Mã giới thiệu chỉ áp dụng cho đơn hàng đầu tiên.';
   return null;
 }
 
@@ -1839,6 +1969,17 @@ function releaseOrderBenefits(db, order) {
     addPointsHistory(st, -order.referral.points, `Thu hồi thưởng giới thiệu do đơn ${order.id} hoàn trả`);
     order.referral.status = 'revoked';
   }
+}
+
+// The partner whose link brought this order: a recorded click, still in time, that is not the partner buying for
+// themself. An order that already pays a friend referral does not pay a commission as well.
+function affiliateForOrder(db, authUser, customer, clickId, { referrer, summary, verifiedItems }) {
+  const click = clickId && !referrer ? findAffiliateClick(clickId) : null;
+  if (!click || Date.now() - Date.parse(click.createdAt) > CLICK_DAYS * 24 * 60 * 60 * 1000) return undefined;
+  const found = activePartner(db, click.code);
+  if (!found || isOwnPurchase(found.user, authUser, customer)) return undefined;
+  const affiliate = orderCommission(db, found.partner, click, verifiedItems, summary);
+  return affiliate.commission > 0 ? { ...affiliate, newBuyer: !hasPreviousOrder(db, authUser, customer) } : undefined;
 }
 
 function calculateCheckout(db, authUser, payload) {
@@ -1990,7 +2131,22 @@ app.get('/api/geo/reverse', async (req, res) => {
   }
 });
 
-app.post('/api/orders', async (req, res, next) => {
+function orderError(status, message, code) {
+  return Object.assign(new Error(message), { status, code, checkout: true });
+}
+
+// What makes two requests the same purchase. Prices, points and payment references can change between a request and
+// its repeat, so they are left out.
+function purchaseFingerprint(authUser, body) {
+  const { customer, delivery, items, paymentMethod, promoCode, giftWrap, giftMessage, vatInvoice } = body;
+  return crypto.createHash('sha256').update(JSON.stringify([
+    authUser?.id || null, customer, delivery, paymentMethod, promoCode, giftWrap, giftMessage, vatInvoice,
+    Array.isArray(items) ? items.map((it) => [it?.productId, it?.size, it?.quantity, it?.colorSlug, it?.color]) : items,
+  ])).digest('hex');
+}
+
+/** Creates the order, or finds the one an earlier request with the same key created. Runs inside a transaction. */
+function placeOrder(req) {
   const db = loadDb();
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
@@ -1998,6 +2154,17 @@ app.post('/api/orders', async (req, res, next) => {
     customer, paymentMethod = 'COD', transactionRef, source,
     giftWrap = false, giftMessage = '', vatInvoice = null,
   } = req.body || {};
+  const key = req.get('Idempotency-Key');
+  if (key !== undefined && !/^[\w-]{16,100}$/.test(key)) throw orderError(400, 'Mã chống trùng đơn không hợp lệ.');
+  const fingerprint = key && purchaseFingerprint(authUser, req.body || {});
+  const earlier = key && findIdempotentOrder(key);
+  if (earlier) {
+    const order = db.orders.find((entry) => entry.id === earlier.orderId);
+    if (earlier.requestHash !== fingerprint || !order) {
+      throw orderError(409, 'Mã chống trùng đơn đã dùng cho một đơn khác. Vui lòng tải lại trang và đặt lại.', 'IDEMPOTENCY_KEY_REUSED');
+    }
+    return { order, credits: udb.credits, repeated: true };
+  }
   const cleanCustomer = {
     name: String(customer?.name || '').trim(),
     phone: String(customer?.phone || '').trim(),
@@ -2007,27 +2174,21 @@ app.post('/api/orders', async (req, res, next) => {
   // With a chosen ward the server writes the address itself, so the fee always matches where the parcel goes
   const delivery = req.body?.delivery ? resolveDelivery(req.body.delivery) : null;
   if (req.body?.delivery && (!delivery || delivery.street.length < 3)) {
-    return res.status(400).json({ error: 'Vui lòng nhập số nhà, tên đường và chọn phường/xã giao hàng.' });
+    throw orderError(400, 'Vui lòng nhập số nhà, tên đường và chọn phường/xã giao hàng.');
   }
   if (delivery) cleanCustomer.address = delivery.address;
   if (cleanCustomer.name.length < 2 || !/^\+?\d{9,12}$/.test(cleanCustomer.phone.replace(/\s/g, '')) ||
       cleanCustomer.address.length < 8 ||
       (cleanCustomer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanCustomer.email))) {
-    return res.status(400).json({ error: 'Vui lòng kiểm tra họ tên, số điện thoại, địa chỉ nhận hàng và email (nếu có).' });
+    throw orderError(400, 'Vui lòng kiểm tra họ tên, số điện thoại, địa chỉ nhận hàng và email (nếu có).');
   }
 
-  let pricing;
-  try {
-    pricing = calculateCheckout(db, authUser, req.body);
-  } catch (error) {
-    if (!error.checkout) return next(error);
-    return res.status(400).json({ error: error.message });
-  }
+  const pricing = calculateCheckout(db, authUser, req.body);
   const { verifiedItems, code, voucherError, referrer, voucher: usedVoucher, summary } = pricing;
   const { subtotal, discount, pointsUsed, pointsDiscount, shippingFee, freeShippingReason, giftFee, total } = summary;
-  if (voucherError) return res.status(400).json({ error: voucherError });
+  if (voucherError) throw orderError(400, voucherError);
   if (req.body.expectedTotal !== undefined && req.body.expectedTotal !== total) {
-    return res.status(409).json({ error: 'Tổng tiền đã thay đổi. Vui lòng tải lại giỏ hàng và kiểm tra giá mới.' });
+    throw orderError(409, 'Tổng tiền đã thay đổi. Vui lòng tải lại giỏ hàng và kiểm tra giá mới.');
   }
 
   const provider = { SANDBOX_VNPAY: 'VNPAY', SANDBOX_MOMO: 'MOMO' }[paymentMethod];
@@ -2037,10 +2198,10 @@ app.post('/api/orders', async (req, res, next) => {
       !session.orderId && session.expiresAt > Date.now() && session.amount === total);
   const byBankTransfer = paymentMethod === 'VIETQR' && Boolean(bankTransfer);
   if (paymentMethod !== 'COD' && !byBankTransfer && !sandboxSession) {
-    return res.status(400).json({ error: 'Phương thức thanh toán hoặc giao dịch thử nghiệm không hợp lệ.' });
+    throw orderError(400, 'Phương thức thanh toán hoặc giao dịch thử nghiệm không hợp lệ.');
   }
   if (byBankTransfer && total <= 0) {
-    return res.status(400).json({ error: 'Đơn 0đ không cần chuyển khoản. Vui lòng chọn thanh toán khi nhận hàng.' });
+    throw orderError(400, 'Đơn 0đ không cần chuyển khoản. Vui lòng chọn thanh toán khi nhận hàng.');
   }
   for (const item of verifiedItems) {
     adjustOrderItemStockInDb(db, item, -1);
@@ -2065,6 +2226,7 @@ app.post('/api/orders', async (req, res, next) => {
       : null;
 
   const attribution = storefrontAttribution(req.body.attribution);
+  const affiliate = affiliateForOrder(db, authUser, cleanCustomer, req.body.affiliateClickId, pricing);
   const order = {
     id: orderId,
     storefrontAttribution: attribution,
@@ -2085,6 +2247,7 @@ app.post('/api/orders', async (req, res, next) => {
     promoCode: code || undefined,
     voucherId: usedVoucher?.id,
     referral: referrer ? { referrerId: referrer.id, points: REFERRAL_REWARD_POINTS, status: 'pending' } : undefined,
+    affiliate,
     pointsUsed,
     pointsDiscount,
     giftWrap: Boolean(giftWrap),
@@ -2105,23 +2268,30 @@ app.post('/api/orders', async (req, res, next) => {
 
   if (sandboxSession) sandboxSession.orderId = order.id;
   db.orders.unshift(order);
-  saveDb(db, { ...attribution, event: 'order_created', key: order.id });
-  let emailReceipt = null;
-  if (cleanCustomer.email) {
-    try {
-      emailReceipt = await sendOrderConfirmationEmail(order);
-      const latestDb = loadDb();
-      const savedOrder = latestDb.orders.find((entry) => entry.id === order.id);
-      if (savedOrder) {
-        savedOrder.confirmationEmailId = emailReceipt.id;
-        saveDb(latestDb);
-      }
-      order.confirmationEmailId = emailReceipt.id;
-    } catch (error) {
-      console.error('Could not save order confirmation', order.id, error.message);
-    }
+  if (affiliate) {
+    notifyPartner(db, affiliateProgram(db).partners.find((partner) => partner.id === affiliate.partnerId), {
+      title: `Có đơn mới qua link của bạn: +${affiliate.commission.toLocaleString('vi-VN')}đ`,
+      body: 'Hoa hồng đang tạm tính, bạn nhận được sau khi đơn giao xong và hết hạn đổi trả.',
+    });
   }
-  res.status(201).json({ order, credits: udb.credits, emailReceipt });
+  saveDb(db, { ...attribution, event: 'order_created', key: order.id });
+  if (key) rememberIdempotentOrder(key, fingerprint, order.id);
+  return { order, credits: udb.credits, repeated: false };
+}
+
+app.post('/api/orders', async (req, res, next) => {
+  let placed;
+  try {
+    placed = runInTransaction(() => placeOrder(req));
+  } catch (error) {
+    if (!error.checkout) return next(error);
+    return res.status(error.status || 400).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
+  }
+  const { order, credits, repeated } = placed;
+  if (repeated) return res.json({ order, credits, repeated });
+
+  if (order.customer.email) sendInBackground([orderConfirmationEmail(order)]);
+  res.status(201).json({ order, credits });
 });
 
 function adjustOrderItemStockInDb(db, it, deltaSign, reason = 'Đơn hàng', actor = 'system') {
@@ -2226,9 +2396,8 @@ app.patch('/api/orders/:id', (req, res) => {
       const payLabels = { pending: 'Chờ thanh toán', paid: 'Đã nhận tiền', refunded: 'Đã hoàn tiền', failed: 'Thanh toán lỗi' };
       logAudit(db, actor, 'Cập nhật thanh toán', db.orders[idx].id,
         `Thanh toán: ${payLabels[prevPayment] || prevPayment} → ${payLabels[nextPayment]}`);
-      if (nextPayment === 'paid' && !isCashOnDelivery(db.orders[idx].paymentMethod) && db.orders[idx].userId) {
-        pushNotification(db, {
-          userId: db.orders[idx].userId,
+      if (nextPayment === 'paid' && !isCashOnDelivery(db.orders[idx].paymentMethod)) {
+        notifyBuyer(db, db.orders[idx], {
           type: 'order',
           title: `Đơn ${db.orders[idx].id}: Đã nhận thanh toán`,
           body: 'FitMate đã nhận được tiền chuyển khoản của bạn và sẽ chuẩn bị hàng.',
@@ -2249,7 +2418,7 @@ app.patch('/api/orders/:id', (req, res) => {
       notifyBuyer(db, db.orders[idx], {
         type: 'order',
         title: `Đơn ${db.orders[idx].id}: ${stLabels[nextStatus] || nextStatus}`,
-        body: `Cập nhật mới nhất từ FitMate cho đơn hàng của bạn.`,
+        body: ORDER_STATUS_NEWS[nextStatus],
         link: '/checkout',
       });
     }
@@ -2272,7 +2441,7 @@ app.patch('/api/orders/:id', (req, res) => {
   res.json({ order: db.orders[idx], credits: getScopedDbForUser(db, viewer).credits });
 });
 
-app.get('/api/orders/:id/confirmation-email', async (req, res) => {
+app.get('/api/orders/:id/confirmation-email', (req, res) => {
   const db = loadDb();
   const order = (db.orders || []).find((o) => o.id === req.params.id);
   if (!order) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
@@ -2283,8 +2452,12 @@ app.get('/api/orders/:id/confirmation-email', async (req, res) => {
   }
   let list = getEmailsFromOutbox({ orderId: order.id, limit: 1 });
   if (!list || list.length === 0) {
-    const generated = await sendOrderConfirmationEmail(order);
-    list = [generated];
+    // Looking at the email must not send it again
+    const { to, subject, html } = orderConfirmationEmail(order);
+    list = [{
+      id: `preview-${order.id}`, orderId: order.id, recipientEmail: to, subject, htmlBody: html,
+      transport: 'fitmate_outbox', status: 'preview', createdAt: order.createdAt,
+    }];
   }
   res.json({ email: list[0] });
 });
@@ -2845,13 +3018,13 @@ app.post('/api/admin/staff', (req, res) => {
   if (!actor) return;
   const name = String(req.body?.name || '').trim().slice(0, 60);
   const email = String(req.body?.email || '').trim().toLowerCase();
-  const phone = String(req.body?.phone || '').replace(/\s+/g, '');
+  const phone = parseVnPhone(req.body?.phone);
   const role = req.body?.role;
   if (name.length < 2) return res.status(400).json({ error: 'Vui lòng nhập họ và tên (tối thiểu 2 ký tự).' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Địa chỉ email không hợp lệ.' });
-  if (!/^\+?[0-9]{9,12}$/.test(phone)) return res.status(400).json({ error: 'Số điện thoại không hợp lệ (cần 9–11 chữ số).' });
+  if (!phone) return res.status(400).json({ error: 'Số điện thoại không hợp lệ. Vui lòng nhập số Việt Nam, ví dụ 0901234567.' });
   if (!Object.hasOwn(ROLE_TITLES, role)) return res.status(400).json({ error: 'Vui lòng chọn quyền Nhân viên hoặc Quản trị viên.' });
-  const taken = (db.users || []).find((user) => user.email.toLowerCase() === email || normalizePhone(user.phone) === normalizePhone(phone));
+  const taken = (db.users || []).find((user) => user.email.toLowerCase() === email || normalizePhone(user.phone) === phone);
   if (taken) {
     return res.status(409).json({ error: isBackOffice(taken)
       ? `Email hoặc số điện thoại này đã thuộc tài khoản của ${taken.name}.`
@@ -2938,6 +3111,7 @@ app.get('/api/admin/analytics', (req, res) => {
     vouchers: actor.role === 'admin' ? db.vouchers || [] : [],
     flashSaleConfig: actor.role === 'admin' ? db.flashSaleConfig || null : null,
     restockAlerts: db.restockAlerts || [],
+    affiliateTodo: actor.role === 'admin' ? affiliateTodo(db) : 0,
     auditLogs: actor.role === 'admin' ? db.auditLogs || [] : [],
   });
 });
@@ -3309,6 +3483,145 @@ app.get('/api/admin/export/inventory.csv', (req, res) => {
   res.send(csv);
 });
 
+// =========================================================================
+// AFFILIATE MARKETING: members share links, the admin approves partners and pays commissions
+// =========================================================================
+function notifyPartner(db, partner, message) {
+  pushNotification(db, { userId: partner.userId, type: 'promo', link: '/affiliate', ...message });
+}
+
+function sendAffiliateError(res, error) {
+  if (!error.affiliate) throw error;
+  res.status(error.status).json({ error: error.message });
+}
+
+function affiliateView(db, user) {
+  const { settings } = affiliateProgram(db);
+  const partner = user && findPartner(db, user.id);
+  if (!partner) return { settings, partner: null };
+  return {
+    settings,
+    partner,
+    summary: partnerSummary(db, partner, countAffiliateClicks().get(partner.code) || 0),
+    clicks: listAffiliateClicks(partner.code),
+    commissions: partnerCommissions(db, partner),
+    payouts: partnerPayouts(db, partner),
+  };
+}
+
+// Guests get the terms and rates only
+app.get('/api/affiliate', (req, res) => {
+  const db = loadDb();
+  res.json(affiliateView(db, getAuthUser(req, db)));
+});
+
+app.post('/api/affiliate/click', createRateLimiter({ max: 60, keyPrefix: 'aff-click' }), (req, res) => {
+  const db = loadDb();
+  const found = activePartner(db, req.body?.code);
+  const { sessionId } = storefrontAttribution(req.body);
+  // Partners opening their own link are not visitors
+  if (!found || !sessionId || getAuthUser(req, db)?.id === found.user.id) return res.json({ clickId: null });
+  const productId = db.products.some((product) => product.id === req.body.productId) ? req.body.productId : '';
+  const subId = cleanSubId(req.body.subId);
+  res.json({ clickId: recordAffiliateClick({ code: found.partner.code, sessionId, productId, subId }), days: CLICK_DAYS });
+});
+
+for (const [method, route, action] of [
+  ['post', '/api/affiliate/join', joinProgram],
+  ['put', '/api/affiliate/bank', (db, user, body) => updateBank(db, user.id, body)],
+  ['post', '/api/affiliate/payouts', (db, user) => requestPayout(db, user.id)],
+]) {
+  app[method](route, (req, res) => {
+    const db = loadDb();
+    const user = requireAuth(req, res, db);
+    if (!user) return;
+    try {
+      action(db, user, req.body);
+    } catch (error) { return sendAffiliateError(res, error); }
+    saveDb(db);
+    res.json(affiliateView(db, user));
+  });
+}
+
+function adminAffiliateView(db) {
+  const program = affiliateProgram(db);
+  const users = new Map((db.users || []).map((user) => [user.id, user]));
+  const clicks = countAffiliateClicks();
+  const partners = program.partners.map((partner) => {
+    const user = users.get(partner.userId);
+    return {
+      ...partner,
+      name: user?.name || 'Tài khoản đã xóa', email: user?.email || '', phone: user?.phone || '',
+      summary: partnerSummary(db, partner, clicks.get(partner.code) || 0),
+    };
+  });
+  const names = new Map(partners.map((partner) => [partner.id, partner.name]));
+  const orders = (db.orders || []).filter((order) => order.affiliate).slice(0, 200).map((order) => ({
+    id: order.id, createdAt: order.createdAt, partnerName: names.get(order.affiliate.partnerId) || '',
+    base: order.affiliate.base, direct: order.affiliate.direct, commission: order.affiliate.commission,
+    status: commissionStatus(program, order),
+  }));
+  return {
+    settings: program.settings,
+    partners,
+    payouts: program.payouts.map((payout) => ({ ...payout, partnerName: names.get(payout.partnerId) || '' })),
+    orders,
+  };
+}
+
+app.get('/api/admin/affiliate', (req, res) => {
+  const db = loadDb();
+  if (requireAdmin(req, res, db)) res.json(adminAffiliateView(db));
+});
+
+function affiliateAdminRoute(method, route, action) {
+  app[method](route, (req, res) => {
+    const db = loadDb();
+    const actor = requireAdmin(req, res, db);
+    if (!actor) return;
+    try {
+      action(db, req, actor);
+    } catch (error) { return sendAffiliateError(res, error); }
+    saveDb(db);
+    res.json(adminAffiliateView(db));
+  });
+}
+
+affiliateAdminRoute('patch', '/api/admin/affiliate/settings', (db, req, actor) => {
+  const { enabled, rates, maxPerOrder, holdDays, minPayout } = updateSettings(db, req.body);
+  logAudit(db, actor, 'Cập nhật tiếp thị liên kết', enabled ? 'Đang chạy' : 'Tạm dừng',
+    `Hoa hồng ${Object.entries(rates).map(([key, rate]) => `${CATEGORY_LABELS[key]} ${rate}%`).join(', ')} · Tối đa ${maxPerOrder.toLocaleString('vi-VN')}đ/đơn · Chờ ${holdDays} ngày · Rút từ ${minPayout.toLocaleString('vi-VN')}đ`);
+});
+
+affiliateAdminRoute('put', '/api/admin/affiliate/xtra/:productId', (db, req, actor) => {
+  const { product, pct } = setXtra(db, req.params.productId, req.body?.pct);
+  logAudit(db, actor, 'Hoa hồng Xtra', product.name, pct > 0 ? `Cộng thêm ${pct}%` : 'Đã bỏ');
+});
+
+affiliateAdminRoute('patch', '/api/admin/affiliate/partners/:id', (db, req, actor) => {
+  const partner = updatePartner(db, req.params.id, req.body);
+  const labels = { active: 'Duyệt đối tác tiếp thị', rejected: 'Từ chối đối tác tiếp thị', paused: 'Tạm dừng đối tác tiếp thị' };
+  const { status } = req.body;
+  logAudit(db, actor, labels[status], partner.code, partner.note);
+  notifyPartner(db, partner, {
+    active: { title: 'Tài khoản tiếp thị liên kết đã được mở', body: `Mã của bạn là ${partner.code}. Vào trang Tiếp thị liên kết để lấy link.` },
+    rejected: { title: 'Đăng ký tiếp thị liên kết chưa được duyệt', body: partner.note },
+    paused: { title: 'Tài khoản tiếp thị liên kết đang tạm dừng', body: partner.note || 'Đơn mới qua link sẽ không được tính hoa hồng.' },
+  }[status]);
+});
+
+affiliateAdminRoute('post', '/api/admin/affiliate/payouts/:id/resolve', (db, req, actor) => {
+  const payout = resolvePayout(db, req.params.id, req.body, actor);
+  const partner = affiliateProgram(db).partners.find((entry) => entry.id === payout.partnerId);
+  const amount = `${payout.net.toLocaleString('vi-VN')}đ`;
+  const paid = payout.status === 'paid';
+  logAudit(db, actor, paid ? 'Trả hoa hồng tiếp thị' : 'Từ chối rút hoa hồng', partner.code, `${amount} · ${payout.note}`);
+  notifyPartner(db, partner, {
+    title: paid ? `FitMate đã chuyển ${amount} hoa hồng` : `Yêu cầu rút ${amount} chưa được chấp nhận`,
+    body: paid ? `Mã giao dịch: ${payout.note}` : payout.note,
+  });
+});
+
 app.post('/api/admin/simulate-quota', (req, res) => {
   const db = loadDb();
   const actor = requireAdmin(req, res, db);
@@ -3659,8 +3972,18 @@ if ((process.env.NODE_ENV === 'production' || process.env.SERVE_DIST === '1') &&
 }
 
 export function startServer() {
-  return app.listen(PORT, () => {
+  // Settings typed into .env.local on this computer, such as the shop's Gmail. Real environment variables win.
+  const envFile = path.resolve(__dirname, '..', '.env.local');
+  if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+  try {
     loadDb();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  startBackups();
+  reportEmailStatus();
+  return app.listen(PORT, () => {
     const info = getStorageInfo();
     console.log('FitMate API Server running at http://localhost:' + PORT + ' [' + info.engine + ']');
   });

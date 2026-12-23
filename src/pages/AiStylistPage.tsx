@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ShoppingBag,
@@ -137,20 +137,22 @@ const QUICK_SCENARIOS = [
   },
 ];
 
+const MAX_BUDGET = 2500000;
+
 export function AiStylistPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const {
-    products, closet: accountCloset, profile, user, loading: appLoading, openAuthModal, addToCart, addManyToCart,
+    products, outfitScores, loadOutfitScores, closet, profile, user, loading: appLoading, openAuthModal, addToCart, addManyToCart,
     loadOutfitIntoFitting, updateProfile, refreshProductsAndCloset, notify,
   } = useApp();
-  // Guests receive a sample closet from the API. It is not theirs, so never show it here as "đồ bạn đã có".
-  const closet = useMemo(() => (user ? accountCloset : []), [user, accountCloset]);
+  // Swapping an item recounts the outfits it opens up
+  useEffect(() => loadOutfitScores(), [loadOutfitScores]);
 
   const [genderPref, setGenderPref] = useState<'all' | 'nam' | 'nu'>('all');
-  const [occasion, setOccasion] = useState('di-hoc');
-  const [style, setStyle] = useState('minimalist');
-  const [budget, setBudget] = useState(900000);
+  const [occasion, setOccasion] = useState('');
+  const [style, setStyle] = useState('');
+  const [budget, setBudget] = useState(MAX_BUDGET);
   const [excludedColors, setExcludedColors] = useState<string[]>([]);
   const [prompt, setPrompt] = useState('');
   const [selectedClosetIds, setSelectedClosetIds] = useState<string[]>([]);
@@ -213,6 +215,19 @@ export function AiStylistPage() {
     if (!closetOwner || closetReadyFor === closetOwner) return;
     const firstOf = (category: string) => closet.find((c) => c.category === category)?.id;
     setSelectedClosetIds([firstOf('bottom'), firstOf('footwear')].filter((id): id is string => Boolean(id)));
+    // Members start from a ready-made suggestion. A guest starts blank and picks for themselves.
+    if (closetOwner === 'guest') {
+      if (closetReadyFor) {
+        setOccasion('');
+        setStyle('');
+        setBudget(MAX_BUDGET);
+        setResult(null);
+      }
+    } else {
+      setOccasion((v) => v || 'di-hoc');
+      setStyle((v) => v || 'minimalist');
+      setBudget((v) => (v === MAX_BUDGET ? 900000 : v));
+    }
     setClosetReadyFor(closetOwner);
   }, [closetOwner, closetReadyFor, closet]);
 
@@ -295,7 +310,7 @@ export function AiStylistPage() {
 
   // Refresh whenever a control changes, unless these exact controls were already requested
   useEffect(() => {
-    if (!closetOwner || closetReadyFor !== closetOwner) return;
+    if (!closetOwner || closetReadyFor !== closetOwner || !occasion || !style) return;
     const controls = { budget, occasion, style, gender: genderPref, excludedColors, closetItemIds: selectedClosetIds };
     if (JSON.stringify(controls) === lastControlsRef.current) return;
     const timer = window.setTimeout(() => executeStylist(), 220);
@@ -303,6 +318,10 @@ export function AiStylistPage() {
   }, [occasion, style, budget, genderPref, excludedColors, selectedClosetIds, closetOwner, closetReadyFor, executeStylist]);
 
   const submitPrompt = (text = prompt) => {
+    if (!text.trim() && !(occasion && style)) {
+      notify('Bạn chọn dịp mặc và phong cách, hoặc gõ điều bạn muốn nhé.', 'info');
+      return;
+    }
     executeStylist({ prompt: text, fromPrompt: true });
     showResults();
   };
@@ -434,7 +453,7 @@ export function AiStylistPage() {
         shopItems,
         addedCost,
         remainingBudget: left,
-        newOutfitsUnlocked: shopItems.reduce((sum: number, i: any) => sum + (i.outfitValue?.newOutfitsCount || 0), 0),
+        newOutfitsUnlocked: shopItems.reduce((sum: number, i: any) => sum + (outfitScores?.[i.id]?.newOutfitsCount || 0), 0),
         // The score and the AI's words described the original set
         matchPct: null,
         aiComposed: false,
@@ -601,7 +620,7 @@ export function AiStylistPage() {
                   type="button"
                   onClick={() => {
                     setPrompt('');
-                    executeStylist({ prompt: '' });
+                    if (occasion && style) executeStylist({ prompt: '' });
                   }}
                   aria-label="Xóa yêu cầu"
                   title="Xóa yêu cầu tự do"
@@ -792,7 +811,7 @@ export function AiStylistPage() {
               <input
                 type="range"
                 min={250000}
-                max={2500000}
+                max={MAX_BUDGET}
                 step={50000}
                 value={budget}
                 onChange={(e) => setBudget(Number(e.target.value))}
@@ -974,7 +993,7 @@ export function AiStylistPage() {
               onClick={() => showResults()}
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#141722] text-[13.5px] font-bold text-white lg:hidden cursor-pointer"
             >
-              {loading ? 'Đang phối đồ...' : `Xem ${recommendations.length} bộ phối`}
+              {loading ? 'Đang phối đồ...' : result ? `Xem ${recommendations.length} bộ phối` : 'Chọn dịp và phong cách để phối'}
               <ArrowDown className="h-4 w-4" />
             </button>
           </div>
@@ -989,6 +1008,8 @@ export function AiStylistPage() {
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                     Đang tìm bộ phù hợp...
                   </span>
+                ) : !result ? (
+                  'Chưa có bộ phối nào'
                 ) : (
                   <>
                     <strong>{recommendations.length} bộ phối</strong> cho dịp{' '}
@@ -1032,6 +1053,17 @@ export function AiStylistPage() {
                 >
                   Thử lại
                 </button>
+              </div>
+            )}
+
+            {!result && !loading && !failed && (
+              <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center space-y-2">
+                <p className="font-heading text-[19px] font-extrabold text-[#141722]">
+                  {occasion && !style ? 'Chọn thêm phong cách' : style && !occasion ? 'Chọn thêm dịp mặc' : 'Bạn muốn mặc gì hôm nay?'}
+                </p>
+                <p className="mx-auto max-w-md text-[14px] text-[#5C6274]">
+                  Chọn dịp mặc và phong cách, bấm một mẫu gợi ý sẵn, hoặc gõ yêu cầu của bạn ở ô phía trên.
+                </p>
               </div>
             )}
 
