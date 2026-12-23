@@ -23,37 +23,37 @@ const ALL_SHOES_LINEUP = [
     id: 'prod-105',
     image: '/images/banners/shoe-cut-1.png',
     offsetClass: 'translate-y-7 xl:translate-y-9 -rotate-[8deg]',
-    sizeClass: 'w-[148px] sm:w-[178px] lg:w-[196px] xl:w-[222px]',
+    sizeClass: 'w-[148px] sm:w-[152px] lg:w-[196px] xl:w-[222px]',
   },
   {
     id: 'prod-106',
     image: '/images/banners/shoe-cut-2.png',
     offsetClass: '-translate-y-4 xl:-translate-y-5 rotate-[5deg]',
-    sizeClass: 'w-[145px] sm:w-[175px] lg:w-[192px] xl:w-[216px]',
+    sizeClass: 'w-[145px] sm:w-[150px] lg:w-[192px] xl:w-[216px]',
   },
   {
     id: 'prod-107',
     image: '/images/banners/shoe-cut-3.png',
     offsetClass: '-translate-y-7 xl:-translate-y-9 -rotate-[4deg]',
-    sizeClass: 'w-[145px] sm:w-[175px] lg:w-[192px] xl:w-[216px]',
+    sizeClass: 'w-[145px] sm:w-[150px] lg:w-[192px] xl:w-[216px]',
   },
   {
     id: 'prod-103',
     image: '/images/banners/shoe-cut-4.png',
     offsetClass: 'translate-y-6 xl:translate-y-8 rotate-[6deg]',
-    sizeClass: 'w-[148px] sm:w-[178px] lg:w-[196px] xl:w-[222px]',
+    sizeClass: 'w-[148px] sm:w-[152px] lg:w-[196px] xl:w-[222px]',
   },
   {
     id: 'prod-104',
     image: '/images/banners/shoe-cut-5.png',
     offsetClass: '-translate-y-9 xl:-translate-y-12 -rotate-[6deg]',
-    sizeClass: 'w-[150px] sm:w-[180px] lg:w-[198px] xl:w-[224px]',
+    sizeClass: 'w-[150px] sm:w-[154px] lg:w-[198px] xl:w-[224px]',
   },
   {
     id: 'prod-109',
     image: '/images/banners/shoe-cut-6.png',
     offsetClass: 'translate-y-2 xl:translate-y-3 rotate-[4deg]',
-    sizeClass: 'w-[145px] sm:w-[175px] lg:w-[192px] xl:w-[218px]',
+    sizeClass: 'w-[145px] sm:w-[150px] lg:w-[192px] xl:w-[218px]',
   },
 ];
 
@@ -159,7 +159,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
       }}
       aria-label={vi ? 'Banner bộ sưu tập FITMATE' : 'FITMATE collection banners'}
     >
-      <div className="relative h-[560px] sm:h-[560px] lg:h-[600px] w-full">
+      <div className="relative h-[580px] md:h-[560px] lg:h-[600px] w-full">
         {/* =================================================================
             SLIDE 1: FITMATE XMAS 2026 — FULL-OUTFIT K-STYLE ICONS (NO NAMES!)
         ================================================================= */}
@@ -176,7 +176,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
           {/* Subtle holiday star silhouettes */}
           <svg
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-20"
+            className="pointer-events-none absolute inset-0 hidden h-full w-full opacity-20 md:block"
             viewBox="0 0 1440 600"
             preserveAspectRatio="none"
           >
@@ -226,21 +226,22 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
             />
           </svg>
 
-          <div className="relative mx-auto grid h-full max-w-[1440px] grid-cols-1 content-center items-center gap-4 px-6 sm:px-10 lg:grid-cols-12 lg:content-stretch lg:px-14">
+          {/* Phones: copy, then the three photos, then a clear row (pb) for the banner controls. From md up: two columns. */}
+          <div className="relative mx-auto grid h-full max-w-[1440px] grid-cols-1 content-center items-center gap-6 px-6 pb-14 sm:px-10 md:grid-cols-[minmax(0,1fr)_auto] md:gap-8 md:pb-0 lg:grid-cols-12 lg:content-stretch lg:gap-4 lg:px-14">
             {/* Left Copy */}
-            <div className="lg:col-span-5 space-y-4 text-[#FFF8EE]">
-              <span className="inline-flex items-center gap-2 rounded-full bg-[#FFF5E4] px-4 py-1.5 text-[12px] font-extrabold tracking-wide text-[#8E1C13] shadow-xs">
+            <div className="space-y-2.5 text-[#FFF8EE] md:space-y-4 lg:col-span-5">
+              <span className="inline-flex items-center gap-2 rounded-full bg-[#FFF5E4] px-4 py-1 text-[12px] font-extrabold tracking-wide text-[#8E1C13] shadow-xs md:py-1.5">
                 <Snowflake className="h-3.5 w-3.5" />
                 {vi ? 'Mùa lễ hội' : 'Holiday Season'}
               </span>
 
-              <h1 className="editorial-display text-[42px] sm:text-[54px] lg:text-[62px] font-black tracking-[-0.035em] leading-[1.01] text-[#FFF8EE]">
+              <h1 className="editorial-display text-[40px] md:text-[5.8vw] lg:text-[62px] font-black tracking-[-0.035em] leading-[1.01] text-[#FFF8EE]">
                 FITMATE
                 <br />
                 XMAS 2026
               </h1>
 
-              <p className="max-w-[440px] text-[14px] sm:text-[15.5px] leading-relaxed text-[#FFF8EE]/90">
+              <p className="max-w-[440px] text-[14px] leading-normal text-[#FFF8EE]/90 max-lg:text-balance md:text-[15.5px] md:leading-relaxed">
                 {vi
                   ? 'Cảm hứng phối đồ K-Style mùa lễ hội cùng các thiết kế đang ưu đãi.'
                   : 'Explore K-style holiday looks and designs on offer.'}
@@ -258,13 +259,14 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
 
             </div>
 
-            {/* Right: 3 Large Full-Outfit Editorial Cards (Clean photography — ZERO artist names below!) */}
-            <div className="relative flex items-center justify-center lg:col-span-7 lg:-mt-6 lg:h-[505px] xl:h-[525px]">
+            {/* Right: 3 Full-Outfit Editorial Cards (Clean photography — ZERO artist names below!)
+                Below lg every card keeps its photo's own ratio, so the whole outfit shows; --h is the middle card's height. */}
+            <div className="relative flex items-center justify-center [--h:min(59vw,230px)] md:[--h:33vw] lg:col-span-7 lg:-mt-6 lg:h-[505px] xl:h-[525px]">
               {/* Left Tilted Outfit Card */}
               <Link
                 to="/shop?promo=true"
                 aria-label="Khám phá outfit Smart Tailoring mùa lễ hội"
-                className="group relative -mr-9 z-10 hidden h-[400px] w-[250px] xl:h-[430px] xl:w-[272px] -rotate-[6deg] overflow-hidden rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30 lg:block"
+                className="group relative z-10 -mr-[calc(var(--h)*0.09)] aspect-[1051/1944] h-[calc(var(--h)*0.92)] shrink-0 lg:-mr-9 lg:aspect-auto lg:h-[400px] lg:w-[250px] lg:shrink xl:h-[430px] xl:w-[272px] -rotate-[6deg] overflow-hidden rounded-xl lg:rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30"
               >
                 <img
                   src="/images/banners/artist-jungkook.jpg"
@@ -278,7 +280,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
                 to="/shop?category=outerwear"
                 aria-label="Khám phá outfit áo khoác da lộn mùa lễ hội"
                 data-snow
-                className="group relative z-20 h-52 w-full max-w-[300px] sm:h-56 lg:h-[455px] lg:w-[300px] lg:max-w-none xl:h-[480px] xl:w-[325px] overflow-hidden rounded-2xl border-2 border-white bg-[#1D232B] shadow-[0_30px_60px_-14px_rgba(0,0,0,0.52)] transition-transform duration-500 hover:scale-[1.02]"
+                className="group relative z-20 aspect-[734/1195] h-[var(--h)] shrink-0 lg:aspect-auto lg:h-[455px] lg:w-[300px] lg:shrink xl:h-[480px] xl:w-[325px] overflow-hidden rounded-xl lg:rounded-2xl border-2 border-white bg-[#1D232B] shadow-[0_30px_60px_-14px_rgba(0,0,0,0.52)] transition-transform duration-500 hover:scale-[1.02]"
               >
                 <img
                   src="/images/banners/artist-keonho.jpg"
@@ -292,7 +294,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
               <Link
                 to="/shop?brand=FITMATE%20URBAN"
                 aria-label="Khám phá outfit áo khoác da FITMATE URBAN"
-                className="group relative -ml-9 z-10 hidden h-[400px] w-[250px] xl:h-[430px] xl:w-[272px] rotate-[5deg] overflow-hidden rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30 lg:block"
+                className="group relative z-10 -ml-[calc(var(--h)*0.09)] aspect-[691/1215] h-[calc(var(--h)*0.92)] shrink-0 lg:-ml-9 lg:aspect-auto lg:h-[400px] lg:w-[250px] lg:shrink xl:h-[430px] xl:w-[272px] rotate-[5deg] overflow-hidden rounded-xl lg:rounded-2xl border-2 border-white/85 bg-[#1D232B] shadow-2xl transition-transform duration-500 hover:scale-[1.03] hover:z-30"
               >
                 <img
                   src="/images/banners/artist-gdragon-2.jpg"
@@ -842,7 +844,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
             Positioned clear of bottom-right floating support widget on desktop
         ================================================================= */}
         <div
-          className={`absolute bottom-3 right-3 sm:bottom-5 sm:right-6 lg:right-24 z-30 flex items-center gap-2 sm:gap-3.5 rounded-full transition ${
+          className={`absolute bottom-3 left-1/2 -translate-x-1/2 sm:bottom-5 sm:left-auto sm:right-6 sm:translate-x-0 lg:right-24 z-30 flex items-center gap-2 sm:gap-3.5 rounded-full transition ${
             isLightNav
               ? 'bg-white/85 backdrop-blur-sm px-2.5 py-1 sm:px-3.5 sm:py-1.5 shadow-[0_6px_18px_-4px_rgba(20,23,34,0.16)] border border-[#141722]/10'
               : 'px-1 py-1'
