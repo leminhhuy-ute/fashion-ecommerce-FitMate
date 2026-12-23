@@ -3,9 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
-  Truck,
-  CreditCard,
-  QrCode,
+  Banknote,
   Shirt,
   ArrowRight,
   AlertCircle,
@@ -15,7 +13,6 @@ import {
   FileText,
   Coins,
   Mail,
-  Wallet,
 } from 'lucide-react';
 import { api, formatVnd, type CheckoutQuote } from '../lib/api';
 import { useApp } from '../context/AppContext';
@@ -466,14 +463,14 @@ export function CheckoutPage() {
               </h2>
               <div className={`grid grid-cols-1 gap-3 ${bankTransfer || sandboxPayments ? 'sm:grid-cols-2' : ''}`}>
                 {[
-                  { id: 'COD', label: 'Thanh toán khi nhận hàng', sub: 'Trả tiền khi nhận đơn', icon: Truck },
+                  { id: 'COD', label: 'Thanh toán khi nhận hàng', sub: 'Trả tiền khi nhận đơn', logo: null, logoClass: '' },
                   ...(bankTransfer ? [
-                    { id: 'VIETQR', label: 'Chuyển khoản VietQR', icon: QrCode,
+                    { id: 'VIETQR', label: 'Chuyển khoản VietQR', logo: '/images/payments/vietqr.svg', logoClass: 'h-6',
                       sub: bankTransfer === 'demo' ? 'Mã mẫu, không chuyển tiền thật' : 'Quét mã bằng ứng dụng ngân hàng' },
                   ] : []),
                   ...(sandboxPayments ? [
-                    { id: 'SANDBOX_VNPAY', label: 'VNPAY', sub: 'Mô phỏng thẻ và QR, không trừ tiền', icon: CreditCard },
-                    { id: 'SANDBOX_MOMO', label: 'Ví MoMo', sub: 'Mô phỏng ví, không trừ tiền', icon: Wallet },
+                    { id: 'SANDBOX_VNPAY', label: 'VNPAY', sub: 'Mô phỏng thẻ và QR, không trừ tiền', logo: '/images/payments/vnpay.svg', logoClass: 'h-7' },
+                    { id: 'SANDBOX_MOMO', label: 'Ví MoMo', sub: 'Mô phỏng ví, không trừ tiền', logo: '/images/payments/momo.svg', logoClass: 'h-8' },
                   ] : []),
                 ].map((pm) => (
                   <button
@@ -487,7 +484,11 @@ export function CheckoutPage() {
                         : 'border-[#E4E7F1] bg-white hover:border-[#C5D5FF]'
                     }`}
                   >
-                    <pm.icon className="h-5 w-5 text-[#4658CF]" />
+                    <span className="flex h-8 items-center">
+                      {pm.logo
+                        ? <img src={pm.logo} alt="" className={`${pm.logoClass} w-auto`} />
+                        : <Banknote className="h-8 w-8 text-[#15803D]" strokeWidth={1.8} aria-hidden="true" />}
+                    </span>
                     <p className="mt-2 font-heading text-[14px] font-bold text-[#222637]">{pm.label}</p>
                     <p className="mt-0.5 text-[12px] text-[#5A6075]">{pm.sub}</p>
                   </button>
