@@ -28,9 +28,7 @@ const SLOTS: Array<{ key: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'accesso
 
 const QUICK_OUTFIT_PRESETS = [
   { label: 'Nam Smart Casual', gender: 'nam' as const, topId: 'prod-01', bottomId: 'prod-79', shoeId: 'prod-106', accId: 'prod-112' },
-  { label: 'Nam Streetwear', gender: 'nam' as const, topId: 'prod-25', outerwearId: 'prod-66', bottomId: 'prod-68', shoeId: 'prod-105' },
   { label: 'Nữ Atelier Thanh Lịch', gender: 'nu' as const, topId: 'prod-37', bottomId: 'prod-100', shoeId: 'prod-109', accId: 'prod-04' },
-  { label: 'Nữ Dạo Phố', gender: 'nu' as const, topId: 'prod-48', bottomId: 'prod-72', shoeId: 'prod-109' },
 ];
 
 export function VirtualFittingPage() {
@@ -46,6 +44,11 @@ export function VirtualFittingPage() {
   const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
   const [latestTryOnPhoto, setLatestTryOnPhoto] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareOutfitPayload | null>(null);
+
+  // Signing out leaves the closet view behind
+  useEffect(() => {
+    if (!user) setSourceFilter('shop');
+  }, [user]);
 
   useEffect(() => {
     if (searchParams.get('autoTry') === '1') setAutoTryOnMount(true);
@@ -64,9 +67,16 @@ export function VirtualFittingPage() {
     }
   }, [searchParams, products, loadOutfitIntoFitting]);
 
+  const linkedOutfitGender = useMemo(() => {
+    const ids = (searchParams.get('items') || '').split(',').map((s) => s.trim());
+    const linked = products.filter((p) => ids.includes(p.id));
+    const bySlot = (slot: Product['category']) => linked.find((p) => p.category === slot);
+    return (bySlot('outerwear') || bySlot('top') || bySlot('bottom'))?.gender;
+  }, [searchParams, products]);
+
   const applyPresetOutfit = (preset: (typeof QUICK_OUTFIT_PRESETS)[number]) => {
     setGenderFilter(preset.gender);
-    const ids = [preset.topId, (preset as any).outerwearId, preset.bottomId, preset.shoeId, (preset as any).accId].filter(Boolean);
+    const ids = [preset.topId, preset.bottomId, preset.shoeId, preset.accId];
     const items = ids
       .map((id) => products.find((p) => p.id === id))
       .filter((x): x is Product => Boolean(x));
@@ -176,6 +186,7 @@ export function VirtualFittingPage() {
                 autoTryOnMount={autoTryOnMount}
                 onAutoTryConsumed={() => setAutoTryOnMount(false)}
                 onTryOnResultChange={setLatestTryOnPhoto}
+                linkedOutfitGender={linkedOutfitGender}
               />
             </Suspense>
           </div>
@@ -257,7 +268,14 @@ export function VirtualFittingPage() {
 
                   <button
                     type="button"
-                    onClick={() => setSourceFilter((s) => (s === 'shop' ? 'closet' : 'shop'))}
+                    onClick={() => {
+                      if (!user) {
+                        notify('Đăng nhập để thử với đồ trong tủ của bạn.', 'info');
+                        openAuthModal('login');
+                        return;
+                      }
+                      setSourceFilter((s) => (s === 'shop' ? 'closet' : 'shop'));
+                    }}
                     className={`rounded-full border px-3 py-1 text-[11.5px] font-bold transition cursor-pointer ${
                       sourceFilter === 'closet'
                         ? 'border-[#2F45C5] bg-[#EEF3FF] text-[#2F45C5]'

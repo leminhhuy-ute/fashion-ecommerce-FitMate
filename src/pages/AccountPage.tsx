@@ -21,6 +21,7 @@ import {
   Wand2,
   ShoppingBag,
   Sparkles,
+  Link2,
 } from 'lucide-react';
 import { api, formatVnd, formatDateVi } from '../lib/api';
 import { useApp } from '../context/AppContext';
@@ -121,8 +122,8 @@ export function AccountPage() {
 
   // Profile & Change Password state
   const [displayName, setDisplayName] = useState(user?.name || profile?.name || '');
-  const [heightCm, setHeightCm] = useState(profile?.measurements?.heightCm || 172);
-  const [weightKg, setWeightKg] = useState(profile?.measurements?.weightKg || 64);
+  const [heightCm, setHeightCm] = useState<number | ''>(profile?.measurements?.heightCm || '');
+  const [weightKg, setWeightKg] = useState<number | ''>(profile?.measurements?.weightKg || '');
   const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed'>(
     profile?.measurements?.fitPreference || 'relaxed'
   );
@@ -252,6 +253,16 @@ export function AccountPage() {
                 <span>{item.label}</span>
               </button>
             ))}
+
+            {user.role === 'member' && (
+              <Link
+                to="/affiliate"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13.5px] font-bold text-[#596070] hover:bg-[#F4F5F7] hover:text-[#141722]"
+              >
+                <Link2 className="h-4 w-4 shrink-0" />
+                <span>Tiếp thị liên kết</span>
+              </Link>
+            )}
 
             <Link
               to="/studio"
@@ -558,11 +569,15 @@ export function AccountPage() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if ((heightCm === '') !== (weightKg === '')) {
+                    notify('Vui lòng nhập cả chiều cao và cân nặng, hoặc để trống cả hai.', 'warning');
+                    return;
+                  }
                   setSavingProfile(true);
                   try {
                     await updateProfile({
                       name: displayName,
-                      measurements: { heightCm, weightKg, fitPreference: fitPref },
+                      measurements: heightCm === '' || weightKg === '' ? null : { heightCm, weightKg, fitPreference: fitPref },
                     });
                     notify('Đã cập nhật hồ sơ & số đo cơ thể!');
                   } finally {
@@ -579,11 +594,11 @@ export function AccountPage() {
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
                     <label className="text-[12px] font-bold text-[#596070]">Cao (cm)</label>
-                    <input type="number" value={heightCm} onChange={(e) => setHeightCm(Number(e.target.value))} className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] px-3 text-[14px]" />
+                    <input type="number" value={heightCm} placeholder="VD: 165" onChange={(e) => setHeightCm(e.target.value ? Number(e.target.value) : '')} className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] px-3 text-[14px]" />
                   </div>
                   <div>
                     <label className="text-[12px] font-bold text-[#596070]">Nặng (kg)</label>
-                    <input type="number" value={weightKg} onChange={(e) => setWeightKg(Number(e.target.value))} className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] px-3 text-[14px]" />
+                    <input type="number" value={weightKg} placeholder="VD: 58" onChange={(e) => setWeightKg(e.target.value ? Number(e.target.value) : '')} className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] px-3 text-[14px]" />
                   </div>
                   <div>
                     <label className="text-[12px] font-bold text-[#596070]">Phom thích</label>

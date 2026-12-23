@@ -5,6 +5,8 @@
 
 ## Chạy dự án
 
+Cần Node.js 24 (xem `engines` trong `package.json`; GitHub Actions và Render dùng cùng phiên bản).
+
 ```bash
 npm install
 npm run dev
@@ -35,6 +37,17 @@ npm run dev
 
 Đặt `FITMATE_DEMO_PAYMENTS=0` để tắt riêng phần mô phỏng khi vẫn giữ chế độ demo.
 
+## Gửi email cho khách qua Gmail
+
+Web gửi email khi khách đặt đơn, khi đơn được cập nhật (đang giao, có mã vận đơn, đã giao, hủy, đổi trả, đã nhận tiền) và khi khách quên mật khẩu. Cần hai biến môi trường:
+
+- `GMAIL_USER`: địa chỉ Gmail của shop.
+- `GMAIL_APP_PASSWORD`: mật khẩu ứng dụng 16 ký tự, tạo tại https://myaccount.google.com/apppasswords (tài khoản phải bật Xác minh 2 bước). Đây không phải mật khẩu Gmail. Đổi mật khẩu Google thì phải tạo lại mật khẩu ứng dụng.
+
+Trên máy, ghi hai dòng này vào `.env.local` rồi chạy lại `npm run dev`; cửa sổ API sẽ báo `Email: sẵn sàng gửi qua Gmail`. Trên Vercel, thêm hai biến trong Settings → Environment Variables rồi deploy lại.
+
+Khi chưa đặt hai biến, email chỉ được lưu trong hệ thống và nút "Quên mật khẩu" báo khách gọi hotline. Địa chỉ `@fitmate.vn` là của tài khoản demo nên không được gửi thật. Web tự dừng ở 400 email mỗi ngày vì Gmail miễn phí giới hạn 500.
+
 ## Triển khai online
 
 **Hiện tại:** giao diện và API cùng chạy trên **Vercel** (`api/index.mjs` bọc server Express). SQLite nằm trong `/tmp` của Vercel nên dữ liệu có thể bị đặt lại khi Vercel khởi động lại máy chủ. Biến `FITMATE_DEMO_MODE=1` đang bật trên Vercel để giữ tài khoản demo và nút đăng nhập nhanh cho buổi báo cáo; đặt `0` hoặc xóa biến này trước khi bán thật.
@@ -45,5 +58,7 @@ npm run dev
 2. Điền các biến môi trường Render hỏi: `FITMATE_SITE_URL` (địa chỉ web trên Vercel), `FITMATE_ADMIN_PASSWORD` và `FITMATE_STAFF_PASSWORD` (tối thiểu 8 ký tự, chỉ áp dụng khi cơ sở dữ liệu được tạo lần đầu), `GEMINI_API_KEY` (không bắt buộc), `FITMATE_DEMO_MODE` (đặt `1` nếu muốn giữ tài khoản demo).
 3. Khi Render chạy xong, kiểm tra `https://<tên-dịch-vụ>.onrender.com/api/meta` trả về JSON.
 4. Trong `vercel.json`, xóa khối `functions`, đổi đích của `/api/(.*)` và `/sitemap.xml` thành địa chỉ Render (VD `{ "source": "/api/:path*", "destination": "https://<tên-dịch-vụ>.onrender.com/api/:path*" }`), thêm dòng `api/` vào `.vercelignore`, rồi deploy lại Vercel.
+
+**Sao lưu và phục hồi:** khi có biến `FITMATE_BACKUP_DIR` (đã đặt sẵn trong `render.yaml`), máy chủ chép cơ sở dữ liệu vào thư mục đó mỗi lần khởi động và mỗi ngày một lần, giữ 14 bản mới nhất. Nếu API báo lỗi `STORAGE_UNAVAILABLE`, dữ liệu đang hỏng và máy chủ đã ngừng ghi để giữ nguyên file. Dừng máy chủ, đổi tên `fitmate.db` cùng hai file `-wal` và `-shm` để giữ lại, chép bản sao lưu gần nhất vào thành `fitmate.db`, rồi chạy lại.
 
 Chạy thử bản production trên máy: `NODE_ENV=production FITMATE_DEMO_MODE=1 npm start`.

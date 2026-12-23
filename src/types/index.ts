@@ -257,9 +257,9 @@ export interface UserProfile {
   styles: string[];
   favoriteColors: string[];
   occasions: string[];
-  defaultBudget: number;
-  bodyType?: string;
-  skinTone?: string;
+  defaultBudget: number | null;
+  bodyType?: string | null;
+  skinTone?: string | null;
   wishlistIds?: string[];
   savedAddresses?: SavedAddress[];
   personalColor: {
@@ -430,10 +430,93 @@ export interface AuthUser {
   role: 'member' | 'staff' | 'admin';
   tier: string;
   referralCode?: string;
+  /** Set while this member is an approved affiliate partner. */
+  affiliateCode?: string;
   vouchers: string[];
   createdAt: string;
   /** Signed in with a temporary password from the admin: the back office stays closed until it is changed. */
   mustChangePassword?: boolean;
+}
+
+export interface AffiliateSettings {
+  enabled: boolean;
+  /** Commission in percent for each product group. */
+  rates: Record<Product['category'], number>;
+  /** Extra percent on single products, by product id. */
+  xtra: Record<string, number>;
+  /** Zero: no cap. */
+  maxPerOrder: number;
+  holdDays: number;
+  minPayout: number;
+}
+export interface AffiliateBank { bankName: string; accountNo: string; accountName: string }
+export type AffiliateStatus = 'pending' | 'available' | 'requested' | 'paid' | 'clawback' | 'void';
+
+export interface AffiliatePartner {
+  id: string;
+  code: string;
+  status: 'pending' | 'active' | 'paused' | 'rejected';
+  channel: string;
+  bank: AffiliateBank;
+  note: string;
+  createdAt: string;
+}
+
+export interface AffiliateSummary {
+  clicks: number;
+  orders: number;
+  revenue: number;
+  pending: number;
+  available: number;
+  requested: number;
+  paid: number;
+  clawback: number;
+}
+
+export interface AffiliatePayout {
+  id: string;
+  amount: number;
+  tax: number;
+  /** What is transferred: the amount after tax. */
+  net: number;
+  orderCount: number;
+  bank: AffiliateBank;
+  status: 'requested' | 'paid' | 'rejected';
+  note?: string;
+  createdAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
+interface AffiliateCommission {
+  id: string;
+  createdAt: string;
+  base: number;
+  /** The buyer bought the product the link opened. */
+  direct: boolean;
+  commission: number;
+  status: AffiliateStatus;
+}
+
+export interface AffiliateView {
+  settings: AffiliateSettings;
+  partner: AffiliatePartner | null;
+  summary?: AffiliateSummary;
+  clicks?: Array<{ day: string; subId: string; count: number }>;
+  commissions?: Array<AffiliateCommission & {
+    items: Array<{ name: string; quantity: number }>;
+    subId: string;
+    newBuyer: boolean;
+    availableAt: string;
+  }>;
+  payouts?: AffiliatePayout[];
+}
+
+export interface AdminAffiliateView {
+  settings: AffiliateSettings;
+  partners: Array<AffiliatePartner & { name: string; email: string; phone: string; summary: AffiliateSummary }>;
+  payouts: Array<AffiliatePayout & { partnerName: string }>;
+  orders: Array<AffiliateCommission & { partnerName: string }>;
 }
 
 export interface StaffAccount {

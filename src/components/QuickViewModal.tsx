@@ -393,9 +393,9 @@ export function QuickViewModal() {
         onClose={() => setFitFinderOpen(false)}
         product={targetProduct}
         variants={activeVariants}
-        initialHeight={profile?.measurements?.heightCm || 172}
-        initialWeight={profile?.measurements?.weightKg || 64}
-        initialFit={profile?.measurements?.fitPreference || 'regular'}
+        initialHeight={profile?.measurements?.heightCm}
+        initialWeight={profile?.measurements?.weightKg}
+        initialFit={profile?.measurements?.fitPreference}
         onApplySize={(sz) => setSelectedSize(sz)}
       />
     </>

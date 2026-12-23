@@ -43,6 +43,7 @@ export function Footer() {
         { to: '/orders', label: vi ? 'Tra cứu đơn và đổi size 15 ngày' : 'Track orders and 15-day swap' },
         { to: '/stores', label: vi ? 'Chính sách giao nhận toàn quốc' : 'Nationwide shipping policy' },
         { to: '/about', label: vi ? 'Câu chuyện FitMate 101' : 'FitMate 101 story' },
+        { to: '/affiliate', label: vi ? 'Tiếp thị liên kết' : 'Affiliate program' },
       ],
       note: vi
         ? 'Chỉ bán online, không mở bán tại tiệm. Kho vận ở TP. Hồ Chí Minh, giao nhanh toàn quốc và đổi trả tận nhà trong 15 ngày.'

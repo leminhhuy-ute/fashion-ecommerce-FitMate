@@ -130,8 +130,8 @@ export function StyleProfileModal() {
   const [activeTab, setActiveTab] = useState<'membership' | 'addresses' | 'measurements'>('membership');
   const [liveVouchers, setLiveVouchers] = useState<Voucher[]>([]);
   const [addrLabel, setAddrLabel] = useState('Nhà riêng');
-  const [addrRecipient, setAddrRecipient] = useState(user?.name || 'Minh Khôi');
-  const [addrPhone, setAddrPhone] = useState(user?.phone || '0908662418');
+  const [addrRecipient, setAddrRecipient] = useState(user?.name || '');
+  const [addrPhone, setAddrPhone] = useState(user?.phone || '');
   const [addrProvinceCode, setAddrProvinceCode] = useState(HCM_PROVINCE_CODE);
   const [addrWardCode, setAddrWardCode] = useState('');
   const [addrStreet, setAddrStreet] = useState('');
@@ -144,13 +144,13 @@ export function StyleProfileModal() {
       .then((res) => setLiveVouchers(res.vouchers || []))
       .catch(() => {});
   }, [profileModalOpen]);
-  const [name, setName] = useState('Minh Khôi');
+  const [name, setName] = useState('');
   const [styles, setStyles] = useState<string[]>(['minimalist']);
   const [occasions, setOccasions] = useState<string[]>(['di-hoc']);
   const [favoriteColors, setFavoriteColors] = useState<string[]>(['beige', 'black']);
   const [defaultBudget, setDefaultBudget] = useState(500000);
-  const [heightCm, setHeightCm] = useState(172);
-  const [weightKg, setWeightKg] = useState(64);
+  const [heightCm, setHeightCm] = useState<number | ''>('');
+  const [weightKg, setWeightKg] = useState<number | ''>('');
   const [fitPreference, setFitPreference] = useState<'slim' | 'regular' | 'relaxed'>('relaxed');
   const [bodyType, setBodyType] = useState<string>('balanced');
   const [skinTone, setSkinTone] = useState<string>('medium_warm');
@@ -159,22 +159,22 @@ export function StyleProfileModal() {
 
   useEffect(() => {
     if (!profile) return;
-    setName(profile.name || 'Minh Khôi');
+    setName(profile.name || '');
     setStyles(profile.styles || ['minimalist']);
     setOccasions(profile.occasions || ['di-hoc']);
     setFavoriteColors(profile.favoriteColors || ['beige', 'black']);
     setDefaultBudget(profile.defaultBudget || 500000);
-    setHeightCm(profile.measurements?.heightCm || 172);
-    setWeightKg(profile.measurements?.weightKg || 64);
+    setHeightCm(profile.measurements?.heightCm || '');
+    setWeightKg(profile.measurements?.weightKg || '');
     setFitPreference(profile.measurements?.fitPreference || 'relaxed');
-    setBodyType((profile as any).bodyType || 'balanced');
-    setSkinTone((profile as any).skinTone || 'medium_warm');
+    setBodyType((profile as any).bodyType || '');
+    setSkinTone((profile as any).skinTone || '');
     setSelectedSeason(profile.personalColor?.season || null);
   }, [profile, profileModalOpen]);
 
   if (!profileModalOpen) return null;
 
-  const points = credits?.loyaltyPoints ?? 120;
+  const points = credits?.loyaltyPoints ?? 0;
   const tierMeta =
     points >= 500
       ? { name: 'FitClub VIP', nextName: 'Hạng cao nhất', cashback: '7%', progress: 100, needed: 0 }
@@ -199,6 +199,10 @@ export function StyleProfileModal() {
       notify('Vui lòng đăng nhập FitClub để lưu đồng bộ Hồ sơ phong cách & số đo.', 'info');
       return;
     }
+    if ((heightCm === '') !== (weightKg === '')) {
+      notify('Vui lòng nhập cả chiều cao và cân nặng, hoặc để trống cả hai.', 'warning');
+      return;
+    }
     setSaving(true);
     try {
       const seasonMeta = PERSONAL_SEASONS.find((s) => s.season === selectedSeason);
@@ -210,7 +214,7 @@ export function StyleProfileModal() {
         defaultBudget,
         bodyType,
         skinTone,
-        measurements: { heightCm, weightKg, fitPreference },
+        measurements: heightCm === '' || weightKg === '' ? null : { heightCm, weightKg, fitPreference },
         personalColor: seasonMeta
           ? {
               season: seasonMeta.season,
@@ -522,7 +526,7 @@ export function StyleProfileModal() {
             </div>
 
             {/* Add New Address Form */}
-            <form
+            {user && <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!user) {
@@ -603,7 +607,24 @@ export function StyleProfileModal() {
                   {addrSaving ? 'Đang lưu...' : 'Lưu địa chỉ'}
                 </button>
               </div>
-            </form>
+            </form>}
+          </div>
+        ) : !user ? (
+          <div className="mt-5 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] p-6 text-center space-y-3">
+            <p className="font-heading text-[16px] font-extrabold text-[#141722]">Bạn chưa có hồ sơ số đo</p>
+            <p className="mx-auto max-w-md text-[13px] text-[#596070]">
+              Đăng nhập để lưu số đo, tông da và gu mặc của riêng bạn. FitMate dùng chúng để gợi ý size và phối đồ.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setProfileModalOpen(false);
+                openAuthModal('login');
+              }}
+              className="btn-primary px-6 text-[14px] cursor-pointer"
+            >
+              Đăng nhập
+            </button>
           </div>
         ) : (
           <div className="mt-5 space-y-5">
@@ -652,7 +673,8 @@ export function StyleProfileModal() {
                   <input
                     type="number"
                     value={heightCm}
-                    onChange={(e) => setHeightCm(Number(e.target.value))}
+                    placeholder="VD: 165"
+                    onChange={(e) => setHeightCm(e.target.value ? Number(e.target.value) : '')}
                     className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[15px] text-[#141722]"
                   />
                 </div>
@@ -661,7 +683,8 @@ export function StyleProfileModal() {
                   <input
                     type="number"
                     value={weightKg}
-                    onChange={(e) => setWeightKg(Number(e.target.value))}
+                    placeholder="VD: 58"
+                    onChange={(e) => setWeightKg(e.target.value ? Number(e.target.value) : '')}
                     className="mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[15px] text-[#141722]"
                   />
                 </div>

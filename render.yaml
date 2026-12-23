@@ -20,6 +20,9 @@ services:
         value: production
       - key: FITMATE_DB_PATH
         value: /var/data/fitmate.db
+      # A consistent copy at every start and once a day; the newest 14 are kept
+      - key: FITMATE_BACKUP_DIR
+        value: /var/data/backups
       # Requests arrive through Vercel's rewrite and then Render's proxy: trust both hops for the client IP
       - key: FITMATE_TRUST_PROXY
         value: "2"
@@ -33,6 +36,11 @@ services:
         sync: false
       - key: FITMATE_DEMO_MODE
         sync: false          # 1 = keep demo accounts and demo login buttons
+      # Real email through the shop's Gmail. GMAIL_APP_PASSWORD is a Google app password, not the account password
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
       # Bank transfer (VietQR): bank code such as VCB, BIDV, MB, TCB, or the bank's 6-digit BIN
       - key: FITMATE_BANK
         sync: false

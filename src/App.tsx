@@ -1,6 +1,7 @@
 import { collections, DEFAULT_SITE_ORIGIN, productMetadata } from '../server/services/catalogPages.mjs';
 import { setPageSeo } from './lib/seo';
 import { getStorefrontAttribution } from './lib/attribution';
+import { captureAffiliateClick } from './lib/affiliate';
 import React, { useEffect, Suspense } from 'react';
 import { BrowserRouter, Link, Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
@@ -41,13 +42,18 @@ const OutfitPollPage = React.lazy(() =>
 const CheckoutPage = React.lazy(() => import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
 const OrdersPage = React.lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })));
 const AccountPage = React.lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
+const ResetPasswordPage = React.lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const AffiliatePage = React.lazy(() => import('./pages/AffiliatePage').then((m) => ({ default: m.AffiliatePage })));
 const AdminPage = React.lazy(() => import('./pages/AdminPage'));
 const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
 import { StudioHubShell } from './components/StudioHubShell';
 
 function ScrollToTop() {
   const { pathname, hash, search } = useLocation();
-  useEffect(() => { getStorefrontAttribution(); }, [pathname, search]);
+  useEffect(() => {
+    getStorefrontAttribution();
+    captureAffiliateClick(pathname, search);
+  }, [pathname, search]);
   useEffect(() => {
     if (hash) {
       const target = document.getElementById(hash.slice(1));
@@ -71,6 +77,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/checkout': 'Thanh toán',
   '/orders': 'Tra cứu đơn hàng và đổi size',
   '/account': 'Tài khoản FitClub',
+  '/reset-password': 'Đặt lại mật khẩu',
+  '/affiliate': 'Tiếp thị liên kết',
   '/admin': 'Trang làm việc',
 };
 
@@ -196,6 +204,8 @@ function StorefrontLayout() {
                 <Route path="/cart" element={<Navigate to="/checkout" replace />} />
                 <Route path="/orders" element={<OrdersPage />} />
                 <Route path="/account" element={<AccountPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/affiliate" element={<AffiliatePage />} />
                                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>

@@ -12,6 +12,7 @@ import { AdminReviewsTab } from '../components/admin/AdminReviewsTab';
 import { AdminProductsTab } from '../components/admin/AdminProductsTab';
 import { AdminVouchersTab } from '../components/admin/AdminVouchersTab';
 import { AdminCustomersTab } from '../components/admin/AdminCustomersTab';
+import { AdminAffiliateTab } from '../components/admin/AdminAffiliateTab';
 import { AdminPostsTab } from '../components/admin/AdminPostsTab';
 import { AdminReportsTab } from '../components/admin/AdminReportsTab';
 import { AdminStaffTab } from '../components/admin/AdminStaffTab';
@@ -177,6 +178,7 @@ export default function AdminPage() {
     returns: data.analytics.rmaRequests.filter((rma) => rma.status === 'pending').length,
     reviews: data.reviews.filter((review) => !review.adminReply && !review.hidden).length,
     inventory: restockReady(data).length,
+    affiliate: data.analytics.affiliateTodo || 0,
   } : {};
 
   const screen = () => {
@@ -195,6 +197,7 @@ export default function AdminPage() {
       case 'promotions': return <AdminVouchersTab data={all} />;
       case 'customers': return <AdminCustomersTab notify={notify} />;
       case 'posts': return <AdminPostsTab data={all} />;
+      case 'affiliate': return <AdminAffiliateTab products={data.products} notify={notify} onChange={reload} />;
       case 'reports': return <AdminReportsTab data={all} />;
       case 'staff': return <AdminStaffTab currentUserId={user.id} notify={notify} />;
       case 'activity': return <AdminActivityTab data={all} />;

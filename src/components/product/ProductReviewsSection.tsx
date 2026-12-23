@@ -14,10 +14,10 @@ interface ProductReviewsSectionProps {
   verifiedPct?: number;
   activeVariants: Product['variants'];
   selectedSize: string;
-  heightCm: number;
-  setHeightCm: React.Dispatch<React.SetStateAction<number>>;
-  weightKg: number;
-  setWeightKg: React.Dispatch<React.SetStateAction<number>>;
+  heightCm: number | null;
+  setHeightCm: React.Dispatch<React.SetStateAction<number | null>>;
+  weightKg: number | null;
+  setWeightKg: React.Dispatch<React.SetStateAction<number | null>>;
   user: User | null;
   profile: UserProfile | null;
   vi: boolean;
@@ -49,6 +49,13 @@ export function ProductReviewsSection({
   const [reviewFilter, setReviewFilter] = useState<'all' | '5' | '4' | 'perfect' | 'loose' | 'tight' | 'photos' | 'similar'>('all');
   const [reviewSizeFilter, setReviewSizeFilter] = useState<string>('all');
   const [showReviewForm, setShowReviewForm] = useState(false);
+  // "Similar to me" only means something once we know the shopper's own height and weight
+  const knowsMySize = Boolean(heightCm && weightKg);
+  const isFitTwin = (r: ProductReview) =>
+    Boolean(
+      heightCm && weightKg && r.heightCm && r.weightKg &&
+        Math.abs(r.heightCm - heightCm) <= 5 && Math.abs(r.weightKg - weightKg) <= 5
+    );
   const [revAuthor, setRevAuthor] = useState(user?.name || '');
   const [revRating, setRevRating] = useState(5);
   const [revFit, setRevFit] = useState<'tight' | 'perfect' | 'loose'>('perfect');
@@ -198,8 +205,8 @@ export function ProductReviewsSection({
                 rating: revRating,
                 fit: revFit,
                 purchasedSize: selectedSize || product.variants[0]?.size || 'M',
-                heightCm,
-                weightKg,
+                heightCm: heightCm || undefined,
+                weightKg: weightKg || undefined,
                 comment: revComment.trim(),
                 photos: revPhotos,
               });
@@ -226,7 +233,7 @@ export function ProductReviewsSection({
               <input
                 value={revAuthor}
                 onChange={(e) => setRevAuthor(e.target.value)}
-                placeholder="Minh Khôi"
+                placeholder={vi ? 'Tên của bạn' : 'Your name'}
                 className="mt-1 h-10 w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[14px]"
               />
             </div>
@@ -263,17 +270,17 @@ export function ProductReviewsSection({
               <div className="mt-1 flex gap-2">
                 <input
                   type="number"
-                  value={heightCm}
-                  onChange={(e) => setHeightCm(Number(e.target.value))}
+                  value={heightCm ?? ''}
+                  onChange={(e) => setHeightCm(Number(e.target.value) || null)}
                   className="h-10 w-1/2 rounded-xl border border-[#D5DCF0] bg-white px-2.5 text-[13.5px]"
-                  placeholder="172cm"
+                  placeholder={vi ? 'Cao (cm)' : 'Height (cm)'}
                 />
                 <input
                   type="number"
-                  value={weightKg}
-                  onChange={(e) => setWeightKg(Number(e.target.value))}
+                  value={weightKg ?? ''}
+                  onChange={(e) => setWeightKg(Number(e.target.value) || null)}
                   className="h-10 w-1/2 rounded-xl border border-[#D5DCF0] bg-white px-2.5 text-[13.5px]"
-                  placeholder="64kg"
+                  placeholder={vi ? 'Nặng (kg)' : 'Weight (kg)'}
                 />
               </div>
             </div>
@@ -356,10 +363,6 @@ export function ProductReviewsSection({
 
       {/* Filter Chips: Star / Fit / Photos + Purchased Size */}
       {(() => {
-        const myH = heightCm || profile?.measurements?.heightCm || 170;
-        const myW = weightKg || profile?.measurements?.weightKg || 64;
-        const isFitTwin = (r: ProductReview) =>
-          Boolean(r.heightCm && r.weightKg && Math.abs(r.heightCm - myH) <= 5 && Math.abs(r.weightKg - myW) <= 5);
         const fitTwinCount = reviews.filter(isFitTwin).length;
 
         return (
@@ -370,9 +373,7 @@ export function ProductReviewsSection({
                   { id: 'all', label: vi ? `Tất cả (${reviews.length})` : `All (${reviews.length})` },
                   {
                     id: 'similar',
-                    label: vi
-                      ? `Vóc dáng giống tôi (${fitTwinCount})`
-                      : `My Fit-Twins (${fitTwinCount})`,
+                    label: `${vi ? 'Vóc dáng giống tôi' : 'My Fit-Twins'}${knowsMySize ? ` (${fitTwinCount})` : ''}`,
                   },
                   {
                     id: 'photos',
@@ -426,9 +427,13 @@ export function ProductReviewsSection({
             {reviewFilter === 'similar' && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4FF] bg-[#F8FAFF] px-4 py-2.5 text-[12.5px]">
                 <span className="font-semibold text-[#1E3A8A]">
-                  {vi
-                    ? `Đang lọc khách có chiều cao ${myH - 5}–${myH + 5}cm & cân nặng ${myW - 5}–${myW + 5}kg (chênh ±5cm / ±5kg):`
-                    : `Filtering buyers within ${myH - 5}–${myH + 5}cm & ${myW - 5}–${myW + 5}kg (±5cm / ±5kg):`}
+                  {!heightCm || !weightKg
+                    ? vi
+                      ? 'Nhập chiều cao và cân nặng của bạn để lọc đánh giá:'
+                      : 'Enter your height and weight to filter reviews:'
+                    : vi
+                    ? `Đang lọc khách có chiều cao ${heightCm - 5}–${heightCm + 5}cm & cân nặng ${weightKg - 5}–${weightKg + 5}kg (chênh ±5cm / ±5kg):`
+                    : `Filtering buyers within ${heightCm - 5}–${heightCm + 5}cm & ${weightKg - 5}–${weightKg + 5}kg (±5cm / ±5kg):`}
                 </span>
                 <div className="flex items-center gap-3">
                   <label className="inline-flex items-center gap-1.5 font-bold text-[#141722]">
@@ -437,8 +442,8 @@ export function ProductReviewsSection({
                       type="number"
                       min={140}
                       max={200}
-                      value={myH}
-                      onChange={(e) => setHeightCm(Number(e.target.value) || 170)}
+                      value={heightCm ?? ''}
+                      onChange={(e) => setHeightCm(Number(e.target.value) || null)}
                       className="h-7 w-16 rounded-lg border border-[#C7D4FF] bg-white px-2 text-center text-[12px] font-bold"
                     />
                     <span className="text-[#596070]">cm</span>
@@ -449,8 +454,8 @@ export function ProductReviewsSection({
                       type="number"
                       min={38}
                       max={120}
-                      value={myW}
-                      onChange={(e) => setWeightKg(Number(e.target.value) || 64)}
+                      value={weightKg ?? ''}
+                      onChange={(e) => setWeightKg(Number(e.target.value) || null)}
                       className="h-7 w-16 rounded-lg border border-[#C7D4FF] bg-white px-2 text-center text-[12px] font-bold"
                     />
                     <span className="text-[#596070]">kg</span>
@@ -472,21 +477,14 @@ export function ProductReviewsSection({
             if (reviewFilter === 'loose' && r.fit !== 'loose') return false;
             if (reviewFilter === 'tight' && r.fit !== 'tight') return false;
             if (reviewFilter === 'photos' && (!r.photos || r.photos.length === 0)) return false;
-            if (reviewFilter === 'similar') {
-              const myH = heightCm || profile?.measurements?.heightCm || 170;
-              const myW = weightKg || profile?.measurements?.weightKg || 64;
-              if (!r.heightCm || !r.weightKg) return false;
-              if (Math.abs(r.heightCm - myH) > 5 || Math.abs(r.weightKg - myW) > 5) return false;
+            if (reviewFilter === 'similar' && knowsMySize) {
+              if (!isFitTwin(r)) return false;
             }
             if (reviewSizeFilter !== 'all' && r.purchasedSize !== reviewSizeFilter) return false;
             return true;
           })
           .map((r) => {
-            const myH = heightCm || profile?.measurements?.heightCm || 170;
-            const myW = weightKg || profile?.measurements?.weightKg || 64;
-            const matchedTwin = Boolean(
-              r.heightCm && r.weightKg && Math.abs(r.heightCm - myH) <= 5 && Math.abs(r.weightKg - myW) <= 5
-            );
+            const matchedTwin = isFitTwin(r);
             return (
             <div
               key={r.id}

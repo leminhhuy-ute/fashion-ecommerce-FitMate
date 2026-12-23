@@ -25,9 +25,23 @@ let sqliteConn = null;
 function getSqlite() {
   if (sqliteConn) return sqliteConn;
   const conn = new DatabaseSync(SQLITE_PATH);
-  conn.exec('PRAGMA journal_mode = WAL;');
-  conn.exec('PRAGMA synchronous = NORMAL;');
-  conn.exec('PRAGMA busy_timeout = 5000;');
+  try {
+    // First, so that a second process starting at the same moment waits instead of failing
+    conn.exec('PRAGMA busy_timeout = 5000;');
+    conn.exec('PRAGMA journal_mode = WAL;');
+    conn.exec('PRAGMA synchronous = NORMAL;');
+    conn.exec('BEGIN IMMEDIATE;');
+    prepareSchema(conn);
+    conn.exec('COMMIT;');
+  } catch (err) {
+    conn.close();
+    throw err;
+  }
+  sqliteConn = conn;
+  return conn;
+}
+
+function prepareSchema(conn) {
   conn.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -164,6 +178,15 @@ function getSqlite() {
       created_at TEXT NOT NULL,
       PRIMARY KEY (event, event_key)
     );
+    CREATE TABLE IF NOT EXISTS affiliate_clicks (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      product_id TEXT NOT NULL,
+      sub_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (code, session_id, product_id, sub_id)
+    );
     CREATE TABLE IF NOT EXISTS rate_limits (
       bucket_key TEXT PRIMARY KEY,
       count INTEGER NOT NULL,
@@ -184,6 +207,18 @@ function getSqlite() {
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS db_revision (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      rev INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO db_revision VALUES (1, 0);
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      key TEXT PRIMARY KEY,
+      request_hash TEXT NOT NULL,
+      order_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
     CREATE TABLE IF NOT EXISTS inventory_ledger (
       id TEXT PRIMARY KEY,
       product_id TEXT NOT NULL,
@@ -236,8 +271,6 @@ function getSqlite() {
   }
   if (!userCols.has('last_login_at')) conn.exec('ALTER TABLE users ADD COLUMN last_login_at TEXT;');
   ensureDefaultDemoPoll(conn);
-  sqliteConn = conn;
-  return conn;
 }
 
 function ensureDefaultDemoPoll(conn) {
@@ -467,6 +500,34 @@ export function getStorefrontFunnel() {
     'SELECT event, utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS count ' +
     'FROM storefront_funnel GROUP BY event, utm_source, utm_medium, utm_campaign ORDER BY event, count DESC'
   ).all();
+}
+
+/** One visit counts once per link. Returns the id the browser hands back when it places an order. */
+export function recordAffiliateClick({ code, sessionId, productId, subId }) {
+  const conn = getSqlite();
+  conn.prepare('INSERT OR IGNORE INTO affiliate_clicks VALUES (?, ?, ?, ?, ?, ?)')
+    .run(crypto.randomUUID(), code, sessionId, productId, subId, new Date().toISOString());
+  return conn.prepare('SELECT id FROM affiliate_clicks WHERE code = ? AND session_id = ? AND product_id = ? AND sub_id = ?')
+    .get(code, sessionId, productId, subId).id;
+}
+
+export function findAffiliateClick(id) {
+  return getSqlite()
+    .prepare('SELECT code, product_id AS productId, sub_id AS subId, created_at AS createdAt FROM affiliate_clicks WHERE id = ?')
+    .get(String(id)) || null;
+}
+
+/** Clicks of one partner by Vietnamese calendar day and Sub_id, for the last 90 days. */
+export function listAffiliateClicks(code) {
+  return getSqlite().prepare(
+    "SELECT date(created_at, '+7 hours') AS day, sub_id AS subId, COUNT(*) AS count FROM affiliate_clicks " +
+    'WHERE code = ? AND created_at >= ? GROUP BY day, sub_id ORDER BY day'
+  ).all(code, new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString());
+}
+
+export function countAffiliateClicks() {
+  const rows = getSqlite().prepare('SELECT code, COUNT(*) AS count FROM affiliate_clicks GROUP BY code').all();
+  return new Map(rows.map((row) => [row.code, Number(row.count)]));
 }
 
 export function getStorageInfo() {
@@ -801,17 +862,28 @@ export const INITIAL_POINTS_HISTORY = [
   },
 ];
 
+// Someone who has told the shop nothing yet, so nothing here may look like their own size, taste or clothes
+function emptyProfile(name) {
+  return {
+    name,
+    styles: [],
+    favoriteColors: [],
+    occasions: [],
+    defaultBudget: null,
+    personalColor: null,
+    measurements: null,
+    bodyType: null,
+    skinTone: null,
+    marketingOptIn: false,
+    wishlistIds: [],
+    savedAddresses: [],
+    savedOutfits: [],
+  };
+}
+
 export function createFreshUserState(user = null) {
   return {
-    profile: {
-      ...structuredClone(INITIAL_PROFILE),
-      name: user?.name || 'Thành viên FitClub',
-      bodyType: 'balanced',
-      skinTone: 'medium_warm',
-      wishlistIds: [],
-      savedAddresses: [],
-      savedOutfits: [],
-    },
+    profile: emptyProfile(user?.name || 'Thành viên FitClub'),
     closet: [],
     credits: {
       balance: 10,
@@ -850,16 +922,8 @@ export function getScopedDbForUser(db, authUser) {
   const state = authUser
     ? getUserState(db, authUser)
     : {
-        profile: {
-          ...structuredClone(INITIAL_PROFILE),
-          name: 'Khách tham quan',
-          bodyType: 'balanced',
-          skinTone: 'medium_warm',
-          wishlistIds: [],
-          savedAddresses: [],
-          savedOutfits: [],
-        },
-        closet: structuredClone(INITIAL_CLOSET),
+        profile: emptyProfile(''),
+        closet: [],
         credits: {
           balance: 0,
           monthlyQuota: 10,
@@ -874,6 +938,8 @@ export function getScopedDbForUser(db, authUser) {
   const SCOPED_KEYS = new Set(['profile', 'closet', 'credits', 'pointsHistory']);
   return new Proxy(db, {
     get(target, prop) {
+      // What outfit ideas are built from: a member's own closet, or common basics for a guest
+      if (prop === 'stylingItems') return authUser ? state.closet : INITIAL_CLOSET;
       if (SCOPED_KEYS.has(prop)) return state[prop];
       const val = target[prop];
       return typeof val === 'function' ? val.bind(target) : val;
@@ -1112,6 +1178,9 @@ function createInitialDb() {
 }
 
 let cachedDb = null;
+// What each loaded copy looked like in the database, so that a save can write only what changed
+const baselines = new WeakMap();
+let transactionDepth = 0;
 
 function syncCatalogMetadata(raw) {
   if (!raw || !Array.isArray(raw.products)) return false;
@@ -1376,11 +1445,25 @@ const META_KEYS = [
   'productReviews',
   'auditLogs',
   'sandboxPayments',
+  'affiliate',
 ];
+
+function parseStored(text, table, id) {
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(`Unreadable JSON in table "${table}", row "${id}": ${err.message}`);
+  }
+}
 
 function hydrateFromRelationalTables(conn) {
   const userRows = conn.prepare('SELECT * FROM users ORDER BY rowid ASC').all();
-  if (!userRows || userRows.length === 0) return null;
+  if (userRows.length === 0) {
+    const leftover = ['products', 'orders', 'user_states', 'app_meta'].find((table) =>
+      conn.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get());
+    if (leftover) throw new Error(`Table "users" is empty although "${leftover}" still holds data`);
+    return null;
+  }
 
   const users = userRows.map((r) => ({
     id: r.id,
@@ -1392,7 +1475,7 @@ function hydrateFromRelationalTables(conn) {
     referralCode: r.referral_code,
     address: r.address,
     passwordHash: r.password_hash,
-    vouchers: JSON.parse(r.vouchers_json || '[]'),
+    vouchers: parseStored(r.vouchers_json || '[]', 'users', r.id),
     createdAt: r.created_at,
     locked: Boolean(r.locked),
     mustChangePassword: Boolean(r.must_change_password),
@@ -1414,10 +1497,10 @@ function hydrateFromRelationalTables(conn) {
   const userStates = {};
   for (const r of stateRows) {
     userStates[r.user_id] = {
-      profile: JSON.parse(r.profile_json),
-      closet: JSON.parse(r.closet_json),
-      credits: JSON.parse(r.credits_json),
-      pointsHistory: JSON.parse(r.points_history_json),
+      profile: parseStored(r.profile_json, 'user_states', r.user_id),
+      closet: parseStored(r.closet_json, 'user_states', r.user_id),
+      credits: parseStored(r.credits_json, 'user_states', r.user_id),
+      pointsHistory: parseStored(r.points_history_json, 'user_states', r.user_id),
     };
   }
 
@@ -1435,7 +1518,7 @@ function hydrateFromRelationalTables(conn) {
 
   const prodRows = conn.prepare('SELECT id, data_json FROM products ORDER BY rowid ASC').all();
   const products = prodRows.map((r) => {
-    const prod = JSON.parse(r.data_json);
+    const prod = parseStored(r.data_json, 'products', r.id);
     const dbVars = variantsByProd.get(r.id);
     if (dbVars && dbVars.length > 0) {
       // Preserve canonical size order from prod.variants while overlaying relational stock truth
@@ -1459,18 +1542,18 @@ function hydrateFromRelationalTables(conn) {
   });
 
   const orderRows = conn
-    .prepare('SELECT created_at, status, payment_status, transaction_ref, data_json FROM orders ORDER BY created_at DESC, rowid ASC')
+    .prepare('SELECT id, created_at, status, payment_status, transaction_ref, data_json FROM orders ORDER BY created_at DESC, rowid ASC')
     .all();
   const orders = orderRows.map((r) => ({
-    ...JSON.parse(r.data_json),
+    ...parseStored(r.data_json, 'orders', r.id),
     createdAt: r.created_at,
     status: r.status,
     paymentStatus: r.payment_status,
     ...(r.transaction_ref ? { transactionRef: r.transaction_ref } : {}),
   }));
 
-  const voucherRows = conn.prepare('SELECT data_json FROM vouchers ORDER BY rowid ASC').all();
-  const vouchers = voucherRows.map((r) => JSON.parse(r.data_json));
+  const voucherRows = conn.prepare("SELECT id, data_json FROM vouchers ORDER BY json_extract(data_json, '$.createdAt') DESC, rowid ASC").all();
+  const vouchers = voucherRows.map((r) => parseStored(r.data_json, 'vouchers', r.id));
 
   const outfitRows = conn.prepare('SELECT * FROM saved_outfits ORDER BY created_at DESC, rowid ASC').all();
   const savedOutfits = outfitRows.map((r) => ({
@@ -1478,18 +1561,20 @@ function hydrateFromRelationalTables(conn) {
     userId: r.user_id,
     title: r.title,
     occasion: r.occasion,
-    itemIds: JSON.parse(r.item_ids_json || '[]'),
+    itemIds: parseStored(r.item_ids_json || '[]', 'saved_outfits', r.id),
     notes: r.notes || '',
     createdAt: r.created_at,
   }));
 
-  const rmaRows = conn.prepare('SELECT data_json FROM rma_requests ORDER BY created_at DESC, rowid ASC').all();
-  const rmaRequests = rmaRows.map((r) => JSON.parse(r.data_json));
+  const rmaRows = conn.prepare('SELECT id, data_json FROM rma_requests ORDER BY created_at DESC, rowid ASC').all();
+  const rmaRequests = rmaRows.map((r) => parseStored(r.data_json, 'rma_requests', r.id));
 
   const metaRows = conn.prepare('SELECT key, value FROM app_meta').all();
-  const metaMap = new Map(metaRows.map((r) => [r.key, JSON.parse(r.value)]));
+  const metaMap = new Map(metaRows.map((r) => [r.key, parseStored(r.value, 'app_meta', r.key)]));
 
-  const defaults = createInitialDb();
+  // Built only when something is missing: it hashes the sample passwords, which is slow on purpose
+  let sample = null;
+  const defaults = new Proxy({}, { get: (_target, key) => (sample ||= createInitialDb())[key] });
   const demoState = userStates['usr-demo-01'] || defaults.userStates['usr-demo-01'];
 
   const db = {
@@ -1514,6 +1599,7 @@ function hydrateFromRelationalTables(conn) {
     productReviews: metaMap.get('productReviews') || {},
     auditLogs: metaMap.get('auditLogs') || defaults.auditLogs,
     sandboxPayments: metaMap.get('sandboxPayments') || {},
+    affiliate: metaMap.get('affiliate'),
     // Legacy convenience properties synced from demo user
     profile: demoState.profile,
     closet: demoState.closet,
@@ -1523,349 +1609,451 @@ function hydrateFromRelationalTables(conn) {
   return db;
 }
 
+/** The stored data exists but cannot be read. Nothing may be written until it is repaired or restored. */
+export class StorageUnavailableError extends Error {
+  constructor(cause) {
+    super(`FitMate cannot read its database (${SQLITE_PATH}). Nothing was overwritten; repair the row or restore a backup. ${cause.message}`, { cause });
+    this.name = 'StorageUnavailableError';
+    this.status = 503;
+    this.code = 'STORAGE_UNAVAILABLE';
+  }
+}
+
 export function invalidateDbCache() {
   cachedDb = null;
 }
 
-export function loadDb() {
-  if (cachedDb) return cachedDb;
+/**
+ * Runs `work` in one SQL transaction. Other processes wait, so what `work` reads is current and everything it
+ * writes is kept or undone together. The in-memory copy is dropped on failure, because `work` may have changed it.
+ */
+export function runInTransaction(work) {
   const conn = getSqlite();
+  const nested = transactionDepth > 0;
+  const savepoint = `nested_${transactionDepth}`;
+  conn.exec(nested ? `SAVEPOINT ${savepoint};` : 'BEGIN IMMEDIATE;');
+  transactionDepth += 1;
   try {
-    const relational = hydrateFromRelationalTables(conn);
-    if (relational) {
-      const migrated = ensureSchemaMigrations(relational);
-      const corrected = normalizeWaffleFits(relational.products);
-      cachedDb = relational;
-      if (migrated || corrected) saveDb(relational);
-      return cachedDb;
-    }
-
-    // Legacy migration path from old app_state table if present
-    const hasAppStateTbl = conn
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_state'")
-      .get();
-    if (hasAppStateTbl) {
-      const row = conn.prepare('SELECT value FROM app_state WHERE key = ?').get('main');
-      if (row && typeof row.value === 'string') {
-        const raw = JSON.parse(row.value);
-        if (raw && raw.version === '5.6') {
-          ensureSchemaMigrations(raw);
-          normalizeWaffleFits(raw.products);
-          cachedDb = raw;
-          saveDb(raw);
-          return cachedDb;
-        }
-      }
-    }
-
-    // One-time migration from legacy db.json
-    if (fs.existsSync(LEGACY_JSON_PATH) && !process.env.FITMATE_DB_PATH) {
-      const raw = JSON.parse(fs.readFileSync(LEGACY_JSON_PATH, 'utf-8'));
-      if (raw && raw.version === '5.6') {
-        ensureSchemaMigrations(raw);
-        normalizeWaffleFits(raw.products);
-        cachedDb = raw;
-        saveDb(raw);
-        return cachedDb;
-      }
-    }
+    const result = work();
+    conn.exec(nested ? `RELEASE ${savepoint};` : 'COMMIT;');
+    return result;
   } catch (err) {
-    console.error('Initializing fresh normalized FitMate SQLite store:', err);
-  }
-  cachedDb = createInitialDb();
-  normalizeWaffleFits(cachedDb.products);
-  saveDb(cachedDb);
-  return cachedDb;
-}
-
-export function saveDb(db, storefrontEvent) {
-  cachedDb = db;
-  const conn = getSqlite();
-  const now = new Date().toISOString();
-  const nowMs = Date.now();
-
-  conn.exec('BEGIN IMMEDIATE;');
-  try {
-    // 1. Users
-    const insUser = conn.prepare(`
-      INSERT INTO users (id, email, phone, name, role, tier, referral_code, address, password_hash, vouchers_json, created_at,
-        locked, must_change_password, last_login_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        email = excluded.email, phone = excluded.phone, name = excluded.name,
-        role = excluded.role, tier = excluded.tier, referral_code = excluded.referral_code,
-        address = excluded.address, password_hash = excluded.password_hash,
-        vouchers_json = excluded.vouchers_json, locked = excluded.locked,
-        must_change_password = excluded.must_change_password, last_login_at = excluded.last_login_at
-    `);
-    const userIds = [];
-    for (const u of db.users || []) {
-      userIds.push(u.id);
-      insUser.run(
-        u.id,
-        u.email || null,
-        u.phone || null,
-        u.name || '',
-        u.role || 'member',
-        u.tier || 'FitClub Member',
-        u.referralCode || null,
-        u.address || '',
-        u.passwordHash || '',
-        JSON.stringify(u.vouchers || []),
-        u.createdAt || now,
-        u.locked ? 1 : 0,
-        u.mustChangePassword ? 1 : 0,
-        u.lastLoginAt || null
-      );
-    }
-    if (userIds.length > 0) {
-      conn.prepare(`DELETE FROM users WHERE id NOT IN (${userIds.map(() => '?').join(',')})`).run(...userIds);
-    }
-
-    // 2. Sessions (prune expired on every write)
-    conn.exec('DELETE FROM sessions;');
-    const insSess = conn.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)');
-    for (const [token, s] of Object.entries(db.sessions || {})) {
-      const exp = Number(s.expiresAt) || (nowMs + 7 * 24 * 60 * 60 * 1000);
-      if (exp > nowMs) {
-        insSess.run(token, s.userId, s.createdAt || now, exp);
-      }
-    }
-
-    // 3. Per-User Isolated States
-    const insState = conn.prepare(`
-      INSERT INTO user_states (user_id, profile_json, closet_json, credits_json, points_history_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET
-        profile_json = excluded.profile_json, closet_json = excluded.closet_json,
-        credits_json = excluded.credits_json, points_history_json = excluded.points_history_json,
-        updated_at = excluded.updated_at
-    `);
-    for (const [uid, st] of Object.entries(db.userStates || {})) {
-      insState.run(
-        uid,
-        JSON.stringify(st.profile || {}),
-        JSON.stringify(st.closet || []),
-        JSON.stringify(st.credits || {}),
-        JSON.stringify(st.pointsHistory || []),
-        now
-      );
-    }
-
-    // 4. Products & Product Variants (Normalized Inventory Truth)
-    const insProd = conn.prepare(`
-      INSERT INTO products (
-        id, sku, brand, gender, name, category, sub_category, color, color_label, color_hex,
-        price, cost_price, original_price, fit, badge, rating, review_count, sold_count, try_on_count, data_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        sku = excluded.sku, brand = excluded.brand, gender = excluded.gender, name = excluded.name,
-        category = excluded.category, sub_category = excluded.sub_category, color = excluded.color,
-        color_label = excluded.color_label, color_hex = excluded.color_hex, price = excluded.price,
-        cost_price = excluded.cost_price, original_price = excluded.original_price, fit = excluded.fit,
-        badge = excluded.badge, rating = excluded.rating, review_count = excluded.review_count,
-        sold_count = excluded.sold_count, try_on_count = excluded.try_on_count, data_json = excluded.data_json
-    `);
-    const insVar = conn.prepare(`
-      INSERT INTO product_variants (product_id, size, color, color_hex, stock)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(product_id, size) DO UPDATE SET
-        color = excluded.color, color_hex = excluded.color_hex, stock = excluded.stock
-    `);
-    for (const p of db.products || []) {
-      insProd.run(
-        p.id,
-        p.sku || '',
-        p.brand || 'FITMATE',
-        p.gender || 'unisex',
-        p.name || '',
-        p.category || 'top',
-        p.subCategory || '',
-        p.color || '',
-        p.colorLabel || '',
-        p.colorHex || '#141722',
-        Number(p.price || 0),
-        Number(p.costPrice || 0),
-        Number(p.originalPrice || p.price || 0),
-        p.fit || 'regular',
-        p.badge || null,
-        Number(p.rating || 5),
-        Number(p.reviewCount || 0),
-        Number(p.soldCount || 0),
-        Number(p.tryOnCount || 0),
-        JSON.stringify(p)
-      );
-      for (const v of p.variants || []) {
-        insVar.run(p.id, String(v.size), v.color || p.colorLabel || '', v.colorHex || p.colorHex || '#141722', Number(v.stock || 0));
-      }
-    }
-
-    // 5. Orders & Order Items
-    const insOrd = conn.prepare(`
-      INSERT INTO orders (
-        id, user_id, status, payment_method, payment_status, delivery_method,
-        subtotal, discount, shipping_fee, total, promo_code,
-        customer_name, customer_phone, customer_email, customer_address, transaction_ref, created_at, data_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        user_id = excluded.user_id, status = excluded.status, payment_method = excluded.payment_method,
-        payment_status = excluded.payment_status, delivery_method = excluded.delivery_method,
-        subtotal = excluded.subtotal, discount = excluded.discount, shipping_fee = excluded.shipping_fee,
-        total = excluded.total, promo_code = excluded.promo_code, customer_address = excluded.customer_address,
-        transaction_ref = excluded.transaction_ref, data_json = excluded.data_json
-    `);
-    conn.exec('DELETE FROM order_items;');
-    const insOrdItem = conn.prepare(`
-      INSERT INTO order_items (order_id, product_id, sku, name, size, color, price, quantity, image)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const o of db.orders || []) {
-      insOrd.run(
-        o.id,
-        o.userId || null,
-        o.status || 'confirmed',
-        o.paymentMethod || 'COD',
-        o.paymentStatus || 'pending',
-        o.deliveryMethod || 'shipping',
-        Number(o.subtotal || 0),
-        Number(o.discount || 0),
-        Number(o.shippingFee || 0),
-        Number(o.total || 0),
-        o.promoCode || null,
-        o.customer?.name || '',
-        o.customer?.phone || '',
-        o.customer?.email || '',
-        o.customer?.address || '',
-        o.transactionRef || null,
-        o.createdAt || now,
-        JSON.stringify(o)
-      );
-      for (const it of o.items || []) {
-        insOrdItem.run(
-          o.id,
-          it.productId || '',
-          it.sku || '',
-          it.name || '',
-          it.size || 'M',
-          it.color || '',
-          Number(it.price || 0),
-          Number(it.quantity || 1),
-          it.image || ''
-        );
-      }
-    }
-
-    // 6. Vouchers
-    conn.exec('DELETE FROM vouchers;');
-    const insVc = conn.prepare(`
-      INSERT INTO vouchers (id, code, type, value, min_subtotal, min_items, member_only, active, data_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const vc of db.vouchers || []) {
-      insVc.run(
-        vc.id || `vc-${vc.code}`,
-        vc.code,
-        vc.type || 'percent',
-        Number(vc.value || 0),
-        Number(vc.minSubtotal || 0),
-        Number(vc.minItems || 1),
-        vc.memberOnly ? 1 : 0,
-        vc.active === false ? 0 : 1,
-        JSON.stringify(vc)
-      );
-    }
-
-    // 7. Saved Outfits
-    conn.exec('DELETE FROM saved_outfits;');
-    const insOut = conn.prepare(`
-      INSERT INTO saved_outfits (id, user_id, title, occasion, item_ids_json, notes, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const out of db.savedOutfits || []) {
-      insOut.run(
-        out.id,
-        out.userId || 'usr-demo-01',
-        out.title || '',
-        out.occasion || '',
-        JSON.stringify(out.itemIds || []),
-        out.notes || '',
-        out.createdAt || now
-      );
-    }
-
-    // 8. RMA Requests
-    conn.exec('DELETE FROM rma_requests;');
-    const insRma = conn.prepare(`
-      INSERT INTO rma_requests (
-        id, order_id, user_id, product_id, old_size, target_size, quantity, status, reason, staff_note, created_at, resolved_at, data_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const rma of db.rmaRequests || []) {
-      insRma.run(
-        rma.id,
-        rma.orderId,
-        rma.userId || null,
-        rma.productId || '',
-        rma.oldSize || '',
-        rma.targetSize || '',
-        Number(rma.quantity || 1),
-        rma.status || 'pending',
-        rma.reason || '',
-        rma.staffNote || null,
-        rma.createdAt || now,
-        rma.resolvedAt || null,
-        JSON.stringify(rma)
-      );
-    }
-
-    // 9. App Meta configs
-    const insMeta = conn.prepare(`
-      INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-    `);
-    for (const mk of META_KEYS) {
-      if (db[mk] !== undefined) {
-        insMeta.run(mk, JSON.stringify(db[mk]), now);
-      }
-    }
-
-    if (storefrontEvent) recordStorefrontEvent(storefrontEvent);
-    conn.exec('COMMIT;');
-  } catch (err) {
+    cachedDb = null;
     try {
-      conn.exec('ROLLBACK;');
+      conn.exec(nested ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint};` : 'ROLLBACK;');
     } catch {}
     throw err;
+  } finally {
+    transactionDepth -= 1;
   }
+}
+
+/** Several SELECTs that all see the same moment, even while another process is saving. */
+function readSnapshot(conn, read) {
+  if (transactionDepth > 0) return read();
+  conn.exec('BEGIN;');
+  try {
+    return read();
+  } finally {
+    conn.exec('COMMIT;');
+  }
+}
+
+let revisionQuery = null;
+function currentRevision(conn) {
+  revisionQuery ||= conn.prepare('SELECT rev FROM db_revision WHERE id = 1');
+  return Number(revisionQuery.get().rev);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// ROW-LEVEL SAVING: each group maps a row key to its data. A save compares them with what was loaded.
+// ---------------------------------------------------------------------------------------------------------
+const ROW_GROUPS = {
+  users: (db) => (db.users || []).map((u) => [u.id, u]),
+  sessions: (db) => Object.entries(db.sessions || {}),
+  userStates: (db) => Object.entries(db.userStates || {}).map(([uid, st]) => [uid, {
+    profile: st.profile || {}, closet: st.closet || [], credits: st.credits || {}, pointsHistory: st.pointsHistory || [],
+  }]),
+  products: (db) => (db.products || []).map((p) => [p.id, p]),
+  orders: (db) => (db.orders || []).map((o) => [o.id, o]),
+  vouchers: (db) => (db.vouchers || []).map((v) => [v.id || `vc-${v.code}`, v]),
+  savedOutfits: (db) => (db.savedOutfits || []).map((o) => [o.id, o]),
+  rmaRequests: (db) => (db.rmaRequests || []).map((r) => [r.id, r]),
+  meta: (db) => META_KEYS.filter((key) => db[key] !== undefined).map((key) => [key, db[key]]),
+};
+
+function serializeRows(db) {
+  const groups = {};
+  for (const [name, list] of Object.entries(ROW_GROUPS)) {
+    groups[name] = new Map(list(db).map(([key, row]) => [key, JSON.stringify(row)]));
+  }
+  return groups;
+}
+
+const EMPTY_ROWS = Object.fromEntries(Object.keys(ROW_GROUPS).map((name) => [name, new Map()]));
+
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isIdList = (value) => Array.isArray(value) && value.every((entry) => isRecord(entry) && entry.id !== undefined);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Joins two changes to the same row: ours, and one another request saved meanwhile. Counters add up, lists of
+ * records join by id, separate fields both apply. Only a field that both changed takes our value.
+ */
+function mergeChange(base, ours, theirs) {
+  if (same(ours, base)) return theirs;
+  if (same(theirs, base)) return ours;
+  if (typeof base === 'number' && typeof ours === 'number' && typeof theirs === 'number') return theirs + ours - base;
+  if (isIdList(base) && isIdList(ours) && isIdList(theirs)) {
+    const byId = (list) => new Map(list.map((entry) => [entry.id, entry]));
+    const [baseById, oursById, theirsById] = [byId(base), byId(ours), byId(theirs)];
+    return [
+      ...ours.filter((entry) => !baseById.has(entry.id) && !theirsById.has(entry.id)),
+      ...theirs.filter((entry) => oursById.has(entry.id) || !baseById.has(entry.id)).map((entry) =>
+        (baseById.has(entry.id) ? mergeChange(baseById.get(entry.id), oursById.get(entry.id), entry) : entry)),
+    ];
+  }
+  if (isRecord(base) && isRecord(ours) && isRecord(theirs)) {
+    const merged = {};
+    for (const key of new Set([...Object.keys(theirs), ...Object.keys(ours)])) {
+      const value = mergeChange(base[key], ours[key], theirs[key]);
+      if (value !== undefined) merged[key] = value;
+    }
+    return merged;
+  }
+  return ours;
+}
+
+const writers = {
+  users: {
+    put(conn, id, u, _before, now) {
+      conn.prepare(`
+        INSERT INTO users (id, email, phone, name, role, tier, referral_code, address, password_hash, vouchers_json, created_at,
+          locked, must_change_password, last_login_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          email = excluded.email, phone = excluded.phone, name = excluded.name,
+          role = excluded.role, tier = excluded.tier, referral_code = excluded.referral_code,
+          address = excluded.address, password_hash = excluded.password_hash,
+          vouchers_json = excluded.vouchers_json, locked = excluded.locked,
+          must_change_password = excluded.must_change_password, last_login_at = excluded.last_login_at
+      `).run(
+        id, u.email || null, u.phone || null, u.name || '', u.role || 'member', u.tier || 'FitClub Member',
+        u.referralCode || null, u.address || '', u.passwordHash || '', JSON.stringify(u.vouchers || []),
+        u.createdAt || now, u.locked ? 1 : 0, u.mustChangePassword ? 1 : 0, u.lastLoginAt || null
+      );
+    },
+    remove: (conn, id) => conn.prepare('DELETE FROM users WHERE id = ?').run(id),
+  },
+  sessions: {
+    put(conn, token, s, _before, now) {
+      conn.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
+      const expiresAt = Number(s.expiresAt) || (Date.now() + 7 * 24 * 60 * 60 * 1000);
+      if (expiresAt <= Date.now()) return;
+      conn.prepare('INSERT OR REPLACE INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+        .run(token, s.userId, s.createdAt || now, expiresAt);
+    },
+    remove: (conn, token) => conn.prepare('DELETE FROM sessions WHERE token = ?').run(token),
+  },
+  userStates: {
+    put(conn, uid, st, _before, now) {
+      conn.prepare(`
+        INSERT INTO user_states (user_id, profile_json, closet_json, credits_json, points_history_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          profile_json = excluded.profile_json, closet_json = excluded.closet_json,
+          credits_json = excluded.credits_json, points_history_json = excluded.points_history_json,
+          updated_at = excluded.updated_at
+      `).run(uid, JSON.stringify(st.profile), JSON.stringify(st.closet), JSON.stringify(st.credits),
+        JSON.stringify(st.pointsHistory), now);
+    },
+    remove: (conn, uid) => conn.prepare('DELETE FROM user_states WHERE user_id = ?').run(uid),
+  },
+  products: {
+    put(conn, id, p, before) {
+      conn.prepare(`
+        INSERT INTO products (
+          id, sku, brand, gender, name, category, sub_category, color, color_label, color_hex,
+          price, cost_price, original_price, fit, badge, rating, review_count, sold_count, try_on_count, data_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          sku = excluded.sku, brand = excluded.brand, gender = excluded.gender, name = excluded.name,
+          category = excluded.category, sub_category = excluded.sub_category, color = excluded.color,
+          color_label = excluded.color_label, color_hex = excluded.color_hex, price = excluded.price,
+          cost_price = excluded.cost_price, original_price = excluded.original_price, fit = excluded.fit,
+          badge = excluded.badge, rating = excluded.rating, review_count = excluded.review_count,
+          sold_count = excluded.sold_count, try_on_count = excluded.try_on_count, data_json = excluded.data_json
+      `).run(
+        id, p.sku || '', p.brand || 'FITMATE', p.gender || 'unisex', p.name || '', p.category || 'top',
+        p.subCategory || '', p.color || '', p.colorLabel || '', p.colorHex || '#141722', Number(p.price || 0),
+        Number(p.costPrice || 0), Number(p.originalPrice || p.price || 0), p.fit || 'regular', p.badge || null,
+        Number(p.rating || 5), Number(p.reviewCount || 0), Number(p.soldCount || 0), Number(p.tryOnCount || 0),
+        JSON.stringify(p)
+      );
+      const saveVariant = conn.prepare(`
+        INSERT INTO product_variants (product_id, size, color, color_hex, stock)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(product_id, size) DO UPDATE SET
+          color = excluded.color, color_hex = excluded.color_hex, stock = excluded.stock
+      `);
+      const variantsBefore = new Map((before?.variants || []).map((v) => [String(v.size), v]));
+      for (const v of p.variants || []) {
+        if (same(v, variantsBefore.get(String(v.size)))) continue;
+        saveVariant.run(id, String(v.size), v.color || p.colorLabel || '', v.colorHex || p.colorHex || '#141722', Number(v.stock || 0));
+      }
+    },
+    remove(conn, id) {
+      conn.prepare('DELETE FROM product_variants WHERE product_id = ?').run(id);
+      conn.prepare('DELETE FROM products WHERE id = ?').run(id);
+    },
+  },
+  orders: {
+    put(conn, id, o, before, now) {
+      conn.prepare(`
+        INSERT INTO orders (
+          id, user_id, status, payment_method, payment_status, delivery_method,
+          subtotal, discount, shipping_fee, total, promo_code,
+          customer_name, customer_phone, customer_email, customer_address, transaction_ref, created_at, data_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          user_id = excluded.user_id, status = excluded.status, payment_method = excluded.payment_method,
+          payment_status = excluded.payment_status, delivery_method = excluded.delivery_method,
+          subtotal = excluded.subtotal, discount = excluded.discount, shipping_fee = excluded.shipping_fee,
+          total = excluded.total, promo_code = excluded.promo_code, customer_address = excluded.customer_address,
+          transaction_ref = excluded.transaction_ref, data_json = excluded.data_json
+      `).run(
+        id, o.userId || null, o.status || 'confirmed', o.paymentMethod || 'COD', o.paymentStatus || 'pending',
+        o.deliveryMethod || 'shipping', Number(o.subtotal || 0), Number(o.discount || 0), Number(o.shippingFee || 0),
+        Number(o.total || 0), o.promoCode || null, o.customer?.name || '', o.customer?.phone || '',
+        o.customer?.email || '', o.customer?.address || '', o.transactionRef || null, o.createdAt || now, JSON.stringify(o)
+      );
+      if (before && same(before.items, o.items)) return;
+      conn.prepare('DELETE FROM order_items WHERE order_id = ?').run(id);
+      const saveItem = conn.prepare(`
+        INSERT INTO order_items (order_id, product_id, sku, name, size, color, price, quantity, image)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const it of o.items || []) {
+        saveItem.run(id, it.productId || '', it.sku || '', it.name || '', it.size || 'M', it.color || '',
+          Number(it.price || 0), Number(it.quantity || 1), it.image || '');
+      }
+    },
+    remove(conn, id) {
+      conn.prepare('DELETE FROM order_items WHERE order_id = ?').run(id);
+      conn.prepare('DELETE FROM orders WHERE id = ?').run(id);
+    },
+  },
+  vouchers: {
+    put(conn, id, vc) {
+      conn.prepare(`
+        INSERT INTO vouchers (id, code, type, value, min_subtotal, min_items, member_only, active, data_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          code = excluded.code, type = excluded.type, value = excluded.value, min_subtotal = excluded.min_subtotal,
+          min_items = excluded.min_items, member_only = excluded.member_only, active = excluded.active,
+          data_json = excluded.data_json
+      `).run(id, vc.code, vc.type || 'percent', Number(vc.value || 0), Number(vc.minSubtotal || 0),
+        Number(vc.minItems || 1), vc.memberOnly ? 1 : 0, vc.active === false ? 0 : 1, JSON.stringify(vc));
+    },
+    remove: (conn, id) => conn.prepare('DELETE FROM vouchers WHERE id = ?').run(id),
+  },
+  savedOutfits: {
+    put(conn, id, out, _before, now) {
+      conn.prepare(`
+        INSERT INTO saved_outfits (id, user_id, title, occasion, item_ids_json, notes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          user_id = excluded.user_id, title = excluded.title, occasion = excluded.occasion,
+          item_ids_json = excluded.item_ids_json, notes = excluded.notes, created_at = excluded.created_at
+      `).run(id, out.userId || 'usr-demo-01', out.title || '', out.occasion || '', JSON.stringify(out.itemIds || []),
+        out.notes || '', out.createdAt || now);
+    },
+    remove: (conn, id) => conn.prepare('DELETE FROM saved_outfits WHERE id = ?').run(id),
+  },
+  rmaRequests: {
+    put(conn, id, rma, _before, now) {
+      conn.prepare(`
+        INSERT INTO rma_requests (
+          id, order_id, user_id, product_id, old_size, target_size, quantity, status, reason, staff_note, created_at, resolved_at, data_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          order_id = excluded.order_id, user_id = excluded.user_id, product_id = excluded.product_id,
+          old_size = excluded.old_size, target_size = excluded.target_size, quantity = excluded.quantity,
+          status = excluded.status, reason = excluded.reason, staff_note = excluded.staff_note,
+          created_at = excluded.created_at, resolved_at = excluded.resolved_at, data_json = excluded.data_json
+      `).run(id, rma.orderId, rma.userId || null, rma.productId || '', rma.oldSize || '', rma.targetSize || '',
+        Number(rma.quantity || 1), rma.status || 'pending', rma.reason || '', rma.staffNote || null,
+        rma.createdAt || now, rma.resolvedAt || null, JSON.stringify(rma));
+    },
+    remove: (conn, id) => conn.prepare('DELETE FROM rma_requests WHERE id = ?').run(id),
+  },
+  meta: {
+    put(conn, key, value, _before, now) {
+      conn.prepare(`
+        INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+      `).run(key, JSON.stringify(value), now);
+    },
+    remove: (conn, key) => conn.prepare('DELETE FROM app_meta WHERE key = ?').run(key),
+  },
+};
+
+// Reads the whole store and remembers its rows. Null means a new, empty database.
+function readStore(conn) {
+  return readSnapshot(conn, () => {
+    const db = hydrateFromRelationalTables(conn);
+    if (db) baselines.set(db, { revision: currentRevision(conn), rows: serializeRows(db) });
+    return db;
+  });
+}
+
+// Data from before the relational tables existed
+function readLegacyStore(conn) {
+  const hasAppStateTbl = conn
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_state'")
+    .get();
+  if (hasAppStateTbl) {
+    const row = conn.prepare('SELECT value FROM app_state WHERE key = ?').get('main');
+    if (row && typeof row.value === 'string') {
+      const raw = parseStored(row.value, 'app_state', 'main');
+      if (raw && raw.version === '5.6') return raw;
+    }
+  }
+  if (fs.existsSync(LEGACY_JSON_PATH) && !process.env.FITMATE_DB_PATH) {
+    const raw = parseStored(fs.readFileSync(LEGACY_JSON_PATH, 'utf-8'), 'db.json', 'file');
+    if (raw && raw.version === '5.6') return raw;
+  }
+  return null;
+}
+
+export function loadDb() {
+  let conn;
+  try {
+    conn = getSqlite();
+    // Another process may have saved since this copy was read
+    if (cachedDb && baselines.get(cachedDb)?.revision === currentRevision(conn)) return cachedDb;
+    cachedDb = readStore(conn);
+  } catch (err) {
+    cachedDb = null;
+    throw new StorageUnavailableError(err);
+  }
+  if (cachedDb) {
+    const migrated = ensureSchemaMigrations(cachedDb);
+    const corrected = normalizeWaffleFits(cachedDb.products);
+    if (migrated || corrected) saveDb(cachedDb);
+    return cachedDb;
+  }
+
+  // Sample data goes only into a database that was read successfully and is empty. The lock settles which
+  // process fills it when two start together.
+  return runInTransaction(() => {
+    let fresh;
+    try {
+      cachedDb = readStore(conn);
+      if (cachedDb) return cachedDb;
+      fresh = readLegacyStore(conn);
+    } catch (err) {
+      throw new StorageUnavailableError(err);
+    }
+    if (fresh) ensureSchemaMigrations(fresh);
+    else fresh = createInitialDb();
+    normalizeWaffleFits(fresh.products);
+    saveDb(fresh);
+    return fresh;
+  });
+}
+
+/** A private copy for work that waits on an AI service, so half-finished changes never reach other requests. */
+export function loadDbCopy() {
+  const db = loadDb();
+  const copy = structuredClone(db);
+  baselines.set(copy, baselines.get(db));
+  return copy;
+}
+
+/** Writes the rows of `db` that changed since it was loaded, in one transaction. */
+export function saveDb(db, storefrontEvent) {
+  runInTransaction(() => {
+    const conn = getSqlite();
+    const now = new Date().toISOString();
+    const revision = currentRevision(conn);
+    let baseline = baselines.get(db);
+    let latestRows = null;
+    if (!baseline) {
+      // Data that was never loaded (sample data, a reset) replaces what is stored
+      const stored = hydrateFromRelationalTables(conn);
+      baseline = { revision, rows: stored ? serializeRows(stored) : EMPTY_ROWS };
+    } else if (baseline.revision !== revision) {
+      latestRows = serializeRows(hydrateFromRelationalTables(conn));
+    }
+
+    const rows = serializeRows(db);
+    let changed = false;
+    for (const [group, { put, remove }] of Object.entries(writers)) {
+      const before = baseline.rows[group];
+      const after = rows[group];
+      for (const key of before.keys()) {
+        if (after.has(key)) continue;
+        remove(conn, key);
+        changed = true;
+      }
+      for (const [key, text] of after) {
+        const beforeText = before.get(key);
+        if (text === beforeText) continue;
+        const latestText = latestRows ? latestRows[group].get(key) : beforeText;
+        // Someone else deleted this row meanwhile: keep it deleted
+        if (beforeText !== undefined && latestText === undefined) continue;
+        const latest = latestText === undefined ? undefined : JSON.parse(latestText);
+        const value = latestText === beforeText ? JSON.parse(text)
+          : mergeChange(beforeText === undefined ? undefined : JSON.parse(beforeText), JSON.parse(text), latest);
+        put(conn, key, value, latest, now);
+        changed = true;
+      }
+    }
+    if (changed) conn.exec('UPDATE db_revision SET rev = rev + 1 WHERE id = 1;');
+    if (storefrontEvent) recordStorefrontEvent(storefrontEvent);
+
+    baselines.set(db, { revision: latestRows ? baseline.revision : revision + (changed ? 1 : 0), rows });
+    // After a merge the database holds more than `db` does, so the next request reads it again
+    cachedDb = latestRows ? null : db;
+  });
 }
 
 export function withDbTransaction(mutator) {
-  const db = loadDb();
-  const snapshot = structuredClone(db);
-  try {
+  return runInTransaction(() => {
+    const db = loadDb();
     const result = mutator(db);
     saveDb(db);
     return result;
-  } catch (err) {
-    cachedDb = snapshot;
-    throw err;
-  }
+  });
+}
+
+/** The order an earlier request with this key created, or null. Call inside the transaction that creates the order. */
+export function findIdempotentOrder(key) {
+  return getSqlite()
+    .prepare('SELECT order_id AS orderId, request_hash AS requestHash FROM idempotency_keys WHERE key = ?')
+    .get(key) || null;
+}
+
+export function rememberIdempotentOrder(key, requestHash, orderId) {
+  const conn = getSqlite();
+  const now = Date.now();
+  conn.prepare('DELETE FROM idempotency_keys WHERE created_at < ?').run(new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString());
+  conn.prepare('INSERT INTO idempotency_keys (key, request_hash, order_id, created_at) VALUES (?, ?, ?, ?)')
+    .run(key, requestHash, orderId, new Date(now).toISOString());
 }
 
 export function resetDb() {
-  const fresh = createInitialDb();
-  normalizeWaffleFits(fresh.products);
-  const conn = getSqlite();
-  conn.exec('DELETE FROM inventory_ledger;');
-  conn.exec('DELETE FROM email_outbox;');
-  conn.exec('DELETE FROM rate_limits;');
-  conn.exec('DELETE FROM storefront_funnel;');
-  conn.exec('DELETE FROM orders;');
-  conn.exec('DELETE FROM order_items;');
-  conn.exec('DELETE FROM user_states;');
-  conn.exec('DELETE FROM poll_votes;');
-  conn.exec('DELETE FROM outfit_polls;');
-  ensureDefaultDemoPoll(conn);
-  saveDb(fresh);
-  return fresh;
+  return runInTransaction(() => {
+    const fresh = createInitialDb();
+    normalizeWaffleFits(fresh.products);
+    const conn = getSqlite();
+    for (const table of ['inventory_ledger', 'email_outbox', 'rate_limits', 'storefront_funnel', 'affiliate_clicks', 'idempotency_keys',
+      'orders', 'order_items', 'user_states', 'poll_votes', 'outfit_polls']) {
+      conn.exec(`DELETE FROM ${table};`);
+    }
+    ensureDefaultDemoPoll(conn);
+    saveDb(fresh);
+    return fresh;
+  });
 }

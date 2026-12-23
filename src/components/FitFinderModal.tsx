@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { X, Ruler, CheckCircle2, Users, Sparkles } from 'lucide-react';
 import type { Product, ProductVariant } from '../types';
 import { useDismiss } from '../lib/useDismiss';
@@ -8,10 +8,10 @@ interface FitFinderModalProps {
   onClose: () => void;
   product: Product;
   variants?: ProductVariant[];
-  initialHeight?: number;
-  initialWeight?: number;
-  initialFit?: 'slim' | 'regular' | 'relaxed';
-  onApplySize: (size: string, heightCm: number, weightKg: number, fit: 'slim' | 'regular' | 'relaxed') => void;
+  initialHeight?: number | null;
+  initialWeight?: number | null;
+  initialFit?: 'slim' | 'regular' | 'relaxed' | null;
+  onApplySize: (size: string, heightCm: number | null, weightKg: number | null, fit: 'slim' | 'regular' | 'relaxed' | null) => void;
 }
 
 export function FitFinderModal({
@@ -19,15 +19,23 @@ export function FitFinderModal({
   onClose,
   product,
   variants,
-  initialHeight = 172,
-  initialWeight = 64,
-  initialFit = 'regular',
+  initialHeight = null,
+  initialWeight = null,
+  initialFit = null,
   onApplySize,
 }: FitFinderModalProps) {
-  const [heightCm, setHeightCm] = useState(initialHeight);
-  const [weightKg, setWeightKg] = useState(initialWeight);
-  const [bodyBuild, setBodyBuild] = useState<'lean' | 'average' | 'solid'>('average');
-  const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed'>(initialFit);
+  // Empty until the shopper picks: a preset number would read as advice for their body
+  const [heightCm, setHeightCm] = useState<number | null>(initialHeight);
+  const [weightKg, setWeightKg] = useState<number | null>(initialWeight);
+  const [bodyBuild, setBodyBuild] = useState<'lean' | 'average' | 'solid' | null>(null);
+  const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'relaxed' | null>(initialFit);
+
+  // Saved measurements arrive after the first render and change on sign-in or sign-out
+  useEffect(() => {
+    setHeightCm(initialHeight);
+    setWeightKg(initialWeight);
+    setFitPref(initialFit);
+  }, [initialHeight, initialWeight, initialFit]);
 
   const pool = variants?.length ? variants : product.variants;
 
@@ -42,6 +50,8 @@ export function FitFinderModal({
         note: 'Thiết kế Free Size dễ điều chỉnh, phù hợp với mọi vóc dáng.',
       };
     }
+
+    if (heightCm === null || weightKg === null) return null;
 
     const effectiveWeight =
       bodyBuild === 'lean' ? weightKg - 2.5 : bodyBuild === 'solid' ? weightKg + 3 : weightKg;
@@ -85,7 +95,7 @@ export function FitFinderModal({
       confidence,
       spec: chart.find((r) => r.size === finalSize) || chosen,
       note: inStock
-        ? `Phù hợp chiều cao ${heightCm}cm · ${weightKg}kg và sở thích mặc ${fitLabelVi}.`
+        ? `Phù hợp chiều cao ${heightCm}cm · ${weightKg}kg${fitPref ? ` và sở thích mặc ${fitLabelVi}` : ''}.`
         : `Size ${chosen.size} tạm hết hàng, hệ thống gợi ý Size ${finalSize} gần nhất còn sẵn kho.`,
     };
   }, [product, pool, heightCm, weightKg, bodyBuild, fitPref]);
@@ -127,7 +137,7 @@ export function FitFinderModal({
             <div className="flex items-baseline justify-between">
               <label className="text-[12.5px] font-bold text-[#141722]">Chiều cao</label>
               <span className="price-num font-heading text-[18px] font-extrabold text-[#2F45C5]">
-                {heightCm} cm
+                {heightCm === null ? 'Chưa chọn' : `${heightCm} cm`}
               </span>
             </div>
             <input
@@ -135,8 +145,10 @@ export function FitFinderModal({
               min={148}
               max={192}
               step={1}
-              value={heightCm}
+              aria-label="Chiều cao"
+              value={heightCm ?? 170}
               onChange={(e) => setHeightCm(Number(e.target.value))}
+              onClick={(e) => setHeightCm(Number(e.currentTarget.value))}
               className="fm-range mt-2.5 w-full"
             />
             <div className="mt-1 flex justify-between text-[10.5px] text-[#8A92A6]">
@@ -150,7 +162,7 @@ export function FitFinderModal({
             <div className="flex items-baseline justify-between">
               <label className="text-[12.5px] font-bold text-[#141722]">Cân nặng</label>
               <span className="price-num font-heading text-[18px] font-extrabold text-[#2F45C5]">
-                {weightKg} kg
+                {weightKg === null ? 'Chưa chọn' : `${weightKg} kg`}
               </span>
             </div>
             <input
@@ -158,8 +170,10 @@ export function FitFinderModal({
               min={40}
               max={98}
               step={1}
-              value={weightKg}
+              aria-label="Cân nặng"
+              value={weightKg ?? 69}
               onChange={(e) => setWeightKg(Number(e.target.value))}
+              onClick={(e) => setWeightKg(Number(e.currentTarget.value))}
               className="fm-range mt-2.5 w-full"
             />
             <div className="mt-1 flex justify-between text-[10.5px] text-[#8A92A6]">
@@ -229,6 +243,7 @@ export function FitFinderModal({
         </div>
 
         {/* Uniqlo-Style Instant Recommendation Box */}
+        {recommendation ? (
         <div className="rounded-2xl border border-[#C5D5FF] bg-gradient-to-br from-[#F4F7FF] to-white p-4 space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -280,6 +295,11 @@ export function FitFinderModal({
             </div>
           )}
         </div>
+        ) : (
+          <p className="rounded-2xl border border-dashed border-[#C5D5FF] bg-[#F8FAFF] p-4 text-center text-[13px] text-[#596070]">
+            Kéo chọn chiều cao và cân nặng của bạn để xem size gợi ý.
+          </p>
+        )}
 
         {/* Apply CTA */}
         <div className="flex gap-2.5 pt-1">
@@ -292,14 +312,15 @@ export function FitFinderModal({
           </button>
           <button
             type="button"
-            disabled={!recommendation.inStock}
+            disabled={!recommendation?.inStock}
             onClick={() => {
+              if (!recommendation) return;
               onApplySize(recommendation.size, heightCm, weightKg, fitPref);
               onClose();
             }}
             className="btn-primary flex-1 text-[14px] cursor-pointer"
           >
-            {recommendation.inStock ? `Áp dụng Size ${recommendation.size}` : 'Tạm hết hàng'}
+            {!recommendation ? 'Chọn số đo để xem size' : recommendation.inStock ? `Áp dụng Size ${recommendation.size}` : 'Tạm hết hàng'}
           </button>
         </div>
       </div>

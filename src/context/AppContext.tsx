@@ -1,6 +1,6 @@
 import { initialSize } from '../lib/variants';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { api, setStoredAuthToken } from '../lib/api';
+import { api, setStoredAuthToken, type OutfitScores } from '../lib/api';
 import { getInitialLang, saveLang, type AppLang } from '../lib/i18n';
 import type { Product, ColorOption, ClosetItem, UserProfile, FitMateCredits, CartItem, Order, FittingSelection, AuthUser } from '../types';
 
@@ -20,6 +20,9 @@ export interface BundleSelection {
 
 interface AppContextValue {
   products: Product[];
+  /** Null until a page that sorts by outfit asks for them with loadOutfitScores. */
+  outfitScores: OutfitScores | null;
+  loadOutfitScores: () => void;
   closet: ClosetItem[];
   profile: UserProfile | null;
   credits: FitMateCredits | null;
@@ -90,6 +93,8 @@ const RECENT_VIEWED_KEY = 'fitmate_recent_viewed_v5';
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [outfitScores, setOutfitScores] = useState<OutfitScores | null>(null);
+  const outfitScoresWanted = useRef(false);
   const [closet, setCloset] = useState<ClosetItem[]>([]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [credits, setCredits] = useState<FitMateCredits | null>(null);
@@ -206,13 +211,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [user, notify]
   );
 
+  const fetchOutfitScores = useCallback(() => {
+    if (!outfitScoresWanted.current) return;
+    // Without scores the shop still lists every product, only in catalog order
+    api.getOutfitScores().then((res) => setOutfitScores(res.scores), () => setOutfitScores((prev) => prev || {}));
+  }, []);
+  const loadOutfitScores = useCallback(() => {
+    if (outfitScoresWanted.current) return;
+    outfitScoresWanted.current = true;
+    fetchOutfitScores();
+  }, [fetchOutfitScores]);
+
   // A failed closet, profile or order request must not leave the whole store without products
   const refreshAll = useCallback(async (retriesLeft = 2) => {
     let willRetry = false;
     try {
       const [metaRes, prodRes, closetRes, profRes, ordersRes, meRes] = await Promise.all([
         api.getMeta(),
-        api.getProducts(true),
+        api.getProducts(),
         api.getCloset().catch(() => null),
         api.getProfile().catch(() => null),
         api.getOrders().catch(() => null),
@@ -220,6 +236,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ]);
       setMeta(metaRes);
       setProducts(prodRes.products);
+      fetchOutfitScores();
       if (closetRes) setCloset(closetRes.closet);
       if (profRes) setProfile(profRes.profile);
       setCredits(profRes?.credits || metaRes.credits);
@@ -228,30 +245,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (meRes.user && Array.isArray(profRes?.profile?.wishlistIds)) {
         setWishlistIds(profRes.profile.wishlistIds);
       }
-
-      setFittingSelection((prev) => {
-        if (prev.top || prev.bottom) return prev;
-        const list: Product[] = prodRes.products;
-        return {
-          top:
-            list.find((p) => p.id === 'prod-13' && p.category === 'top' && p.inStock) ||
-            list.find((p) => p.category === 'top' && p.inStock) ||
-            null,
-          outerwear: null,
-          bottom:
-            list.find((p) => p.id === 'prod-69' && p.category === 'bottom' && p.inStock) ||
-            list.find((p) => p.category === 'bottom' && p.inStock) ||
-            null,
-          footwear:
-            list.find((p) => p.id === 'prod-106' && p.category === 'footwear' && p.inStock) ||
-            list.find((p) => p.category === 'footwear' && p.inStock) ||
-            null,
-          accessory:
-            list.find((p) => p.id === 'prod-04' && p.category === 'accessory' && p.inStock) ||
-            list.find((p) => p.category === 'accessory' && p.inStock) ||
-            null,
-        };
-      });
     } catch (err) {
       console.error('Failed to initialize FitMate 5.0 data:', err);
       if (retriesLeft > 0) {
@@ -261,18 +254,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (!willRetry) setLoading(false);
     }
-  }, []);
+  }, [fetchOutfitScores]);
 
   const refreshProductsAndCloset = useCallback(async () => {
     try {
       const [prodRes, closetRes, profRes, ordersRes, meRes] = await Promise.all([
-        api.getProducts(true),
+        api.getProducts(),
         api.getCloset().catch(() => null),
         api.getProfile().catch(() => null),
         api.getOrders().catch(() => null),
         api.getMe().catch(() => ({ user: null })),
       ]);
       setProducts(prodRes.products);
+      fetchOutfitScores();
       if (closetRes) setCloset(closetRes.closet);
       if (profRes) {
         setProfile(profRes.profile);
@@ -286,7 +280,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.error(err);
     }
-  }, []);
+  }, [fetchOutfitScores]);
 
   useEffect(() => {
     refreshAll();
@@ -589,6 +583,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider
       value={{
         products,
+        outfitScores,
+        loadOutfitScores,
         closet,
         profile,
         credits,

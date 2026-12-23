@@ -29,6 +29,7 @@ process.env.FITMATE_GEOCODER_URL = `http://127.0.0.1:${geocoder.address().port}`
 const { app } = await import('../index.mjs');
 const { buildVietQr, crc16, readBankAccount } = await import('../services/payments.mjs');
 const { getRawSqliteConnection, invalidateDbCache } = await import('../data/store.mjs');
+const { buildTryOnParts } = await import('../ai/geminiTryOn.mjs');
 
 let server;
 let baseUrl;
@@ -1813,4 +1814,20 @@ test('Staff see operational data only, receive goods by adding, and ship without
   assert.equal((await track('ghn12345')).json.order.fulfillment.trackingCode, 'GHN12345');
   const delivered = await req('/api/orders/' + placed.id, as(staffToken, 'PATCH', { status: 'delivered' }));
   assert.equal(delivered.json.order.paymentStatus, 'paid');
+});
+
+test('AI try-on keeps the chosen person: every photo is labelled and garment names carry no gender', () => {
+  const photo = (name) => path.resolve('public/images', name);
+  const parts = buildTryOnParts(photo('model-studio-male-full.jpg'), [
+    { category: 'top', name: 'Áo Kiểu Nữ Len Gân (Xanh)', path: photo('catalog/prod-48-1.jpg') },
+    { category: 'bottom', name: 'Quần Jeans Nữ Ống Thẳng', path: photo('catalog/prod-72-1.jpg') },
+  ]);
+  const photoLabels = parts.flatMap((part, i) => (part.inlineData ? [parts[i - 1].text] : []));
+  assert.equal(photoLabels.length, 3);
+  assert.match(photoLabels[0], /^Image 1 .*TARGET PERSON/);
+  assert.match(photoLabels[1], /^Image 2 .*CLOTHING REFERENCE ONLY/);
+  assert.match(photoLabels[2], /^Image 3 .*CLOTHING REFERENCE ONLY/);
+  assert.match(parts[0].text, /"Áo Kiểu Len Gân \(Xanh\)"/);
+  assert.match(parts[0].text, /"Quần Jeans Ống Thẳng"/);
+  assert.match(parts.at(-1).text, /same person, same face, same gender/);
 });

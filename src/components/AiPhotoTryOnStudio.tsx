@@ -17,6 +17,8 @@ interface AiPhotoTryOnStudioProps {
   autoTryOnMount?: boolean;
   onAutoTryConsumed?: () => void;
   onTryOnResultChange?: (imageDataUrl: string | null) => void;
+  /** Main gender of an outfit opened from a shared link, used only to pick the starting model */
+  linkedOutfitGender?: Product['gender'];
 }
 
 interface TryOnResultData {
@@ -37,6 +39,18 @@ const MODEL_PRESETS = [
   { id: 'male', gender: 'nam', label: 'Mẫu Nam', meta: '1m76 · 68kg', src: '/images/model-studio-male-full.jpg' },
   { id: 'female', gender: 'nu', label: 'Mẫu Nữ', meta: '1m64 · 49kg', src: '/images/model-studio-female-full.jpg' },
 ];
+
+// The studio model the shopper picked or already tried clothes on, kept while they browse other pages
+let keptModelSrc: string | null = null;
+
+function getOutfitGender(selection: FittingSelection): Product['gender'] | undefined {
+  const primary = selection.outerwear || selection.top || selection.bottom;
+  return primary && 'gender' in primary ? primary.gender : undefined;
+}
+
+function getModelForGender(gender?: Product['gender']) {
+  return MODEL_PRESETS.find((m) => m.gender === gender) || MODEL_PRESETS[0];
+}
 
 const LOADING_STAGES = [
   'Đang xử lý ảnh mẫu và trang phục bạn chọn...',
@@ -86,12 +100,16 @@ export default function AiPhotoTryOnStudio({
   autoTryOnMount,
   onAutoTryConsumed,
   onTryOnResultChange,
+  linkedOutfitGender,
 }: AiPhotoTryOnStudioProps) {
   const { refreshProductsAndCloset, notify } = useApp();
 
-  const [personSrc, setPersonSrc] = useState<string>('/images/model-studio-male-full.jpg');
-  const [personLabel, setPersonLabel] = useState<string>('Mẫu Nam');
-  const [userChoseCustomModel, setUserChoseCustomModel] = useState<boolean>(false);
+  const [startModel] = useState(
+    () => MODEL_PRESETS.find((m) => m.src === keptModelSrc) || getModelForGender(getOutfitGender(selection))
+  );
+  const [personSrc, setPersonSrc] = useState<string>(startModel.src);
+  const [personLabel, setPersonLabel] = useState<string>(startModel.label);
+  const modelLockedRef = useRef(Boolean(keptModelSrc));
   const [generating, setGenerating] = useState(false);
   const [stageIdx, setStageIdx] = useState(0);
   const [result, setResult] = useState<TryOnResultData | null>(null);
@@ -119,9 +137,6 @@ export default function AiPhotoTryOnStudio({
     onTryOnResultChange?.(result?.imageDataUrl || null);
   }, [result?.imageDataUrl, onTryOnResultChange]);
 
-  const upperActive = selection.outerwear || selection.top;
-  const lowerActive = selection.bottom;
-
   const effectiveProductItems: Array<Product | ClosetItem> = [
     selection.top,
     selection.outerwear,
@@ -132,21 +147,14 @@ export default function AiPhotoTryOnStudio({
 
   const totalActiveCount = effectiveProductItems.length;
 
-  // Smart gender sync for studio preset model
+  // A shared outfit link loads after this screen opens, so its starting model is set here.
+  // Clothes picked in the fitting room never change the model.
   useEffect(() => {
-    if (userChoseCustomModel) return;
-    const primary = (upperActive || lowerActive) as Product | undefined;
-    if (!primary || !('gender' in primary)) return;
-    if (primary.gender === 'nu' && personSrc === '/images/model-studio-male-full.jpg') {
-      setPersonSrc('/images/model-studio-female-full.jpg');
-      setPersonLabel('Mẫu Nữ');
-      setResult(null);
-    } else if (primary.gender === 'nam' && personSrc === '/images/model-studio-female-full.jpg') {
-      setPersonSrc('/images/model-studio-male-full.jpg');
-      setPersonLabel('Mẫu Nam');
-      setResult(null);
-    }
-  }, [upperActive, lowerActive, userChoseCustomModel, personSrc]);
+    if (!linkedOutfitGender || linkedOutfitGender === 'unisex' || modelLockedRef.current) return;
+    const model = getModelForGender(linkedOutfitGender);
+    setPersonSrc(model.src);
+    setPersonLabel(model.label);
+  }, [linkedOutfitGender]);
 
   useEffect(() => {
     if (!generating) {
@@ -168,6 +176,10 @@ export default function AiPhotoTryOnStudio({
         return;
       }
 
+      if (!silent) {
+        modelLockedRef.current = true;
+        if (MODEL_PRESETS.some((m) => m.src === personSrc)) keptModelSrc = personSrc;
+      }
       setGenerating(true);
       setErrorMsg(null);
       try {
@@ -251,7 +263,7 @@ export default function AiPhotoTryOnStudio({
       const compressed = await compressUserImage(file);
       setPersonSrc(compressed);
       setPersonLabel('Ảnh của bạn');
-      setUserChoseCustomModel(true);
+      modelLockedRef.current = true;
       setResult(null);
       setErrorMsg(null);
       notify('Đã tải ảnh của bạn lên! Bấm "Ghép ảnh" để xem kết quả.');
@@ -292,7 +304,9 @@ export default function AiPhotoTryOnStudio({
                 onClick={() => {
                   setPersonSrc(preset.src);
                   setPersonLabel(preset.label);
-                  setUserChoseCustomModel(true);
+                  modelLockedRef.current = true;
+                  keptModelSrc = preset.src;
+                  if (!active) setResult(null);
                   setErrorMsg(null);
                 }}
                 className="group flex shrink-0 items-center gap-2 text-left cursor-pointer"

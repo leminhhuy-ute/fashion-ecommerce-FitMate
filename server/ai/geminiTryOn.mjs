@@ -141,6 +141,14 @@ function fileToInlinePart(filePath) {
   };
 }
 
+// Shop names say who a garment is sold to ("Áo Kiểu Nữ"), which can push the model to redraw the person
+function garmentPromptName(name) {
+  return String(name || '')
+    .replace(/(^|\s)(?:nam|nữ)(?=[\s,()]|$)/giu, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function buildTryOnPrompt(garments) {
   const slotDesc = {
     top: 'UPPER-BODY TOP (T-shirt, polo, shirt, blouse, or knit top)',
@@ -153,7 +161,7 @@ function buildTryOnPrompt(garments) {
   const lines = garments.map((g, idx) => {
     const imgNum = idx + 2;
     const role = slotDesc[g.category] || 'GARMENT';
-    return `- Image ${imgNum}: ${role} — "${g.name}". Transfer its EXACT fabric color, texture, weave, pattern/print, collar/lapel shape, sleeve length, buttons/zippers, and silhouette.`;
+    return `- Image ${imgNum}: ${role} — "${garmentPromptName(g.name)}". CLOTHING REFERENCE ONLY. Transfer its EXACT fabric color, texture, weave, pattern/print, collar/lapel shape, sleeve length, buttons/zippers, and silhouette.`;
   });
 
   const hasUpper = garments.some((g) => g.category === 'top' || g.category === 'outerwear');
@@ -172,11 +180,14 @@ function buildTryOnPrompt(garments) {
     'You are an expert e-commerce fashion studio photographer performing a seamless, 100% photorealistic Virtual Try-On edit.',
     '',
     'Input images:',
-    '- Image 1: The target person (base full-body portrait).',
+    '- Image 1: The target person (base full-body portrait). This is the ONLY person allowed in the output.',
     ...lines,
     '',
     'Strict editing rules:',
     `1. PRESERVE IDENTITY & SCENE: Keep Image 1's ${keepParts.join('; ')}.`,
+    '   The output person must be recognizably the same individual as Image 1, with the same gender, face, hair, body shape and skin tone, even when a garment is usually sold to another gender.',
+    '   Reference images may show a different person wearing the garment. Ignore that person completely: never copy their face, hair, gender, body, skin, pose, background, or any other clothing they wear.',
+    '   If a garment is cut for a different body type, adapt the garment to the body in Image 1. Never adapt the body to the garment.',
     '2. TAILORED REALISTIC FIT: Dress the person in Image 1 wearing ALL specified reference garments so they fit snugly and naturally on their real body — with authentic fabric drape, natural chest/shoulder/waist creases, realistic collar sitting cleanly around the real neck, and natural contact shadows.',
     '3. REAL ARMS & HANDS: If replacing a long-sleeve or rolled-sleeve shirt with a short-sleeve T-shirt/polo/blouse, generate realistic bare upper arms matching the person\'s exact forearm skin tone and lighting seamlessly. Keep the person\'s real hands (including any hand tucked in a pocket or resting at the hip) completely natural and anatomically accurate.',
     '4. LAYERED HARMONY: If both an inner top and an outerwear jacket are provided, layer the jacket naturally open or fitted over the top. Make the top hem meet the trouser waistband cleanly (relaxed untucked or neatly tailored as appropriate for the garment).',
@@ -258,6 +269,20 @@ export async function probeGeminiKeyLive(overrideKey, overrideModel) {
   }
 }
 
+// Each photo is labelled right before it, so a person in a product photo is not mistaken for the target
+export function buildTryOnParts(personPath, garments) {
+  return [
+    { text: buildTryOnPrompt(garments) },
+    { text: 'Image 1 — TARGET PERSON to keep unchanged:' },
+    fileToInlinePart(personPath),
+    ...garments.flatMap((g, idx) => [
+      { text: `Image ${idx + 2} — CLOTHING REFERENCE ONLY (ignore any person shown):` },
+      fileToInlinePart(g.path),
+    ]),
+    { text: 'Now edit Image 1: same person, same face, same gender, same hair, same body and pose. Change only the clothing listed above.' },
+  ];
+}
+
 export async function runGeminiBananaTryOn({ personPath, garments, preferredModel }) {
   const cfg = getActiveGeminiConfig();
   const apiKey = cfg.apiKey;
@@ -282,11 +307,7 @@ export async function runGeminiBananaTryOn({ personPath, garments, preferredMode
     ...GEMINI_IMAGE_MODELS.map((m) => m.id).filter((id) => id !== primaryModel),
   ];
 
-  const prompt = buildTryOnPrompt(garments);
-  const parts = [{ text: prompt }, fileToInlinePart(personPath)];
-  for (const g of garments) {
-    parts.push(fileToInlinePart(g.path));
-  }
+  const parts = buildTryOnParts(personPath, garments);
 
   let lastErr = null;
 

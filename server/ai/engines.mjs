@@ -1088,9 +1088,10 @@ export function runAiStylist(request, catalog, closet, profile) {
   if (closet.length > 0) {
     pick([...outfitCandidates].sort((a, b) => b.newOutfitsUnlocked - a.newOutfitsUnlocked), 'Tối đa giá trị phối đồ');
   } else {
-    const hasShoes = (c) => Number(c.shopItems.some((i) => i.category === 'footwear'));
+    // A set with shoes is the fullest answer. Take one even if it repeats a garment shown above.
+    const withShoes = closeMatches.filter((c) => c.shopItems.some((i) => i.category === 'footwear'));
     pick(
-      [...closeMatches].sort((a, b) => hasShoes(b) - hasShoes(a) || b.shopItems.length - a.shopItems.length || overall(b) - overall(a)),
+      [...(withShoes.length ? withShoes : closeMatches)].sort((a, b) => b.shopItems.length - a.shopItems.length || overall(b) - overall(a)),
       closeMatches.some((c) => c.shopItems.length > 2) ? 'Đủ món nhất' : 'Thêm lựa chọn'
     );
   }
