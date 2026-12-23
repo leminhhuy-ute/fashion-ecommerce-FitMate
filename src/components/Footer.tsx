@@ -1,11 +1,17 @@
 import { Link } from 'react-router-dom';
-import { RefreshCw, ShieldCheck, Truck } from 'lucide-react';
+import { Banknote, RefreshCw, ShieldCheck, Truck } from 'lucide-react';
 import { collections } from '../../server/services/catalogPages.mjs';
 import { useApp } from '../context/AppContext';
 import { formatVnd as money } from '../lib/api';
 import { BOOTH } from './home/homeArt';
 
 const HOTLINES = ['1900.2727.37', '028.7300.2727'];
+
+const PAYMENT_LOGOS = {
+  vietqr: { name: 'VietQR', src: '/images/payments/vietqr.svg', width: 114, height: 32, className: 'h-[18px]' },
+  vnpay: { name: 'VNPAY', src: '/images/payments/vnpay.svg', width: 138, height: 42, className: 'h-[22px]' },
+  momo: { name: 'MoMo', src: '/images/payments/momo.svg', width: 40, height: 40, className: 'h-8' },
+};
 
 /** The last wall of the shop: the same pale blue, shelf edge and yellow labels as the product shelves. */
 export function Footer() {
@@ -51,6 +57,11 @@ export function Footer() {
     : policy.freeInnerCityHcm
       ? vi ? `Miễn phí nội thành TP.HCM, nơi khác đơn từ ${freeFrom}` : `Free in inner HCMC, or from ${freeFrom} elsewhere`
       : vi ? `Miễn phí từ ${freeFrom}` : `Free from ${freeFrom}`;
+
+  const paymentLogos = [
+    ...(policy?.bankTransfer ? [PAYMENT_LOGOS.vietqr] : []),
+    ...(policy?.sandboxPayments ? [PAYMENT_LOGOS.vnpay, PAYMENT_LOGOS.momo] : []),
+  ];
 
   const promises = [
     { icon: Truck, title: vi ? 'Giao tiêu chuẩn' : 'Standard shipping', sub: shipping },
@@ -145,13 +156,21 @@ export function Footer() {
 
       <div className="relative border-t-[5px] border-[#3A415B] bg-[#141722] text-[13px] leading-snug text-white/75 lg:text-[clamp(13px,0.66vw,17px)]">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 pb-20 pt-4 md:pb-4 lg:px-[3vw]">
-          <div className="flex flex-wrap items-center gap-2">
-            {['COD', ...(policy?.bankTransfer ? ['VietQR'] : []), ...(policy?.sandboxPayments ? ['VNPAY', 'MoMo'] : [])].map((method) => (
-              <span key={method} className="bg-[#FFD95C] px-2 py-1.5 leading-none text-[#141722]" style={BOOTH}>
-                {method}
-              </span>
+          <ul aria-label={vi ? 'Phương thức thanh toán' : 'Payment methods'} className="flex flex-wrap items-center gap-2">
+            {/* COD is not a brand, so it gets a banknote in place of a logo. */}
+            <li
+              title={vi ? 'Thanh toán khi nhận hàng' : 'Cash on delivery'}
+              className="flex h-8 items-center gap-1.5 rounded-md bg-white px-2.5 text-[13px] font-extrabold leading-none text-[#141722]"
+            >
+              <Banknote className="h-5 w-5 text-[#15803D]" strokeWidth={2} aria-hidden="true" />
+              COD
+            </li>
+            {paymentLogos.map((logo) => (
+              <li key={logo.name} className={`flex h-8 items-center overflow-hidden rounded-md ${logo === PAYMENT_LOGOS.momo ? '' : 'bg-white px-2.5'}`}>
+                <img src={logo.src} alt={logo.name} title={logo.name} width={logo.width} height={logo.height} className={`${logo.className} w-auto`} />
+              </li>
             ))}
-          </div>
+          </ul>
           <p>
             <span className="font-semibold text-white">© 2026 Công ty TNHH Thời trang FitMate Việt Nam</span>
             <span className="block">Mã số doanh nghiệp: 0318294012. Kho vận online TP. Hồ Chí Minh, 100% bán hàng trực tuyến.</span>
