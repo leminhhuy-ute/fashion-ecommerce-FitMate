@@ -15,7 +15,7 @@ const STEPS_EN = [
 
 export function ExchangePromise({ vi }: { vi: boolean }) {
   return (
-    <section data-snow className="overflow-hidden bg-[#FFD95C]">
+    <section className="overflow-hidden bg-[#FFD95C]">
       <div className="grid items-center gap-y-10 py-14 lg:grid-cols-5 lg:py-[4vw]">
         <div className="relative order-last mx-5 flex items-end justify-between lg:order-first lg:col-span-2 xl:mx-8" aria-hidden="true">
           {[
@@ -56,10 +56,10 @@ export function ExchangePromise({ vi }: { vi: boolean }) {
               : 'FitMate sells 100% online. Check your items before paying on delivery.'}
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link to="/orders" className={`${PILL} bg-[#141722] text-white hover:bg-[#2F45C5]`}>
+            <Link to="/orders" data-snow className={`${PILL} bg-[#141722] text-white hover:bg-[#2F45C5]`}>
               {vi ? 'Tra cứu đơn hàng' : 'Track order'}
             </Link>
-            <Link to="/about" className={`${PILL} bg-white hover:bg-[#141722] hover:text-white`}>
+            <Link to="/about" data-snow className={`${PILL} bg-white hover:bg-[#141722] hover:text-white`}>
               {vi ? 'Giới thiệu về FitMate' : 'About FitMate'}
             </Link>
           </div>

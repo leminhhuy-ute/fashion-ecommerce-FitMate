@@ -711,7 +711,7 @@ export function ShopPage() {
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
       {/* Contextual Collection Hero Banner Strip */}
-      <div data-snow className="relative mb-3 w-full overflow-hidden rounded-xl bg-[#11131A] sm:mb-5 sm:h-40">
+      <div className="relative mb-3 w-full overflow-hidden rounded-xl bg-[#11131A] sm:mb-5 sm:h-40">
         <img
           src={categoryBanner.src}
           alt={pageHeading}

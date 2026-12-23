@@ -95,7 +95,6 @@ export function CollectionRail({ vi, products }: { vi: boolean; products: Produc
           const stat = stats.get(c.brand);
           return (
             <Link
-              data-snow
               key={c.brand}
               to={`/shop?brand=${encodeURIComponent(c.brand)}`}
               className={`group relative block overflow-hidden lg:h-auto ${c.large ? 'h-[420px] sm:h-[560px]' : 'h-[300px]'} ${c.area}`}

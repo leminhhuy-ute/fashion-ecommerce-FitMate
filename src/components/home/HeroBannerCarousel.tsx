@@ -250,6 +250,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   to="/shop?promo=true"
+                  data-snow
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#FFF8EE] px-7 text-[14px] font-extrabold text-[#141722] shadow-lg hover:bg-white transition"
                 >
                   <span>{vi ? 'XEM ƯU ĐÃI' : 'SHOP OFFERS'}</span>
@@ -279,7 +280,6 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
               <Link
                 to="/shop?category=outerwear"
                 aria-label="Khám phá outfit áo khoác da lộn mùa lễ hội"
-                data-snow
                 className="group relative z-20 aspect-[734/1195] h-[var(--h)] shrink-0 lg:aspect-auto lg:h-[455px] lg:w-[300px] lg:shrink xl:h-[480px] xl:w-[325px] overflow-hidden rounded-xl lg:rounded-2xl border-2 border-white bg-[#1D232B] shadow-[0_30px_60px_-14px_rgba(0,0,0,0.52)] transition-transform duration-500 hover:scale-[1.02]"
               >
                 <img
@@ -337,6 +337,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
               <div className="pt-1 sm:pt-2">
                 <Link
                   to="/shop?gender=nu"
+                  data-snow
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#141722] px-7 text-[13.5px] font-extrabold text-white hover:bg-[#2F45C5] transition"
                 >
                   <span>{vi ? 'Xem BST Đồ Nữ' : 'Explore Atelier'}</span>
@@ -502,6 +503,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
             <div className="z-10 flex items-center justify-start pl-1 lg:pl-6">
               <Link
                 to="/shop?category=footwear"
+                data-snow
                 className="inline-flex min-h-[40px] sm:min-h-[42px] items-center gap-2 rounded-full bg-[#141722] px-5 sm:px-6 text-[11.5px] sm:text-[12.5px] font-extrabold uppercase tracking-[0.12em] text-white shadow-lg hover:bg-white hover:text-[#141722] transition"
               >
                 <span>{vi ? 'Khám phá BST Giày' : 'Shop All Footwear'}</span>
@@ -683,6 +685,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
             <div className="relative z-30 mt-5 flex flex-col items-center gap-2">
               <Link
                 to="/shop?brand=FITMATE%20ESSENTIALS"
+                data-snow
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#026A99] px-7 text-[13.5px] font-extrabold text-white shadow-[0_10px_24px_-6px_rgba(2,106,153,0.55)] hover:bg-[#034F73] transition"
               >
                 <span>{vi ? 'Xem BST Essentials' : 'Shop Essentials'}</span>
@@ -782,7 +785,6 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
                     <Link
                       to={product ? `/product/${product.id}` : '/shop?category=outerwear'}
                       aria-label={product ? `${product.name} · ${formatVnd(product.price)}` : vi ? 'Khám phá BST Áo Khoác' : 'Shop Outerwear'}
-                      data-snow
                 className="group relative block h-[200px] overflow-hidden rounded-md bg-[#DDE3E8] shadow-[0_26px_50px_-22px_rgba(3,25,38,0.6)] md:h-[var(--ch)]"
                     >
                       <img
@@ -801,6 +803,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
                       <div className="absolute right-0 top-[calc(100%+16px)] hidden items-center justify-between gap-3 md:left-[calc(-1*(var(--gap)+var(--cw)*0.27)+14px)] md:flex">
                         <Link
                           to="/shop?category=outerwear"
+                          data-snow
                           className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] bg-[#D3202F] px-3.5 text-[12px] font-black uppercase tracking-[0.06em] text-white shadow-[0_8px_18px_-8px_rgba(211,32,47,0.7)] transition hover:bg-[#141722] lg:px-4"
                         >
                           {vi ? 'Khám phá ngay' : 'Explore now'}
@@ -823,6 +826,7 @@ export function HeroBannerCarousel({ vi, products }: HeroBannerCarouselProps) {
             <div className="relative z-10 mt-4 flex items-center gap-3 md:hidden">
               <Link
                 to="/shop?category=outerwear"
+                data-snow
                 className="inline-flex h-11 items-center gap-1.5 rounded-[4px] bg-[#D3202F] px-5 text-[12.5px] font-black uppercase tracking-[0.08em] text-white shadow-lg transition hover:bg-[#141722]"
               >
                 {vi ? 'Khám phá ngay' : 'Explore now'}

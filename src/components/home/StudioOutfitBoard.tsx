@@ -41,7 +41,7 @@ export function StudioOutfitBoard({ vi, products }: { vi: boolean; products: Pro
   const tryOn = `/fitting-room?mode=ai-photo&items=${outfit.map((p) => p.id).join(',')}`;
 
   return (
-    <section data-snow className="overflow-hidden bg-[#141722] px-5 py-14 text-white lg:px-[3vw] lg:py-[3.2vw]">
+    <section className="overflow-hidden bg-[#141722] px-5 py-14 text-white lg:px-[3vw] lg:py-[3.2vw]">
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <h2 className="text-[11.5vw] leading-[1.1] sm:text-[56px] lg:text-[5.6vw]" style={BOOTH}>
           FitMate Studio
@@ -53,7 +53,7 @@ export function StudioOutfitBoard({ vi, products }: { vi: boolean; products: Pro
         </p>
       </div>
 
-      <div data-snow className="relative mt-8 p-3 text-[#141722] transition-colors duration-300 lg:mt-[2.6vw] lg:p-[1.1vw]" style={{ background: frame }}>
+      <div className="relative mt-8 p-3 text-[#141722] transition-colors duration-300 lg:mt-[2.6vw] lg:p-[1.1vw]" style={{ background: frame }}>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:gap-[1.1vw]">
           <Link to={tryOn} className="group relative flex aspect-[4/5] flex-col items-center justify-center gap-4 bg-[#141722] text-center text-white lg:aspect-[1/0.92]">
             {CORNERS.map((corner) => (
@@ -109,10 +109,10 @@ export function StudioOutfitBoard({ vi, products }: { vi: boolean; products: Pro
           ))}
         </div>
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={() => setTurn((n) => n + 1)} className={`${PILL} border-2 border-white hover:bg-white hover:text-[#141722]`}>
+          <button type="button" onClick={() => setTurn((n) => n + 1)} data-snow className={`${PILL} border-2 border-white hover:bg-white hover:text-[#141722]`}>
             {vi ? 'Đổi bộ khác' : 'Another outfit'}
           </button>
-          <Link to={tryOn} className={`${PILL} bg-[#FF5C7F] text-[#141722] hover:bg-white`}>
+          <Link to={tryOn} data-snow className={`${PILL} bg-[#FF5C7F] text-[#141722] hover:bg-white`}>
             {vi ? 'Thử lên ảnh của bạn' : 'Try on your photo'}
           </Link>
         </div>
