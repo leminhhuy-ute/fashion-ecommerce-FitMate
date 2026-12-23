@@ -16,7 +16,7 @@ const CATEGORIES: { vi: string; en: string; to: string; shot: Shot }[] = [
 /** Category shortcuts, laid out as one long photo strip between the banner and the first shelf. */
 export function CategoryStrip({ vi }: { vi: boolean }) {
   return (
-    <nav aria-label={vi ? 'Danh mục' : 'Categories'} className="bg-[#141722] p-1.5 pb-0 text-white lg:p-[0.45vw] lg:pb-0">
+    <nav aria-label={vi ? 'Danh mục' : 'Categories'} data-snow="bar" className="z-[1] touch-pan-y touch-pinch-zoom bg-[#141722] p-1.5 pb-0 text-white lg:p-[0.45vw] lg:pb-0">
       <ul className="grid grid-cols-4 gap-x-1.5 lg:grid-cols-8 lg:gap-x-[0.45vw]">
         {CATEGORIES.map((category) => (
           <li key={category.vi}>

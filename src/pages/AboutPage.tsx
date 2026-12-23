@@ -225,6 +225,7 @@ export function AboutPage() {
           <button
             type="button"
             onClick={() => scrollToSection('fitmate-story', 'story')}
+            data-snow
             className="mt-6 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-white px-7 text-[13.5px] font-extrabold uppercase tracking-wider text-[#141722] shadow-lg hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
           >
             <span>{vi ? 'Khám phá hành trình' : 'Explore Our Story'}</span>
@@ -475,6 +476,7 @@ export function AboutPage() {
               <div className="pt-1">
                 <Link
                   to="/shop"
+                  data-snow
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-white px-7 text-[13.5px] font-extrabold uppercase tracking-wide text-[#141722] hover:bg-[#2F45C5] hover:text-white transition"
                 >
                   <span>{vi ? 'Trải nghiệm sản phẩm FITMATE' : 'Shop FITMATE'}</span>
@@ -794,6 +796,7 @@ export function AboutPage() {
               <div className="flex flex-wrap gap-3 pt-1">
                 <Link
                   to="/shop"
+                  data-snow
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-white px-7 text-[13.5px] font-extrabold uppercase tracking-wide text-[#141722] hover:bg-[#E3F988] transition"
                 >
                   <span>{vi ? 'Khám phá Bộ sưu tập' : 'Shop Collection'}</span>
@@ -801,6 +804,7 @@ export function AboutPage() {
                 </Link>
                 <Link
                   to="/fitting-room?mode=ai-photo"
+                  data-snow
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-white/30 px-6 text-[13.5px] font-bold text-white hover:bg-white/10 transition"
                 >
                   <Wand2 className="h-4 w-4 text-[#E3F988]" />

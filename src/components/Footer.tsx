@@ -93,6 +93,7 @@ export function Footer() {
                     : 'Thank you! Reach our team anytime via 1900.2727.37 or Live Stylist Chat.'
                 )
               }
+              data-snow
               className="min-h-[46px] cursor-pointer rounded-full bg-[#141722] px-6 font-bold text-white transition-colors hover:bg-[#2F45C5]"
             >
               {vi ? 'Đóng góp ý kiến' : 'Send feedback'}

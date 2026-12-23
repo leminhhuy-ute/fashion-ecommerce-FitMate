@@ -665,6 +665,7 @@ export function ProductDetailPage() {
               <button
                 type="button"
                 onClick={() => openView3D(product)}
+                data-snow
                 className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#141722] px-3 py-2.5 text-[12.5px] font-bold text-white transition hover:bg-[#2F45C5] cursor-pointer"
               >
                 <Rotate3d className="h-4 w-4" />
@@ -1252,7 +1253,7 @@ export function ProductDetailPage() {
       </div>
 
       {mixAndMatch.length > 0 && !outOfStock && (
-        <section data-snow className="mt-10 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] p-4 sm:p-6">
+        <section className="mt-10 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFB] p-4 sm:p-6">
           <h2 className="font-heading text-xl font-bold">{vi ? 'Mua theo set' : 'Shop the set'}</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             {[productWithSelectedColor, ...mixAndMatch].map((item) => (

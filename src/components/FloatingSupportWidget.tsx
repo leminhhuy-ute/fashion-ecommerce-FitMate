@@ -65,6 +65,7 @@ export function FloatingSupportWidget() {
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="Cuộn lên đầu trang"
           title="Lên đầu trang"
+          data-snow
           className="flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#141722] shadow-lg transition hover:border-[#141722] cursor-pointer"
         >
           <ArrowUp className="h-4 w-4" />
@@ -77,6 +78,7 @@ export function FloatingSupportWidget() {
         onClick={() => setExpanded((v) => !v)}
         title="Tư vấn chọn size & Hỗ trợ khách hàng"
         aria-label={expanded ? 'Đóng menu hỗ trợ' : 'Mở hỗ trợ khách hàng FitMate'}
+        data-snow
         className="group relative flex h-12 w-12 items-center justify-center rounded-full bg-[#141722] text-white shadow-xl ring-4 ring-black/10 transition hover:scale-105 cursor-pointer"
       >
         {!expanded && (

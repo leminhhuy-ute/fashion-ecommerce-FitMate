@@ -53,7 +53,7 @@ export function FirstOrderOffer({ vi }: { vi: boolean }) {
               placeholder={vi ? 'Email hoặc số điện thoại' : 'Email or phone number'}
               className="h-12 min-w-0 flex-1 rounded-full border border-[#AEB6CB] px-5 text-base"
             />
-            <button type="submit" disabled={saving} className="h-12 shrink-0 cursor-pointer rounded-full bg-[#141722] px-6 text-[15px] font-bold text-white transition-colors hover:bg-[#2F45C5] disabled:opacity-60">
+            <button type="submit" disabled={saving} data-snow className="h-12 shrink-0 cursor-pointer rounded-full bg-[#141722] px-6 text-[15px] font-bold text-white transition-colors hover:bg-[#2F45C5] disabled:opacity-60">
               {saving ? (vi ? 'Đang gửi…' : 'Sending…') : vi ? 'Đăng ký' : 'Subscribe'}
             </button>
           </form>

@@ -1,334 +1,310 @@
 import { useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
 import { useSnowEnabled } from './HolidaySnowfall';
+import {
+  ABOVE, ICE_ROOM, REGROWTH, cornerDrop, drawCrumbs, drawIcicle, drawStrip, freshColumns, fullness, hangIcicles, iceBackAt, icicleSize, paintStrip,
+  type Column, type Crumb, type Icicle, type Strip,
+} from '../lib/snowArt';
 
-/** Where snow can lie: cards, panels, photos and main buttons. Add `data-snow` to give another element a snow cap. */
-const LEDGES = [
-  '[data-snow]',
-  'main .rounded-xl.border', 'main .rounded-2xl.border', 'main .rounded-3xl.border',
-  'main .btn-primary',
-  'footer',
-].join(',');
+/**
+ * Where snow lies. Buttons and `data-snow` get a thin layer on their top edge. `data-snow="line"` puts that layer on the
+ * lower edge of a bar, and `data-snow="bar"` piles the snow up there and hangs icicles from it.
+ */
+const LEDGES = '[data-snow], .btn-primary, .btn-secondary, .btn-neutral';
 
-const STEP = 5; // px between two samples of the snow's height
-const MARGIN = 260; // px drawn above and below the screen, so scrolling never shows a bare edge
-const SETTLE_SECONDS = 7;
-const REFILL_SECONDS = 26;
-const REFILL_DELAY = 5;
-const MELT_RADIUS = 85;
+/** What lies over the page. The mouse only brushes snow in the layer it is on, not what is hidden behind it. */
+const layerOf = (el: Element) => el.closest('header, .fixed, .sticky, [role="dialog"]');
+
+const THIN = 6; // px
+const PILED = 12;
+/** A button's snow lies a little below its top edge and hangs over its face. Above a button on a white page it would not show. */
+const SINK = 1; // px
 
 interface Ledge {
   el: HTMLElement;
-  clips: HTMLElement[];
+  kind: 'thin' | 'line' | 'bar';
   seed: number;
-  depth: number;
-  radius: number;
-  /** 0 (bare) to 1 (full) for each sample */
-  snow: Float32Array;
-  /** Seconds until a melted sample starts to fill again */
-  wait: Float32Array;
+  layer: Element | null;
+  canvas: HTMLCanvasElement;
+  /** On the screen, or about to be scrolled to */
+  near: boolean;
+  /** Null until it is needed for the first time */
+  snow: Snow | null;
+  /** The moment when everything that was brushed off is back */
+  busyUntil: number;
+  /** The canvas shows the snow in its final state */
   settled: boolean;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 
-interface Drop { x: number; y: number; vy: number; size: number; life: number }
+interface Snow {
+  /** What it was made for: another size needs another strip */
+  size: string;
+  scale: number;
+  rise: number;
+  strip: Strip;
+  drop: Float32Array | null;
+  columns: Column[];
+  icicles: Icicle[];
+}
 
-const wave = (x: number, seed: number) =>
-  0.5 + 0.24 * Math.sin(x * 0.021 + seed) + 0.16 * Math.sin(x * 0.053 + seed * 2.3) + 0.1 * Math.sin(x * 0.117 + seed * 4.1);
+/** Lays snow on the page and keeps it there while the page changes. Returns a function that clears it all away. */
+function coverWithSnow(air: HTMLCanvasElement) {
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ledges = new Map<Element, Ledge>();
+  let crumbs: Crumb[] = [];
+  let stroke: { x: number; y: number; at: number; pointer: number } | null = null;
+  let count = 0;
+  let frame = 0;
+  let scanning = 0;
+  let last = 0;
 
-function clippingParents(el: HTMLElement) {
-  const found: HTMLElement[] = [];
-  for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-    if (getComputedStyle(parent).overflowX !== 'visible') found.push(parent);
+  const wake = () => {
+    if (!frame) frame = requestAnimationFrame(tick);
+  };
+
+  /** Makes the snow of an element, or makes it again when the element has another size. */
+  const build = (ledge: Ledge) => {
+    wake();
+    const { el, kind, canvas, snow } = ledge;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    const size = `${width}x${height}@${scale}`;
+    if (!width || !height || snow?.size === size) return;
+
+    const style = getComputedStyle(el);
+    const rounded = (radius: string) => Math.min(parseFloat(radius) || 0, width / 2, height / 2);
+    const drop = kind === 'thin' ? cornerDrop(width, rounded(style.borderTopLeftRadius), rounded(style.borderTopRightRadius)) : null;
+    // Piled up less high on narrow screens
+    const amount = Math.min(1, Math.max(0.6, width / 2100));
+    const rise = kind === 'bar' ? PILED * amount : THIN;
+    const hang = kind === 'bar' ? amount : kind === 'line' ? 0.7 : 1.4;
+    const strip = paintStrip({ width, rise, hang, mound: kind === 'thin' ? 24 : 76, seed: ledge.seed, drop }, scale);
+    const kept = snow?.strip.width === width ? snow : null;
+    ledge.snow = {
+      size, scale, rise, strip, drop,
+      columns: kept?.columns ?? freshColumns(width),
+      icicles: kept?.icicles ?? (kind === 'bar' ? hangIcicles(width, still ? -Infinity : performance.now()) : []),
+    };
+    ledge.settled = false;
+
+    const room = kind === 'bar' ? ABOVE + ICE_ROOM : strip.height;
+    canvas.width = strip.picture.width;
+    canvas.height = Math.round(room * scale);
+    canvas.style.left = `${-el.clientLeft}px`;
+    canvas.style.top = `${(kind === 'thin' ? SINK : height) - ABOVE - el.clientTop}px`;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${room}px`;
+  };
+
+  const sizes = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const ledge = ledges.get(target);
+      if (ledge?.near) build(ledge);
+    }
+  });
+
+  const views = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const ledge = ledges.get(target);
+      if (!ledge) continue;
+      ledge.near = isIntersecting;
+      if (isIntersecting) build(ledge);
+    }
+  }, { rootMargin: '200px' });
+
+  const clear = (ledge: Ledge) => {
+    sizes.unobserve(ledge.el);
+    views.unobserve(ledge.el);
+    ledge.canvas.remove();
+    ledges.delete(ledge.el);
+  };
+
+  /** Finds new places for snow. React drops the canvas when it rewrites a button's label, so it is put back here too. */
+  const scan = () => {
+    scanning = 0;
+    for (const ledge of [...ledges.values()]) {
+      if (!ledge.el.isConnected) clear(ledge);
+      else if (ledge.canvas.parentNode !== ledge.el) ledge.el.prepend(ledge.canvas);
+    }
+    document.querySelectorAll<HTMLElement>(LEDGES).forEach((el) => {
+      if (ledges.has(el)) return;
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('aria-hidden', 'true');
+      canvas.width = canvas.height = 0;
+      canvas.style.cssText = 'position:absolute;margin:0;border:0;max-width:none;pointer-events:none';
+      const kind = el.dataset.snow === 'bar' || el.dataset.snow === 'line' ? el.dataset.snow : 'thin';
+      ledges.set(el, { el, kind, seed: 831 + 117 * count++, layer: layerOf(el), canvas, near: false, snow: null, busyUntil: 0, settled: false });
+      el.prepend(canvas);
+      sizes.observe(el);
+      views.observe(el);
+    });
+  };
+  const changes = new MutationObserver(() => {
+    if (!scanning) scanning = requestAnimationFrame(scan);
+  });
+
+  const draw = ({ canvas, snow }: Ledge, now: number) => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !snow) return;
+    const { strip, columns, drop, icicles, scale } = snow;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale, 0, 0, scale, 0, ABOVE * scale);
+    for (const icicle of icicles) {
+      const { length, width } = icicleSize(icicle, now);
+      if (length < 0.1) continue;
+      const glint = still ? 0 : Math.max(0, Math.cos(now * 0.002 - icicle.x * 0.019)) ** 65;
+      drawIcicle(ctx, icicle.x, 0, width, length, icicle.tilt, 0, glint, scale);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawStrip(ctx, strip, columns, drop, scale, now);
+  };
+
+  /** Crumbs fall over the whole screen. The canvas has no size while the air is clear. */
+  const drawAir = (seconds: number) => {
+    const ctx = air.getContext('2d');
+    if (!ctx) return;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.round(air.clientWidth * scale);
+    const height = Math.round(air.clientHeight * scale);
+    if (air.width !== width || air.height !== height) {
+      air.width = width;
+      air.height = height;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    crumbs = drawCrumbs(ctx, crumbs, seconds, air.clientHeight + 8, scale);
+    if (!crumbs.length) air.width = air.height = 0;
+  };
+
+  function tick(now: number) {
+    frame = 0;
+    const seconds = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    let moving = false;
+    for (const ledge of ledges.values()) {
+      if (!ledge.near || !ledge.snow) continue;
+      const alive = ledge.busyUntil > now || (ledge.snow.icicles.length > 0 && !still);
+      if (alive || !ledge.settled) draw(ledge, now);
+      ledge.settled = !alive;
+      if (alive) moving = true;
+    }
+    if (crumbs.length) {
+      drawAir(seconds);
+      moving = true;
+    }
+    if (moving) wake();
   }
-  return found;
+
+  /** Brushes snow off along the way the mouse or finger moved. */
+  const brush = (event: PointerEvent) => {
+    if (!event.isPrimary) return;
+    const now = performance.now();
+    const { clientX: x, clientY: y, pointerId: pointer } = event;
+    const from = event.type === 'pointermove' && stroke?.pointer === pointer && now - stroke.at < 110 ? stroke : { x, y };
+    stroke = { x, y, at: now, pointer };
+    const dx = x - from.x;
+    const dy = y - from.y;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 9));
+    const touch = event.pointerType === 'touch';
+    const radius = touch ? 38 : 29;
+    const reach = touch ? 31 : 19;
+    const layer = event.target instanceof Element ? layerOf(event.target) : null;
+
+    for (const ledge of ledges.values()) {
+      const { el, snow } = ledge;
+      if (!ledge.near || !snow || ledge.layer !== layer) continue;
+      const { columns, drop, icicles } = snow;
+      const box = el.getBoundingClientRect();
+      const edge = ledge.kind === 'thin' ? box.top + SINK : box.bottom;
+      if (Math.min(y, from.y) > edge + 60 || Math.max(y, from.y) < edge - 35) continue;
+      if (Math.min(x, from.x) > box.right + radius || Math.max(x, from.x) < box.left - radius) continue;
+      // Not on a banner slide that is faded out, nor on the utility bar while it is out of view
+      if (el.inert || el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) continue;
+
+      for (let step = 1; step <= steps; step++) {
+        const at = from.x + (dx * step) / steps - box.left;
+        const py = from.y + (dy * step) / steps;
+        if (at < -radius || at > columns.length + radius) continue;
+        const under = drop ? drop[Math.max(0, Math.min(drop.length - 1, Math.round(at)))] : 0;
+        const near = Math.abs(py - edge - under + 2) <= reach;
+
+        for (const icicle of icicles) {
+          const { length, width } = icicleSize(icicle, now);
+          const away = icicle.x - at;
+          if (length < 1 || Math.abs(away) > (near ? radius * 0.86 : width + (touch ? 12 : 4)) || (!near && (py < edge || py > edge + length + 4))) continue;
+          icicle.backAt = iceBackAt(now);
+          ledge.busyUntil = now + REGROWTH;
+          if (still) continue;
+          for (let part = 0; part < 2; part++) {
+            crumbs.push({
+              x: box.left + icicle.x, y: edge + part * length * 0.47,
+              vx: away * 1.8 + Math.max(-64, Math.min(64, dx * 2)) + Math.random() * 44 - 22, vy: Math.random() * 46 - 21,
+              size: width * (part ? 0.53 : 0.93), length: length * 0.6,
+              angle: 0, spin: Math.random() * 13 - 6.5, life: 0.71 + Math.random() * 0.4,
+            });
+          }
+        }
+        if (!near) continue;
+
+        ledge.busyUntil = now + REGROWTH;
+        for (let i = Math.max(0, Math.ceil(at - radius)); i < Math.min(columns.length, at + radius); i++) {
+          const column = columns[i];
+          const current = fullness(column, now);
+          const remaining = Math.min(current, 1 - Math.min(1, (radius - Math.abs(i - at)) / 9));
+          if (current <= remaining) continue;
+          if (!still && crumbs.length < 600 && Math.random() < 0.78 * (current - remaining)) {
+            crumbs.push({
+              x: box.left + i, y: edge + (drop ? drop[i] : 0) - Math.random() * 5,
+              vx: Math.max(-100, Math.min(100, dx * 3)) + (i - at) * 2 + Math.random() * 75 - 37, vy: Math.random() * 115 - 92,
+              size: (0.6 + Math.random() ** 2 * 3.6) * Math.sqrt(current * Math.min(1, snow.rise / PILED)),
+              angle: Math.random() * 6, spin: 6, life: 0.5 + Math.random() * 0.73,
+            });
+          }
+          column.left = remaining;
+          column.growsAt = now + column.wait;
+        }
+      }
+      wake();
+    }
+  };
+  const lift = () => { stroke = null; };
+  const refit = () => ledges.forEach((ledge) => { if (ledge.near) build(ledge); });
+
+  scan();
+  changes.observe(document.body, { childList: true, subtree: true });
+  const options = { capture: true, passive: true };
+  window.addEventListener('pointerdown', brush, options);
+  window.addEventListener('pointermove', brush, options);
+  window.addEventListener('pointerup', lift, options);
+  window.addEventListener('pointercancel', lift, options);
+  window.addEventListener('resize', refit);
+  return () => {
+    cancelAnimationFrame(frame);
+    cancelAnimationFrame(scanning);
+    changes.disconnect();
+    sizes.disconnect();
+    views.disconnect();
+    ledges.forEach(clear);
+    window.removeEventListener('pointerdown', brush, options);
+    window.removeEventListener('pointermove', brush, options);
+    window.removeEventListener('pointerup', lift, options);
+    window.removeEventListener('pointercancel', lift, options);
+    window.removeEventListener('resize', refit);
+  };
 }
 
-/**
- * Christmas snow lying on the edges of the page. It melts under the mouse and slowly settles again.
- * One canvas moves with the document, so the snow stays on its card while scrolling; clicks go through it.
- */
+/** Christmas snow lying on the page. The mouse or a finger brushes it off, and it slowly grows back. */
 export function SettledSnow() {
   const enabled = useSnowEnabled();
-  const { pathname } = useLocation();
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const airRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const page = canvas?.parentElement;
-    const ctx = canvas?.getContext('2d');
-    if (!enabled || !canvas || !page || !ctx) return;
-
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const ledges = new Map<HTMLElement, Ledge>();
-    let drops: Drop[] = [];
-    let pointer: { x: number; y: number } | null = null; // on the screen
-    let frame = 0;
-    let timer = 0;
-    let last = 0;
-    let lastScan = -1e9;
-    let drawnLayout = '';
-    let canvasTop = 0;
-
-    const scan = () => {
-      for (const el of ledges.keys()) if (!el.isConnected) ledges.delete(el);
-      page.querySelectorAll<HTMLElement>(LEDGES).forEach((el) => {
-        if (ledges.has(el)) return;
-        const button = el.matches('.btn-primary');
-        const width = el.offsetWidth;
-        if (width < 90 || el.offsetHeight < (button ? 36 : 90)) return;
-        if (el.closest('.fixed, .sticky, [role="dialog"]')) return;
-        // Panels and buttons inside a snowy panel stay clear, so forms and prices remain easy to read
-        if (!el.hasAttribute('data-snow') && el.parentElement?.closest(LEDGES)) return;
-        const samples = Math.ceil(width / STEP) + 1;
-        ledges.set(el, {
-          el,
-          clips: clippingParents(el),
-          seed: (ledges.size * 1.7) % 6.28,
-          depth: button ? 7 : width > 700 ? 15 : 12,
-          radius: Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, el.offsetHeight / 2, width / 2),
-          snow: new Float32Array(samples).fill(still ? 1 : 0),
-          wait: new Float32Array(samples),
-          settled: still,
-          x: 0, y: 0, width: 0, height: 0,
-        });
-      });
-    };
-
-    const fitCanvas = () => {
-      const scale = Math.min(window.devicePixelRatio || 1, 1.5);
-      const width = page.clientWidth;
-      const height = Math.min(window.innerHeight + 2 * MARGIN, page.offsetHeight);
-      if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
-        canvas.width = Math.round(width * scale);
-        canvas.height = Math.round(height * scale);
-        canvas.style.width = width + 'px';
-        canvas.style.height = height + 'px';
-        drawnLayout = '';
-      }
-      const wanted = Math.max(0, Math.min(window.scrollY - MARGIN, page.offsetHeight - height));
-      if (Math.abs(wanted - canvasTop) > MARGIN * 0.6 || canvasTop + height > page.offsetHeight || drawnLayout === '') {
-        canvasTop = wanted;
-        canvas.style.top = wanted + 'px';
-      }
-      return { scale, width, height };
-    };
-
-    const measure = (height: number) => {
-      const pageBox = page.getBoundingClientRect();
-      const placed: Ledge[] = [];
-      for (const ledge of ledges.values()) {
-        const box = ledge.el.getBoundingClientRect();
-        const y = box.top - pageBox.top;
-        if (!box.width || ledge.el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false || y < canvasTop - 20 || y > canvasTop + height + 20) continue;
-        const samples = Math.ceil(box.width / STEP) + 1;
-        if (samples !== ledge.snow.length) {
-          ledge.snow = new Float32Array(samples).fill(ledge.settled ? 1 : 0);
-          ledge.wait = new Float32Array(samples);
-        }
-        ledge.x = box.left - pageBox.left;
-        ledge.y = y;
-        ledge.width = box.width;
-        ledge.height = box.height;
-        placed.push(ledge);
-      }
-      // A panel right under the edge of another one stays bare: two caps of snow there would cover text
-      placed.sort((a, b) => a.y - b.y || b.width - a.width);
-      return placed.filter((ledge, index) => {
-        for (let i = index - 1; i >= 0 && ledge.y - placed[i].y < 34; i--) {
-          const above = placed[i];
-          if (ledge.x < above.x + above.width && above.x < ledge.x + ledge.width) return false;
-        }
-        return true;
-      });
-    };
-
-    /** Part of the ledge not cut off by carousels and other clipping parents; null when its top edge is hidden. */
-    const visiblePart = (ledge: Ledge) => {
-      const pageBox = page.getBoundingClientRect();
-      let from = ledge.x;
-      let to = ledge.x + ledge.width;
-      for (const parent of ledge.clips) {
-        const box = parent.getBoundingClientRect();
-        const top = box.top - pageBox.top;
-        if (ledge.y < top - 1 || ledge.y > top + box.height) return null;
-        from = Math.max(from, box.left - pageBox.left);
-        to = Math.min(to, box.right - pageBox.left);
-      }
-      return to - from > 30 ? { from, to } : null;
-    };
-
-    const advance = (ledge: Ledge, seconds: number, mouse: { x: number; y: number } | null) => {
-      let moving = false;
-      const { snow, wait } = ledge;
-      let reach = 0;
-      if (mouse && mouse.x > ledge.x - MELT_RADIUS && mouse.x < ledge.x + ledge.width + MELT_RADIUS) {
-        const down = mouse.y - ledge.y;
-        // Right at the snow it goes fast; anywhere else on the card the warmth still reaches it
-        if (Math.abs(down) < 55) reach = 1;
-        else if (down > 0 && down < ledge.height && mouse.x > ledge.x && mouse.x < ledge.x + ledge.width) reach = 0.45;
-      }
-      const fill = seconds / (ledge.settled ? REFILL_SECONDS : SETTLE_SECONDS);
-      let full = true;
-      for (let i = 0; i < snow.length; i++) {
-        const x = ledge.x + i * STEP;
-        const near = reach ? reach * Math.exp(-(((x - mouse!.x) / (MELT_RADIUS * 0.55)) ** 2)) : 0;
-        if (near > 0.04) {
-          wait[i] = REFILL_DELAY;
-          if (snow[i] > 0) {
-            const before = snow[i];
-            snow[i] = Math.max(0, before - near * seconds * 3.2);
-            moving = true;
-            if (!still && drops.length < 90 && Math.random() < (before - snow[i]) * 0.9) {
-              drops.push({ x: x + Math.random() * STEP, y: ledge.y + 2, vy: 14 + Math.random() * 26, size: 1.3 + Math.random() * 1.7, life: 1 });
-            }
-          }
-        } else if (snow[i] < 1) {
-          moving = true;
-          if (wait[i] > 0) wait[i] -= seconds;
-          else snow[i] = Math.min(1, snow[i] + fill * (0.6 + 0.8 * wave(i * 23, ledge.seed)));
-        }
-        if (snow[i] < 1) full = false;
-      }
-      if (full) ledge.settled = true;
-      return moving;
-    };
-
-    const draw = (ledge: Ledge, part: { from: number; to: number }) => {
-      const { snow, radius, depth, seed, width } = ledge;
-      const top: [number, number][] = [];
-      const bottom: [number, number][] = [];
-      for (let i = 0; i < snow.length; i++) {
-        const along = Math.min(i * STEP, width);
-        const edge = Math.min(along, width - along);
-        const curve = edge < radius ? radius - Math.sqrt(Math.max(0, radius * radius - (radius - edge) ** 2)) : 0;
-        const taper = Math.sqrt(Math.min(1, edge / Math.max(18, radius * 1.1)));
-        const left = snow[Math.max(0, i - 1)];
-        const right = snow[Math.min(snow.length - 1, i + 1)];
-        const amount = (left + 2 * snow[i] + right) / 4;
-        const rise = depth * taper * amount * (0.5 + 0.7 * wave(along, seed));
-        const hang = amount * taper * (1.5 + depth * 0.32 * wave(along * 2.2, seed + 9));
-        const y = ledge.y - canvasTop + curve;
-        top.push([ledge.x + along, y - rise]);
-        bottom.push([ledge.x + along, y + (amount > 0.03 ? hang : 0)]);
-      }
-      const line = (points: [number, number][]) => {
-        for (let i = 1; i < points.length; i++) {
-          const [px, py] = points[i - 1];
-          ctx.quadraticCurveTo(px, py, (px + points[i][0]) / 2, (py + points[i][1]) / 2);
-        }
-        ctx.lineTo(...points[points.length - 1]);
-      };
-      const y = ledge.y - canvasTop;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(part.from, y - depth * 2, part.to - part.from, depth * 2 + radius + 16);
-      ctx.clip();
-      ctx.beginPath();
-      ctx.moveTo(...top[0]);
-      line(top);
-      bottom.reverse();
-      ctx.lineTo(...bottom[0]);
-      line(bottom);
-      ctx.closePath();
-      const fill = ctx.createLinearGradient(0, y - depth, 0, y + depth * 0.5);
-      fill.addColorStop(0, '#FFFFFF');
-      fill.addColorStop(0.55, '#F3F8FF');
-      fill.addColorStop(1, '#D3E2F8');
-      ctx.fillStyle = fill;
-      ctx.shadowColor = 'rgba(62, 92, 150, 0.38)';
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetY = 1.5;
-      ctx.fill();
-      ctx.shadowColor = 'transparent';
-      // A thin cool outline keeps the snow visible on white pages
-      ctx.beginPath();
-      ctx.moveTo(...top[0]);
-      line(top);
-      ctx.strokeStyle = 'rgba(120, 152, 205, 0.4)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    const tick = (now: number) => {
-      frame = 0;
-      const seconds = Math.min(0.05, (now - last) / 1000 || 0);
-      last = now;
-      if (now - lastScan > 700) {
-        scan();
-        lastScan = now;
-      }
-      const { scale, width, height } = fitCanvas();
-      const visible = measure(height);
-      const pageBox = page.getBoundingClientRect();
-      const mouse = pointer && { x: pointer.x - pageBox.left, y: pointer.y - pageBox.top };
-      let moving = drops.length > 0;
-      for (const ledge of visible) if (advance(ledge, seconds, mouse)) moving = true;
-
-      const parts = visible.map(visiblePart);
-      const layout = canvasTop + '|' + visible.map((ledge, i) =>
-        parts[i] ? [ledge.x, ledge.y, ledge.width, parts[i]!.from, parts[i]!.to].map(Math.round).join() : '').join(';');
-      if (moving || layout !== drawnLayout) {
-        ctx.setTransform(scale, 0, 0, scale, 0, 0);
-        ctx.clearRect(0, 0, width, height);
-        visible.forEach((ledge, i) => { if (parts[i]) draw(ledge, parts[i]!); });
-        drops = drops.filter((drop) => drop.life > 0);
-        for (const drop of drops) {
-          drop.vy += 130 * seconds;
-          drop.y += drop.vy * seconds;
-          drop.life -= seconds * 1.5;
-          ctx.globalAlpha = Math.max(0, drop.life) * 0.85;
-          ctx.fillStyle = '#7FAEE8';
-          ctx.beginPath();
-          ctx.ellipse(drop.x, drop.y - canvasTop, drop.size, drop.size * 1.45, 0, 0, 7);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        drawnLayout = layout;
-      }
-      // Nothing changes: look again now and then instead of on every frame
-      if (moving) frame = requestAnimationFrame(tick);
-      else timer = window.setTimeout(wake, 350);
-    };
-
-    const wake = () => {
-      window.clearTimeout(timer);
-      if (!frame && !document.hidden) frame = requestAnimationFrame(tick);
-    };
-    const onPointer = (event: PointerEvent) => {
-      pointer = { x: event.clientX, y: event.clientY };
-      wake();
-    };
-    const onLeave = () => { pointer = null; };
-    const onUp = (event: PointerEvent) => { if (event.pointerType !== 'mouse') pointer = null; };
-
-    wake();
-    window.addEventListener('pointermove', onPointer, { passive: true });
-    window.addEventListener('pointerdown', onPointer, { passive: true });
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    document.documentElement.addEventListener('pointerleave', onLeave);
-    window.addEventListener('scroll', wake, { passive: true });
-    window.addEventListener('resize', wake);
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-      window.removeEventListener('pointermove', onPointer);
-      window.removeEventListener('pointerdown', onPointer);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      document.documentElement.removeEventListener('pointerleave', onLeave);
-      window.removeEventListener('scroll', wake);
-      window.removeEventListener('resize', wake);
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [enabled, pathname]);
+    if (enabled && airRef.current) return coverWithSnow(airRef.current);
+  }, [enabled]);
 
   if (!enabled) return null;
-  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-[25]" />;
+  // Only for the crumbs in the air. The lying snow is drawn inside the elements that carry it.
+  return <canvas ref={airRef} width={0} height={0} aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 h-full w-full" />;
 }

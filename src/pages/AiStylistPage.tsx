@@ -571,6 +571,7 @@ export function AiStylistPage() {
           <div className="flex flex-wrap items-center gap-2 self-start">
             <Link
               to="/fitting-room?mode=ai-photo"
+              data-snow
               className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full bg-[#141722] px-5 text-[13px] font-bold text-white hover:bg-[#2F45C5] transition"
             >
               <Wand2 className="h-4 w-4" />
@@ -615,6 +616,7 @@ export function AiStylistPage() {
               type="button"
               onClick={() => submitPrompt()}
               disabled={loading}
+              data-snow
               className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-[#2F45C5] px-6 text-[13.5px] font-bold text-white hover:bg-[#2336A3] transition cursor-pointer disabled:opacity-60"
             >
               {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}

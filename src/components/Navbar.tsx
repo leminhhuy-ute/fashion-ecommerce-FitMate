@@ -399,7 +399,7 @@ export function Navbar() {
       onMouseLeave={handleMegaLeave}
     >
       {/* 1. Utility bar: the ink and yellow of the shelf edges, with the free shipping line in the middle */}
-      <div className="hidden lg:block relative z-30 bg-[#141722] text-[12.5px] text-white/85" inert={!showUtility}>
+      <div data-snow="line" className="hidden lg:block relative z-30 bg-[#141722] text-[12.5px] text-white/85" inert={!showUtility}>
         <div className="mx-auto flex h-8 max-w-[1440px] items-center justify-between gap-5 whitespace-nowrap px-8">
           {/* Left: Brand Story, FitClub, Shipping & Policy, Seller Center */}
           <div className="flex flex-1 items-center gap-4 xl:gap-6">
@@ -1049,7 +1049,7 @@ export function Navbar() {
       </div>
 
       {/* Phones and tablets have no utility bar, so the shipping line gets its own */}
-      {freeShipping && <p className="bg-[#141722] px-3 py-1.5 text-center text-[clamp(12px,3.2vw,12.5px)] font-semibold text-[#FFD95C] lg:hidden">{freeShipping}</p>}
+      {freeShipping && <p data-snow="line" className="bg-[#141722] px-3 py-1.5 text-center text-[clamp(12px,3.2vw,12.5px)] font-semibold text-[#FFD95C] lg:hidden">{freeShipping}</p>}
 
       {/* 5. Mobile / Tablet Slide-Down Drawer */}
       {mobileOpen && (
