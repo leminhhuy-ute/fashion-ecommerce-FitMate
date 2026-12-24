@@ -1201,7 +1201,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
 
     if (searchRes.mode === 'unavailable_external_brand') {
       sections.push(
-        `Hiện FitMate chỉ phân phối các dòng thiết kế độc quyền của thương hiệu **FITMATE** (Essentials, Smart, Urban, Atelier, Move) và chưa kinh doanh sản phẩm của hãng **${searchRes.externalBrand}**. Bạn muốn mình gợi ý các mẫu thiết kế FITMATE tương đồng về kiểu dáng và tầm giá không?`
+        `Hiện FitMate chỉ bán các dòng sản phẩm **FITMATE** (Essentials, Smart, Urban, Atelier, Move) và chưa kinh doanh sản phẩm của hãng **${searchRes.externalBrand}**. Bạn muốn mình gợi ý các mẫu thiết kế FITMATE tương đồng về kiểu dáng và tầm giá không?`
       );
       ragFacts.push(`THƯƠNG HIỆU NGOÀI SHOP: Khách hỏi ${searchRes.externalBrand}. FitMate chỉ bán sản phẩm FITMATE.`);
     } else if (searchRes.mode === 'other_colors' && !found.length) {

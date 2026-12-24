@@ -73,8 +73,8 @@ export function Footer() {
     },
     {
       icon: ShieldCheck,
-      title: vi ? 'Thiết kế độc quyền FitMate' : 'Exclusive FitMate designs',
-      sub: vi ? 'Chuẩn phom người Việt, bán trực tiếp' : 'Direct to you, no middleman',
+      title: vi ? 'Bảng số đo theo từng mẫu' : 'Measurements for every item',
+      sub: vi ? 'Xem số đo áo quần trước khi chọn size' : 'Check garment measurements before picking a size',
     },
   ];
 

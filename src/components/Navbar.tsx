@@ -195,8 +195,8 @@ function getMegaMenus(vi: boolean): Record<
         tag: 'FITMATE ATELIER',
         title: vi ? 'Thanh Lịch Công Sở & Cuối Tuần' : 'Effortless Everyday Chic',
         subtitle: vi
-          ? 'Áo kiểu nữ tính, quần ống suông tôn dáng độc quyền FitMate'
-          : 'Tailored trousers & airy blouses exclusive to FitMate Atelier',
+          ? 'Áo kiểu nữ tính, quần ống suông tôn dáng'
+          : 'Tailored trousers & airy blouses from FitMate Atelier',
         image: '/images/catalog/prod-100-1.jpg',
         to: '/shop?gender=nu',
       },
