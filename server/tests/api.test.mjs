@@ -1936,6 +1936,19 @@ test('A question about a photo filters by what the shopper wants to buy, not by 
   assert.equal(wanted('áo này phối với quần gì').maxPrice, 600000);
 });
 
+test('Chatbot answers "rẻ hơn" with the kind of garment on screen, or with a cheaper set after a set', async () => {
+  const jeans = (await req('/api/products')).json.products.filter((p) => p.gender === 'nam' && /jean/i.test(p.subCategory) && p.price > 650000).slice(0, 2);
+  const { json } = await req('/api/ai/hybrid-chat', { method: 'POST', body: JSON.stringify({
+    message: 'rẻ hơn',
+    history: [{ role: 'user', text: 'Áo này phối với quần gì cho nam?' }, { role: 'assistant', text: 'Gợi ý', suggestedProductIds: jeans.map((p) => p.id) }],
+  }) });
+  assert.ok(json.suggestedProducts.length > 0 && json.suggestedProducts.every((p) => p.category === 'bottom' && p.price < Math.min(...jeans.map((j) => j.price))));
+
+  const total = (answer) => answer.suggestedProducts.reduce((sum, p) => sum + p.price, 0);
+  const [, set, cheaper] = await chat('Đi Đà Lạt mặc gì?', 'Xem đồ nam', 'rẻ hơn');
+  assert.ok(total(cheaper) > 0 && total(cheaper) < total(set));
+});
+
 test('A rewritten chatbot answer is refused when it quotes a price or restock the shop never gave', () => {
   const facts = 'Áo Polo — 350.000đ, ngân sách 600.000đ';
   assert.equal(figuresAreGrounded('Áo này 350k, hợp ngân sách 600.000đ', facts), true);

@@ -519,7 +519,9 @@ function detectIntents(rawText, normText, turn, memory, referencedProducts) {
   if (referencedProducts.length > 0 && (asksStock || (!intents.size && !turn.asksOutfit && !turn.asksWhatToWear && !asksChange))) intents.add('stock_price');
   // Several products on screen that are not one kind of garment: answer for each of them
   if (!referencedProducts.length && asksStock && !asksChange && memory.lastProducts.length > 1 && !turn.garment && !memory.request.garment) intents.add('stock_price');
-  if (asksChange) intents.add(turn.asksCheaper && dressing ? 'outfit_styling' : 'product_search');
+  // Trousers suggested to go with a photo are choices of one garment, not an outfit to make cheaper
+  const shownSet = new Set(memory.lastProducts.map((p) => p.category)).size > 1;
+  if (asksChange) intents.add(turn.asksCheaper && dressing && shownSet ? 'outfit_styling' : 'product_search');
   if (dressing && !intents.size && !brand && (asksForGoods || turn.givesBody)) intents.add('outfit_styling');
   if ((turn.asksOutfit || turn.asksWhatToWear) && !intents.has('size_advice')) intents.add('outfit_styling');
 
