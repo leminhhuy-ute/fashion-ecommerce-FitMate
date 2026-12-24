@@ -13,8 +13,7 @@ const STEPS_EN = [
   'The old item just needs its tags and to be unwashed.',
 ];
 
-/** `aboutLink` is off on the About page itself. */
-export function ExchangePromise({ vi, aboutLink = true }: { vi: boolean; aboutLink?: boolean }) {
+export function ExchangePromise({ vi }: { vi: boolean }) {
   return (
     <section className="overflow-hidden bg-[#FFD95C]">
       <div className="grid items-center gap-y-10 py-14 lg:grid-cols-5 lg:py-[4vw]">
@@ -60,11 +59,9 @@ export function ExchangePromise({ vi, aboutLink = true }: { vi: boolean; aboutLi
             <Link to="/orders" data-snow className={`${PILL} bg-[#141722] text-white hover:bg-[#2F45C5]`}>
               {vi ? 'Tra cứu đơn hàng' : 'Track order'}
             </Link>
-            {aboutLink && (
-              <Link to="/about" data-snow className={`${PILL} bg-white hover:bg-[#141722] hover:text-white`}>
-                {vi ? 'Giới thiệu về FitMate' : 'About FitMate'}
-              </Link>
-            )}
+            <Link to="/about" data-snow className={`${PILL} bg-white hover:bg-[#141722] hover:text-white`}>
+              {vi ? 'Giới thiệu về FitMate' : 'About FitMate'}
+            </Link>
           </div>
         </div>
       </div>
