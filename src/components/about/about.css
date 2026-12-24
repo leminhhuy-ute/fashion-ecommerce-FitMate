@@ -1,0 +1,135 @@
+/*
+ * The About page is laid out along one tape measure. It starts on the shirt in the hero and runs down the timeline,
+ * so both share its position and width. In the hero, 10 cm of the drawing are as long as the tape is wide.
+ */
+.about-page {
+  --tape-yellow: #FFD95C;
+  --tape-x: 20px;
+  --tape: min(11.3vw, 52px);
+  --cm: calc(var(--tape) / 10);
+}
+
+@media (min-width: 640px) {
+  .about-page {
+    --tape-x: 32px;
+    --tape: 60px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .about-page {
+    --tape-x: 5.4vw;
+    --tape: 4.6vw;
+  }
+}
+
+/* Ten centimetres of tape, repeated downwards. */
+.about-tape {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 100' preserveAspectRatio='none' shape-rendering='crispEdges'%3E%3Cpath d='M0 5h9M40 5h-9M0 15h5M40 15h-5M0 25h5M40 25h-5M0 35h5M40 35h-5M0 45h5M40 45h-5M0 55h9M40 55h-9M0 65h5M40 65h-5M0 75h5M40 75h-5M0 85h5M40 85h-5M0 95h5M40 95h-5' stroke='%23141722' stroke-width='2' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E")
+    0 0 / 100% calc(var(--tape) * 2) var(--tape-yellow);
+}
+
+/* The tape is laid across the shoulders once, when the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .about-measure {
+    animation: about-measure 1s cubic-bezier(0.3, 0.7, 0.2, 1) 0.25s backwards;
+  }
+  .about-measured {
+    animation: about-measured 0.25s ease-out 1.15s backwards;
+  }
+}
+@keyframes about-measure {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes about-measured {
+  from { opacity: 0; }
+}
+
+/*
+ * Scrolling pulls the tape out: its metal end stays at 70% of the screen and a white sheet hides what lies below.
+ * Without `overflow: clip`, or with reduced motion, the whole tape shows and the metal end sits at the bottom.
+ * The sheet is wider than the tape, because the years stick out on both sides.
+ */
+.about-pull {
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--tape-x) - var(--tape) * 0.2);
+  width: calc(var(--tape) * 1.4);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+@supports (overflow: clip) {
+  @media (prefers-reduced-motion: no-preference) {
+    .about-pull {
+      overflow: clip;
+      justify-content: flex-start;
+    }
+    .about-pull > div {
+      position: sticky;
+      top: 70vh;
+    }
+    .about-pull > div::after {
+      content: '';
+      position: absolute;
+      top: 100%;
+      inset-inline: 0;
+      height: 100000px;
+      background: #fff;
+    }
+  }
+}
+
+/* Text that runs beside the tape. */
+.about-beside-tape {
+  padding-left: calc(var(--tape-x) + var(--tape) + 20px);
+}
+@media (min-width: 1024px) {
+  .about-beside-tape {
+    padding-left: 13.5vw;
+  }
+}
+
+/* House rules on a giant tape: the marks run down the left edge on phones and along the top on wider screens. */
+.about-rules > li {
+  padding: 26px 20px 34px 76px;
+  background:
+    linear-gradient(#141722, #141722) 0 0 / 56px 3px no-repeat,
+    repeating-linear-gradient(to bottom, #141722 0 2px, transparent 2px 20%) 0 0 / 26px 100% no-repeat;
+}
+@media (min-width: 1024px) {
+  .about-rules > li {
+    padding: 3.2vw 12px 5vw 20px;
+    background:
+      linear-gradient(#141722, #141722) 0 0 / 3px 100% no-repeat,
+      repeating-linear-gradient(to right, #141722 0 2px, transparent 2px 10%) 0 0 / 100% 1.6vw no-repeat;
+  }
+}
+@media (min-width: 1280px) {
+  .about-rules > li {
+    padding-left: 32px;
+  }
+}
+
+/* A year of tape: marked by the quarter on phones, by the month where there is room. */
+.about-year {
+  --marks: 4;
+  background:
+    linear-gradient(#141722, #141722) 100% 0 / 3px 62% no-repeat,
+    linear-gradient(to left, transparent calc(100% - 2px), #141722 0) 0 0 / calc(100% / var(--marks)) 24% repeat-x;
+}
+@media (min-width: 640px) {
+  .about-year {
+    --marks: 12;
+  }
+}
+
+/* The seam the care labels are sewn into. */
+.about-seam {
+  background:
+    repeating-linear-gradient(to right, #fff 0 12px, transparent 12px 20px) 0 28% / 100% 2px no-repeat,
+    repeating-linear-gradient(to right, #fff 0 12px, transparent 12px 20px) 0 72% / 100% 2px no-repeat,
+    #2F45C5;
+}
