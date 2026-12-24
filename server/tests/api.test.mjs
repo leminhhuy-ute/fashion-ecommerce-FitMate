@@ -30,6 +30,7 @@ const { app } = await import('../index.mjs');
 const { buildVietQr, crc16, readBankAccount } = await import('../services/payments.mjs');
 const { getRawSqliteConnection, invalidateDbCache } = await import('../data/store.mjs');
 const { buildTryOnParts } = await import('../ai/geminiTryOn.mjs');
+const { figuresAreGrounded } = await import('../ai/salesChatbot.mjs');
 
 let server;
 let baseUrl;
@@ -1830,4 +1831,104 @@ test('AI try-on keeps the chosen person: every photo is labelled and garment nam
   assert.match(parts[0].text, /"Áo Kiểu Len Gân \(Xanh\)"/);
   assert.match(parts[0].text, /"Quần Jeans Ống Thẳng"/);
   assert.match(parts.at(-1).text, /same person, same face, same gender/);
+});
+
+// Plays a conversation the way the chat drawer does and returns the bot's answer to each line.
+async function chat(...lines) {
+  getRawSqliteConnection().exec('DELETE FROM rate_limits');
+  const history = [];
+  const answers = [];
+  for (const message of lines) {
+    const { status, json } = await req('/api/ai/hybrid-chat', { method: 'POST', body: JSON.stringify({ message, history }) });
+    assert.equal(status, 200, message);
+    answers.push(json);
+    history.push({ role: 'user', text: message }, { role: 'assistant', text: json.reply, suggestedProductIds: json.suggestedProducts.map((p) => p.id) });
+  }
+  return answers;
+}
+
+const hasLiveSize = (p, size) => p.variants.some((v) => v.size === size && v.stock > 0);
+
+test('Chatbot shows only products that meet every condition, and asks before dropping one', async () => {
+  const [found] = await chat('Quần jeans nữ size M dưới 700k');
+  assert.ok(found.suggestedProducts.length > 0);
+  for (const p of found.suggestedProducts) {
+    assert.ok(['nu', 'unisex'].includes(p.gender) && p.price <= 700000 && hasLiveSize(p, 'M') && /jean/i.test(p.subCategory), p.name);
+  }
+
+  const [range] = await chat('Áo sơ mi nam từ 300k đến 400k');
+  assert.ok(range.suggestedProducts.length > 0);
+  assert.ok(range.suggestedProducts.every((p) => p.price >= 300000 && p.price <= 400000));
+
+  const [avoid] = await chat('Tìm áo thun nam, không lấy màu trắng, dưới 500k');
+  assert.ok(avoid.suggestedProducts.length > 0 && avoid.suggestedProducts.every((p) => p.color !== 'white'));
+
+  const [plain] = await chat('ao khoac nam mau den size L duoi 700k');
+  assert.ok(plain.suggestedProducts.length > 0);
+  assert.ok(plain.suggestedProducts.every((p) => p.category === 'outerwear' && p.color === 'black' && hasLiveSize(p, 'L')));
+
+  const [noMatch] = await chat('Tìm áo sơ mi nam màu tím');
+  assert.equal(noMatch.suggestedProducts.length, 0);
+  assert.match(noMatch.reply, /chưa tìm thấy.*Bạn muốn/s);
+
+  const [notSold, accepted] = await chat('Shop có áo giữ nhiệt không?', 'có');
+  assert.equal(notSold.suggestedProducts.length, 0);
+  assert.match(notSold.reply, /chưa bán áo giữ nhiệt/);
+  assert.ok(accepted.suggestedProducts.length > 0 && accepted.suggestedProducts.every((p) => p.category === 'outerwear'));
+});
+
+test('Chatbot keeps earlier conditions and changes only what the shopper mentions', async () => {
+  const [, tooCheap, raised] = await chat('Mùa đông thì mặc đồ gì?', 'Áo phao nam size L, dưới 800k nhé.', 'Vậy 900k thì sao?');
+  assert.equal(tooCheap.suggestedProducts.length, 0);
+  assert.ok(raised.suggestedProducts.length > 0);
+  assert.ok(raised.suggestedProducts.every((p) => /phao/i.test(p.name) && p.price <= 900000 && hasLiveSize(p, 'L')));
+  assert.equal(raised.selectedSize, 'L');
+
+  const [first, cheaper] = await chat('Tìm áo polo nam size L dưới 600k', 'rẻ hơn chút');
+  const lowest = Math.min(...first.suggestedProducts.map((p) => p.price));
+  assert.ok(cheaper.suggestedProducts.length > 0);
+  assert.ok(cheaper.suggestedProducts.every((p) => /polo/i.test(p.name) && p.price < lowest && hasLiveSize(p, 'L')));
+
+  const [, forMen] = await chat('Tìm áo khoác nữ dưới 500k', 'À cho nam nhé');
+  assert.ok(forMen.suggestedProducts.length > 0);
+  assert.ok(forMen.suggestedProducts.every((p) => p.category === 'outerwear' && p.gender !== 'nu' && p.price <= 500000));
+
+  const [, shoes] = await chat('Áo thun nam size L', 'Giày thì sao?');
+  assert.ok(shoes.suggestedProducts.length > 0 && shoes.suggestedProducts.every((p) => p.category === 'footwear'));
+  assert.equal(shoes.selectedSize, null);
+});
+
+test('Chatbot sizes from the product chart, asks for missing measurements, and hands odd ones to staff', async () => {
+  const [byHeight] = await chat('Áo khoác phao Frost Shield mình cao 1m75 mặc size nào?');
+  assert.match(byHeight.reply, /cân nặng/);
+  assert.doesNotMatch(byHeight.reply, /Size (S|M|L|XL)\*/);
+
+  const [, answer] = await chat('Áo khoác phao nam Frost Shield', 'Mình cao 1m80 nặng 75kg mặc mẫu này size nào?');
+  assert.match(answer.reply, /Frost Shield.*Size (L|XL)/s);
+
+  const [outside] = await chat('Nam cao 1m95 nặng 110kg mặc áo sơ mi size nào?');
+  assert.match(outside.reply, /chưa dám chốt size.*1900 27 27 37/s);
+});
+
+test('Chatbot gives weather advice first, then a set that suits it, and never invents an offer', async () => {
+  const [advice, set] = await chat('Đi Đà Lạt mặc gì?', 'Xem đồ nam');
+  assert.match(advice.reply, /Đà Lạt lạnh.*nam hay nữ/s);
+  assert.equal(advice.suggestedProducts.length, 0);
+  assert.ok(set.suggestedProducts.some((p) => p.category === 'outerwear'));
+  assert.ok(set.suggestedProducts.every((p) => p.gender !== 'nu' && p.inStock && !/short/i.test(`${p.name} ${p.subCategory}`)));
+
+  const [offer] = await chat('Có mã giảm 50% cho sinh viên không?');
+  assert.match(offer.reply, /không có mã giảm 50%/);
+
+  const [staff] = await chat('Cho mình gặp nhân viên');
+  assert.match(staff.reply, /1900 27 27 37/);
+  const [exchange] = await chat('Áo mua hôm qua đổi trả được không?');
+  assert.deepEqual([exchange.intents, exchange.suggestedProducts.length], [['return_policy'], 0]);
+});
+
+test('A rewritten chatbot answer is refused when it quotes a price or restock the shop never gave', () => {
+  const facts = 'Áo Polo — 350.000đ, ngân sách 600.000đ';
+  assert.equal(figuresAreGrounded('Áo này 350k, hợp ngân sách 600.000đ', facts), true);
+  assert.equal(figuresAreGrounded('Áo này đang giảm còn 299.000đ', facts), false);
+  assert.equal(figuresAreGrounded('Size L sắp về thêm bạn nhé', facts), false);
 });

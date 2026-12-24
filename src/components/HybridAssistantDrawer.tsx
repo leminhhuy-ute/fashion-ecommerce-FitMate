@@ -22,6 +22,9 @@ interface ChatMsg {
   tierLabel?: string;
   suggestedProducts?: any[];
   followUpChips?: string[];
+  /** The size this answer is about; shown on the cards that have it in stock */
+  selectedSize?: string | null;
+  failed?: boolean;
 }
 
 function renderFormattedText(text: string): React.ReactNode {
@@ -142,8 +145,8 @@ export function HybridAssistantDrawer() {
 
     // Build compact multi-turn conversation history BEFORE appending the current user turn
     const historyPayload = messages
-      .filter((m) => m.id !== 'welcome')
-      .slice(-10)
+      .filter((m) => m.id !== 'welcome' && !m.failed)
+      .slice(-40)
       .map((m) => ({
         role: m.role,
         text: m.text,
@@ -169,18 +172,21 @@ export function HybridAssistantDrawer() {
           tierLabel: res.tierLabel,
           suggestedProducts: res.suggestedProducts,
           followUpChips: Array.isArray(res.followUpChips) ? res.followUpChips : [],
+          selectedSize: res.selectedSize || null,
         },
       ]);
       if (res.creditUsed > 0) {
         await refreshProductsAndCloset();
       }
-    } catch (err: any) {
+    } catch {
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          text: err.message || 'Kết nối đang gián đoạn nhẹ, bạn vui lòng thử gửi lại tin nhắn nhé.',
+          text: 'Mình chưa kiểm tra được giá và tồn kho lúc này. Bạn thử gửi lại sau ít phút, hoặc gọi nhân viên qua **1900 27 27 37** (08:30–22:00) nhé.',
+          failed: true,
+          followUpChips: imgToSend ? [] : [displayText],
         },
       ]);
     } finally {
@@ -281,13 +287,17 @@ export function HybridAssistantDrawer() {
                         .filter((v: any) => v.stock > 0)
                         .map((v: any) => v.size)
                         .slice(0, 5);
+                      const chosenSize = m.selectedSize && availSizes.includes(m.selectedSize) ? m.selectedSize : undefined;
+                      const colorOption = fullProd?.colorOptions?.find((o: any) => o.slug === p.colorSlug);
+                      const productUrl = `/product/${p.id}${p.colorSlug ? `?color=${encodeURIComponent(p.colorSlug)}` : ''}`;
                       return (
                         <div
                           key={p.id}
                           className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] p-2.5 space-y-2"
                         >
                           <Link
-                            to={`/product/${p.id}`}
+                            to={productUrl}
+                            state={chosenSize ? { size: chosenSize } : undefined}
                             onClick={() => setAssistantOpen(false)}
                             className="flex items-center gap-2.5 group"
                           >
@@ -319,19 +329,27 @@ export function HybridAssistantDrawer() {
                                 )}
                                 {availSizes.length > 0 && (
                                   <span className="text-[10.5px] font-semibold text-emerald-700">
-                                    Còn: {availSizes.join(', ')}
+                                    {chosenSize ? `Size ${chosenSize}` : `Còn: ${availSizes.join(', ')}`}
                                   </span>
                                 )}
                               </div>
                             </div>
                           </Link>
 
+                          <Link
+                            to={productUrl}
+                            state={chosenSize ? { size: chosenSize } : undefined}
+                            onClick={() => setAssistantOpen(false)}
+                            className="flex items-center justify-center rounded-full bg-[#141722] py-1.5 text-[11.5px] font-bold text-white hover:bg-[#2F45C5]"
+                          >
+                            Xem sản phẩm
+                          </Link>
                           {fullProd?.variants && (
                             <div className="flex gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => addToCart(fullProd, undefined, 1, 'chat-advisor')}
-                                className="flex flex-1 items-center justify-center gap-1 rounded-full bg-[#141722] py-1.5 text-[11.5px] font-bold text-white hover:bg-[#2F45C5] cursor-pointer"
+                                onClick={() => addToCart(fullProd, chosenSize, 1, 'chat-advisor', colorOption)}
+                                className="flex flex-1 items-center justify-center gap-1 rounded-full border border-[#D1D5DB] bg-white py-1.5 text-[11.5px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
                               >
                                 <ShoppingBag className="h-3 w-3" />
                                 Thêm giỏ
