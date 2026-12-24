@@ -1,6 +1,7 @@
 // What the chat knows about FitMate itself: the brand, every tool on the site and how to use it.
 // Each answer describes something a shopper can really do today. When a page changes, change its answer here too.
 
+import { brandStory } from '../data/brandStory.mjs';
 import { affiliateProgram, CLICK_DAYS } from '../services/affiliate.mjs';
 import { canSendEmail } from '../services/mailer.mjs';
 
@@ -21,11 +22,15 @@ function range(products) {
   return `Shop đang có ${kinds.join(', ')} cho nam và nữ, giá từ **${money(Math.min(...prices))}** đến **${money(Math.max(...prices))}**.`;
 }
 
+/** The opening of a milestone, short enough for a chat bubble. */
+const firstSentences = (milestone) => milestone.body.vi.match(/[^.!?]+(?:\.(?=\d)[^.!?]+)*[.!?]+/g).slice(0, 2).join('').trim();
+
 // `ask` is matched against what the shopper typed and its normalised form.
 // `instead` lists the intents this answer takes the place of, so "hủy đơn hàng thế nào" is not met with a request to sign in.
 const TOPICS = [
   {
     key: 'intro',
+    general: true,
     ask: /giới thiệu.{0,20}(fitmate|shop|web|trang|cửa hàng|thương hiệu|dự án|bên (mình|bạn))|(fitmate|shop|web|website|trang này|thương hiệu|bên (mình|bạn)|dự án)( này| mình| bạn)?((?<!slogan.{0,12}) là gì| là shop gì| là web gì| làm gì| chuyên (về )?gì| (có )?bán (những |đồ )?gì| có gì)|(biết|kể|nói).{0,12} về (fitmate|shop|web)/,
     instead: ['store_info', 'product_search'],
     links: [['Câu chuyện FitMate', '/about'], ['Xem sản phẩm', '/shop']],
@@ -280,12 +285,58 @@ const TOPICS = [
   },
   {
     key: 'story',
-    ask: /lịch sử|hình thành|thành lập|ra đời|sáng lập|câu chuyện.{0,15}(fitmate|shop|thương hiệu)|sứ mệnh|tầm nhìn|slogan|khẩu hiệu|châm ngôn/,
+    ask: /lịch sử|hình thành|thành lập|ra đời|câu chuyện.{0,15}(fitmate|shop|thương hiệu)|cột mốc|(quá trình|chặng đường).{0,12}phát triển|có từ (khi nào|bao giờ|năm nào)|kể.{0,10}câu chuyện/,
+    instead: ['store_info', 'product_search', 'collections_new'],
+    links: [['Đọc câu chuyện đầy đủ', '/about']],
+    chips: ['Ai sáng lập FitMate?', 'FitMate làm ra một món đồ thế nào?', 'FitMate có những chức năng gì?'],
+    answer: () => {
+      const told = ['survey', 'market', 'website', 'warehouse', 'studio'].map((id) => brandStory.milestones.find((m) => m.id === id)).filter(Boolean);
+      return `${brandStory.intro.body.vi}\n${told.map((m) => `• **${m.month}/${m.year}, ${m.title.vi}**: ${m.survey ? `trong ${m.survey.asked} người được hỏi, ${m.survey.unworn} người có món mua trên mạng mà chưa mặc lần nào` : firstSentences(m)}`).join('\n')}`;
+    },
+  },
+  {
+    key: 'name',
+    ask: /(tên|chữ) (của )?(fitmate|shop|thương hiệu).{0,12}(nghĩa|là|từ đâu)|fitmate (có )?nghĩa|ý nghĩa.{0,12}(fitmate|tên)|slogan|khẩu hiệu|châm ngôn/,
     instead: ['store_info', 'product_search'],
     links: [['Câu chuyện FitMate', '/about']],
-    chips: ['FitMate có những chức năng gì?', 'Bộ sưu tập có gì?'],
-    answer: () =>
-      'FitMate ra đời từ hai chuyện người mua đồ qua mạng hay gặp: mặc không vừa, hoặc vừa nhưng không biết phối với gì nên để đó. Vì vậy mỗi sản phẩm có bảng số đo, số lượng còn của từng size và gợi ý món mặc cùng; nhận hàng chưa vừa thì đổi size tại nhà. Tinh thần của FitMate là **"Phối đúng gu – Đẹp theo cách bạn"**.',
+    chips: ['FitMate ra đời thế nào?', 'FitMate có những chức năng gì?'],
+    answer: () => 'Khẩu hiệu của FitMate là **"Phối đúng gu – Đẹp theo cách bạn"**. Tên FitMate ghép từ "fit" là vừa vặn và "mate" là bạn: một người bạn giúp bạn mặc vừa.',
+  },
+  {
+    key: 'kol',
+    ask: /(?<!\p{L})(kols?|kocs?|influencer|người nổi tiếng|đại sứ|gương mặt đại diện)(?!\p{L})/u,
+    instead: ['store_info', 'product_search', 'promotions'],
+    links: [['Mở Tiếp thị liên kết', '/affiliate']],
+    chips: ['Tiếp thị liên kết là gì?', 'FitMate ra đời thế nào?'],
+    answer: () => 'FitMate hiện chưa có KOL hay đại sứ thương hiệu. Nếu bạn làm nội dung và muốn giới thiệu đồ FitMate, bạn đăng ký **Tiếp thị liên kết** để lấy link và nhận hoa hồng cho đơn mua qua link.',
+  },
+  {
+    key: 'team',
+    ask: /sáng lập|(chủ|giám đốc|ceo) (của )?(fitmate|shop)|đội ngũ|(bao nhiêu|mấy) (nhân viên|người làm)|(fitmate|shop).{0,10}(lớn không|quy mô)|quy mô/,
+    instead: ['store_info', 'product_search', 'stock_price'],
+    links: [['Gặp đội ngũ FitMate', '/about']],
+    chips: ['FitMate ra đời thế nào?', 'FitMate làm ra một món đồ thế nào?'],
+    answer: () => {
+      const { team, growth, fittingTeam } = brandStory;
+      const now = growth.years.at(-1);
+      return `FitMate hiện có **${now.people} người**, đã giao hơn ${now.orders.toLocaleString('vi-VN')} đơn. Vài người bạn có thể gặp ở trang Giới thiệu:\n${team.people.map((p) => `• **${p.name}**: ${p.role.vi[0].toLowerCase()}${p.role.vi.slice(1)}`).join('\n')}\nNgoài ra có đội mặc thử gồm ${fittingTeam.people.length} nhân viên cao từ ${Math.min(...fittingTeam.people.map((p) => p.heightCm))}cm đến ${Math.max(...fittingTeam.people.map((p) => p.heightCm))}cm.`;
+    },
+  },
+  {
+    key: 'making',
+    ask: /(quy trình|cách).{0,12}(sản xuất|làm ra|may|kiểm tra (hàng|chất lượng))|làm ra (một )?(món|sản phẩm|cái|chiếc)|(chất lượng|kiểm định).{0,15}(thế nào|ra sao|đảm bảo|có tốt|tốt không)|sản xuất (ở đâu|thế nào)|đội mặc thử/,
+    instead: ['store_info', 'product_search', 'material_info'],
+    links: [['Xem cách làm một món đồ', '/about']],
+    chips: ['Vì sao nên mua ở FitMate?', 'Chính sách đổi trả'],
+    answer: () => `Một món đồ FitMate đi qua ${brandStory.making.steps.length} bước trước khi tới tay bạn:\n${brandStory.making.steps.map((step, i) => `${i + 1}. **${step.title.vi}**: ${step.body.vi}`).join('\n')}`,
+  },
+  {
+    key: 'mission',
+    ask: /sứ mệnh|tầm nhìn|giá trị cốt lõi|cam kết (của|với khách)|nguyên tắc|(kế hoạch|dự định|định hướng|tương lai).{0,15}(fitmate|shop|sắp tới|tới)|(fitmate|shop).{0,10}(kế hoạch|dự định|định hướng)/,
+    instead: ['store_info', 'product_search'],
+    links: [['Đọc câu chuyện FitMate', '/about']],
+    chips: ['FitMate ra đời thế nào?', 'Vì sao nên mua ở FitMate?'],
+    answer: () => `${brandStory.rules.body.vi.split('. ')[0]}. Shop giữ ${brandStory.rules.items.length} điều:\n${brandStory.rules.items.map((r) => `• **${r.title.vi}**: ${r.body.vi}`).join('\n')}\nSắp tới: ${brandStory.next.body.vi.split('. ')[0]}.`,
   },
   {
     key: 'care',

@@ -1962,6 +1962,8 @@ test('Chatbot introduces FitMate and explains every tool on the site, with a lin
     ['điểm FitPoint dùng thế nào', /1 điểm trừ \*\*100đ/, '/account'],
     ['làm cộng tác viên cho shop được không', /hoa hồng/i, '/affiliate'],
     ['quên mật khẩu', /Hồ sơ & Đổi mật khẩu/, '/account'],
+    ['lịch sử hình thành của FitMate', /FitMate ra đời.*FitMate Studio/s, '/about'],
+    ['Ai sáng lập FitMate?', /đồng sáng lập/, '/about'],
     ['dự án này do ai làm', /dự án học tập/, '/about'],
   ];
   for (const [question, expected, page] of topics) {
