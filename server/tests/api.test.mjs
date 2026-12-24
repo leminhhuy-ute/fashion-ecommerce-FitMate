@@ -31,6 +31,7 @@ const { buildVietQr, crc16, readBankAccount } = await import('../services/paymen
 const { getRawSqliteConnection, invalidateDbCache } = await import('../data/store.mjs');
 const { buildTryOnParts } = await import('../ai/geminiTryOn.mjs');
 const { figuresAreGrounded } = await import('../ai/salesChatbot.mjs');
+const { emptyRequest, photoRequest } = await import('../ai/chatRequest.mjs');
 
 let server;
 let baseUrl;
@@ -1924,6 +1925,15 @@ test('Chatbot gives weather advice first, then a set that suits it, and never in
   assert.match(staff.reply, /1900 27 27 37/);
   const [exchange] = await chat('Áo mua hôm qua đổi trả được không?');
   assert.deepEqual([exchange.intents, exchange.suggestedProducts.length], [['return_policy'], 0]);
+});
+
+test('A question about a photo filters by what the shopper wants to buy, not by the garment in the photo', () => {
+  const wanted = (text) => photoRequest(text, { ...emptyRequest(), gender: 'nam', maxPrice: 600000 });
+  assert.equal(wanted('áo này phối với quần gì cho nam dưới 600k?').garment.label, 'quần');
+  assert.equal(wanted('món này phối áo nào đi làm?').garment.label, 'áo');
+  assert.equal(wanted('phối với áo này sao cho đẹp').garment, null);
+  assert.equal(wanted('shop có mẫu nào giống ảnh này không?').garment, null);
+  assert.equal(wanted('áo này phối với quần gì').maxPrice, 600000);
 });
 
 test('A rewritten chatbot answer is refused when it quotes a price or restock the shop never gave', () => {

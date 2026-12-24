@@ -499,3 +499,13 @@ export function forOccasion(pool, occasion) {
   const fits = pool.filter((p) => p.occasions?.includes(occasion) && !(occasion === 'di-lam' && casual(p)));
   return fits.length ? fits : pool;
 }
+
+/**
+ * What a question about a photo narrows the shop down to. "Áo này phối với quần gì" is after trousers:
+ * the garment in the photo is only described, so it and its colour are never used as a filter.
+ */
+export function photoRequest(normText, request) {
+  const target = normText.match(/(?:phối|mặc|đi)\s+(?:thêm\s+)?(?:với\s+|cùng\s+|chung\s+)?((?:áo|quần|giày|túi|nón|mũ|phụ kiện)[^,.?!]*)/u)?.[1];
+  const garment = target && !/^\S+(?:\s\S+)?\s(?:này|đó|kia)(?!\p{L})/u.test(target) ? detectGarment(target) : null;
+  return { ...request, garment, colors: [], excludedColors: [] };
+}
