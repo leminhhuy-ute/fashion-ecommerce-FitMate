@@ -410,12 +410,15 @@ const UNACCENTED_WORDS = [
   [/\bduoi\b/g, 'dưới'], [/\btrieu\b/g, 'triệu'], [/\bnghin\b/g, 'nghìn'], [/\bngan\b/g, 'ngàn'],
 ];
 
-function restoreVietnameseAccents(text) {
+export function restoreVietnameseAccents(text) {
   if (/[^\x00-\x7F]/.test(text)) return text;
   return UNACCENTED_WORDS.reduce((acc, [rx, rep]) => acc.replace(rx, rep), text);
 }
 
 function parseBudgetVnd(text) {
+  // "từ 300k đến 400k": the ceiling is the second figure
+  const range = text.match(/\d+(?:[.,]\d+)*\s*(?:k|nghìn|ngàn|triệu|tr|đ)?\s*(?:đến|tới|-|–|~)\s*(\d+(?:[.,]\d+)*\s*(?:k|nghìn|ngàn|triệu|tr|đ)(?!\p{L}).*)/iu);
+  if (range) return parseBudgetVnd(range[1]);
   const mil = text.match(/(\d+(?:[.,]\d+)?)\s*(?:triệu|tr|củ)(?!\p{L})(?:\s*(rưỡi)|\s*(\d{1,3})(?!\d)(?!\s*(?!k(?!\p{L})|nghìn|ngàn|trăm|đ(?!\p{L}))\p{L}))?/iu);
   if (mil) {
     const extra = mil[2] ? 500000 : mil[3] ? parseInt(mil[3], 10) * (mil[3].length === 1 ? 100000 : 1000) : 0;

@@ -9,12 +9,33 @@
 import { getActiveGeminiConfig } from './geminiTryOn.mjs';
 import { availablePaymentLabels, paymentMethodLabel } from '../services/payments.mjs';
 import {
-  parseVietnamesePrompt,
+  restoreVietnameseAccents,
   sqlPreFilterStylistCandidates,
   runAiStylist,
   compareOutfitValue,
-  adviseSize,
 } from './engines.mjs';
+import {
+  ASKS_CHEAPER,
+  ASKS_OTHER_COLOR,
+  applyTurn,
+  describeRequest,
+  detectGarment,
+  emptyRequest,
+  explainNoMatch,
+  findNamedProducts,
+  findProducts,
+  forOccasion,
+  ownColorways,
+  pairingTip,
+  readAssent,
+  readTurn,
+  sizeFor,
+  vnd,
+  sizeFromChart,
+  wearingAdvice,
+  weatherCatalog,
+  whyThisPiece,
+} from './chatRequest.mjs';
 
 // =========================================================================
 // 1. VERIFIED SHOP KNOWLEDGE BASE (Single Source of Truth — Zero Fabrication)
@@ -105,6 +126,7 @@ export function sanitizeProductForChatbot(p) {
     reviewCount: Number(p.reviewCount) || 0,
     soldCount: Number(p.soldCount) || 0,
     image: p.image,
+    colorSlug: p.colorSlug || null,
     variants,
     totalStock,
     inStock: totalStock > 0,
@@ -292,45 +314,61 @@ export function sanitizeAssistantOutput(replyText) {
 // =========================================================================
 // 4. VIETNAMESE SLANG / ABBREVIATION / TYPO NORMALIZER
 // =========================================================================
+// JS \b only knows ASCII letters, so shorthand such as "đc" or "đh" was never expanded.
+const WORD_EDGE = '(?:(?<![\\p{L}\\p{N}])(?=[\\p{L}\\p{N}])|(?<=[\\p{L}\\p{N}])(?![\\p{L}\\p{N}]))';
+
+const QUERY_REPLACEMENTS = [
+  [/\b(ko|khong|hok|k0)\b/g, 'không'],
+  [/\bk\s+(thích|lấy|mặc|màu|có|cần|biết|muốn)\b/g, 'không $1'],
+  [/\b(dc|đc|dk|đk)\b/g, 'được'],
+  [/\b(sz)\b/g, 'size'],
+  [/\b(sp)\b/g, 'sản phẩm'],
+  [/\b(bnh|bn|nhiu|bao nhiu)\b/g, 'bao nhiêu'],
+  [/\b(sm|so mi|sơ mị|somi)\b/g, 'sơ mi'],
+  [/\b(ak|ao khoac|áo khoát|khoat)\b/g, 'áo khoác'],
+  [/\b(ao thun|áo thunn|ao phong|áo phông)\b/g, 'áo thun'],
+  [/\b(ao polo|pô lô)\b/g, 'áo polo'],
+  [/\b(q\.?\s*tây|quan tay|quan au|quần tây)\b/g, 'quần âu'],
+  [/\b(q\.?\s*jean|quan jean|quân jean|quan bo|quần bò)\b/g, 'quần jeans'],
+  [/\b(q\.?\s*kaki|quan kaki)\b/g, 'quần kaki'],
+  [/\b(q\.?\s*short|quan short|quần sọt|sooc)\b/g, 'quần short'],
+  [/\b(đh|don hang|đơn hang)\b/g, 'đơn hàng'],
+  [/\b(doi tra|đổi trã|doi size|đổi sai)\b/g, 'đổi trả đổi size'],
+  [/\b(van chuyen|giao hang|phi ship|phí sip)\b/g, 'vận chuyển phí ship'],
+  [/\b(thanh toan|chuyen khoan|\bck\b)\b/g, 'thanh toán chuyển khoản'],
+  [/\b(chat lieu|vai gi|vải j|vãi gì)\b/g, 'chất liệu'],
+  [/\b(ton kho|tôn kho|con hang|còn hang)\b/g, 'tồn kho còn hàng'],
+  [/\b(khuyen mai|\bkm\b|giam gia|ma giam|mã giảm)\b/g, 'khuyến mãi voucher'],
+  [/\b(bst|bo suu tap|hang moi|hàng mới)\b/g, 'bộ sưu tập hàng mới'],
+  [/\b(so sanh|\bss\b|khac gi|khác nhau|nên chọn cái nào|cái nào hơn)\b/g, 'so sánh'],
+  [/\b(bao hanh|bảo hanh)\b/g, 'bảo hành'],
+  [/\b(cua hang|showroom|dia chi|địa chỉ|giờ mở cửa|mấy giờ)\b/g, 'cửa hàng địa chỉ giờ hoạt động'],
+  [/\b(tu van|tư vân)\b/g, 'tư vấn'],
+  [/\b(phoi do|phối dô)\b/g, 'phối đồ'],
+  [/\b(di hoc)\b/g, 'đi học'],
+  [/\b(di lam|cong so)\b/g, 'đi làm công sở'],
+  [/\b(di choi|dao pho)\b/g, 'đi chơi'],
+  [/\b(hen ho)\b/g, 'hẹn hò'],
+  [/\b(du tiec|su kien|đi tiệc)\b/g, 'sự kiện'],
+  [/\b(di bien)\b/g, 'đi biển'],
+  [/\b(da lat)\b/g, 'đà lạt'],
+  [/\b(mua dong)\b/g, 'mùa đông'],
+  [/\b(mua he)\b/g, 'mùa hè'],
+  [/\b(troi nong)\b/g, 'trời nóng'],
+  [/\b(mac gi)\b/g, 'mặc gì'],
+  [/\b([aá]o phao)\b/g, 'áo phao'],
+  [/\b(re hon)\b/g, 'rẻ hơn'],
+  [/\b(doi sang)\b/g, 'đổi sang'],
+  [/\b(nhan vien)\b/g, 'nhân viên'],
+].map(([rx, rep]) => [new RegExp(rx.source.replace(/\\b/g, WORD_EDGE), 'giu'), rep]);
+
 export function normalizeVietnameseQuery(rawText = '') {
-  let s = String(rawText || '').trim().toLowerCase();
-  const replacements = [
-    [/\b(ko|khong|hok|k0)\b/g, 'không'],
-    [/\bk\s+(thích|lấy|mặc|màu|có|cần|biết|muốn)\b/g, 'không $1'],
-    [/\b(dc|đc|dk|đk)\b/g, 'được'],
-    [/\b(sz)\b/g, 'size'],
-    [/\b(sp)\b/g, 'sản phẩm'],
-    [/\b(bnh|bn|nhiu|bao nhiu)\b/g, 'bao nhiêu'],
-    [/\b(sm|so mi|sơ mị|somi)\b/g, 'sơ mi'],
-    [/\b(ak|ao khoac|áo khoát|khoat)\b/g, 'áo khoác'],
-    [/\b(ao thun|áo thunn|ao phong|áo phông)\b/g, 'áo thun'],
-    [/\b(ao polo|pô lô)\b/g, 'áo polo'],
-    [/\b(q\.?\s*tây|quan tay|quan au|quần tây)\b/g, 'quần âu'],
-    [/\b(q\.?\s*jean|quan jean|quân jean|quan bo|quần bò)\b/g, 'quần jeans'],
-    [/\b(q\.?\s*kaki|quan kaki)\b/g, 'quần kaki'],
-    [/\b(q\.?\s*short|quan short|quần sọt|sooc)\b/g, 'quần short'],
-    [/\b(đh|don hang|đơn hang)\b/g, 'đơn hàng'],
-    [/\b(doi tra|đổi trã|doi size|đổi sai)\b/g, 'đổi trả đổi size'],
-    [/\b(van chuyen|giao hang|phi ship|phí sip)\b/g, 'vận chuyển phí ship'],
-    [/\b(thanh toan|chuyen khoan|\bck\b)\b/g, 'thanh toán chuyển khoản'],
-    [/\b(chat lieu|vai gi|vải j|vãi gì)\b/g, 'chất liệu'],
-    [/\b(ton kho|tôn kho|con hang|còn hang)\b/g, 'tồn kho còn hàng'],
-    [/\b(khuyen mai|\bkm\b|giam gia|ma giam|mã giảm)\b/g, 'khuyến mãi voucher'],
-    [/\b(bst|bo suu tap|hang moi|hàng mới)\b/g, 'bộ sưu tập hàng mới'],
-    [/\b(so sanh|\bss\b|khac gi|khác nhau|nên chọn cái nào|cái nào hơn)\b/g, 'so sánh'],
-    [/\b(bao hanh|bảo hanh)\b/g, 'bảo hành'],
-    [/\b(cua hang|showroom|dia chi|địa chỉ|giờ mở cửa|mấy giờ)\b/g, 'cửa hàng địa chỉ giờ hoạt động'],
-    [/\b(tu van|tư vân)\b/g, 'tư vấn'],
-    [/\b(phoi do|phối dô)\b/g, 'phối đồ'],
-    [/\b(di hoc)\b/g, 'đi học'],
-    [/\b(di lam|cong so)\b/g, 'đi làm công sở'],
-    [/\b(di choi|dao pho)\b/g, 'đi chơi'],
-    [/\b(hen ho)\b/g, 'hẹn hò'],
-    [/\b(du tiec|su kien|đi tiệc)\b/g, 'sự kiện'],
-    [/\b(di bien|mùa hè)\b/g, 'đi biển mùa hè'],
-    [/\b(da lat|trời lạnh|mùa đông)\b/g, 'đà lạt trời lạnh'],
-  ];
-  for (const [rx, rep] of replacements) {
+  const typed = String(rawText || '').normalize('NFC').trim().toLowerCase();
+  const unaccented = !/[^\x00-\x7F]/.test(typed);
+  // Accents go back first: once one word has them, the rest of the message no longer looks unaccented
+  let s = restoreVietnameseAccents(typed);
+  if (unaccented) s = s.replace(/\bao\b/g, 'áo').replace(/\bquan\b(?!\s*\d)/g, 'quần');
+  for (const [rx, rep] of QUERY_REPLACEMENTS) {
     s = s.replace(rx, rep);
   }
   return s.replace(/\s+/g, ' ').trim();
@@ -339,43 +377,37 @@ export function normalizeVietnameseQuery(rawText = '') {
 // =========================================================================
 // 5. MULTI-TURN CONVERSATION MEMORY & CONTEXT EXTRACTION
 // =========================================================================
-function extractSessionMemory(history = [], profile = null, closet = [], sanitizedProducts = []) {
-  const mem = {
-    turnCount: 0,
-    gender: 'all',
-    budget: null,
-    occasion: null,
-    style: null,
-    colors: [],
-    excludedColors: [],
-    weatherMode: null,
-    bodyMetrics: profile?.measurements ? { ...profile.measurements } : null,
-    lastProductIds: [],
-    lastProducts: [],
-  };
+function extractSessionMemory(history = [], closet = [], sanitizedProducts = []) {
+  const mem = { turnCount: 0, request: emptyRequest(), lastProductIds: [], lastProducts: [] };
+  const priceOf = (id) => sanitizedProducts.find((p) => p.id === id)?.price;
+  let askedCheaper = false;
+  let lastReply = '';
 
-  const safeHist = Array.isArray(history) ? history.slice(-12) : [];
-  for (const turn of safeHist) {
+  for (const turn of Array.isArray(history) ? history : []) {
     if (!turn || typeof turn !== 'object') continue;
     if (turn.role === 'user') {
       mem.turnCount += 1;
-      const norm = normalizeVietnameseQuery(turn.text || '');
-      const p = parseVietnamesePrompt(norm, null, closet);
-      if (p.detected?.gender) mem.gender = p.detected.gender;
-      if (p.detected?.budget) mem.budget = p.detected.budget;
-      if (p.detected?.occasion) mem.occasion = p.detected.occasion;
-      if (p.detected?.style) mem.style = p.detected.style;
-      if (p.colors?.length) mem.colors = p.colors;
-      if (p.excludedColors?.length) mem.excludedColors = [...new Set([...mem.excludedColors, ...p.excludedColors])];
-      if (p.weatherMode) mem.weatherMode = p.weatherMode;
-      if (p.bodyMetrics) mem.bodyMetrics = p.bodyMetrics;
+      const text = readAssent(turn.text || '', lastReply);
+      const said = readTurn(String(text), normalizeVietnameseQuery(text), closet);
+      mem.request = applyTurn(mem.request, said);
+      askedCheaper = said.asksCheaper;
     } else if (turn.role === 'assistant') {
+      lastReply = String(turn.text || '');
       const ids = Array.isArray(turn.suggestedProductIds)
         ? turn.suggestedProductIds
         : Array.isArray(turn.suggestedProducts)
         ? turn.suggestedProducts.map((x) => x?.id).filter(Boolean)
         : [];
       if (ids.length > 0) {
+        // After "rẻ hơn" was answered with cheaper products, later answers must not climb back up
+        const before = mem.lastProductIds.map(priceOf).filter(Boolean);
+        const now = ids.map(priceOf).filter(Boolean);
+        const outfit = mem.request.mode === 'outfit';
+        const limit = outfit ? before.reduce((s, x) => s + x, 0) : Math.min(...before);
+        const reached = outfit ? now.reduce((s, x) => s + x, 0) : Math.max(...now);
+        if (askedCheaper && before.length && now.length && reached < limit) {
+          mem.request = { ...mem.request, [outfit ? 'outfitMax' : 'maxPrice']: limit - 1 };
+        }
         mem.lastProductIds = ids;
       }
     }
@@ -384,12 +416,14 @@ function extractSessionMemory(history = [], profile = null, closet = [], sanitiz
   mem.lastProducts = mem.lastProductIds
     .map((id) => sanitizedProducts.find((p) => p.id === id))
     .filter(Boolean);
+  mem.lastReply = lastReply;
 
   return mem;
 }
 
 /**
- * Resolves contextual references like "mẫu đầu tiên", "cái thứ 2", "mẫu này", "cái đó", "2 mẫu trên"
+ * Resolves contextual references like "mẫu đầu tiên", "cái thứ 2", "mẫu này", "cái đó", "2 mẫu trên",
+ * a SKU, or a product called by its own name. A description such as "áo đen" is a search, not a reference.
  */
 function resolveReferencedProducts(normText, allSanitizedProducts, memory) {
   // 1. Direct SKU or ID mention
@@ -413,38 +447,25 @@ function resolveReferencedProducts(normText, allSanitizedProducts, memory) {
     if (/(mẫu thứ 3|cái thứ 3|mẫu số 3|cái số 3|mẫu 3|thứ ba)/.test(normText) && last[2]) {
       return [last[2]];
     }
-    if (/(mẫu này|cái này|áo này|quần này|giày này|đôi này|mẫu đó|cái đó|mẫu trên|nó\b)/.test(normText)) {
+    if (/(mẫu này|cái này|áo này|quần này|giày này|đôi này|mẫu đó|cái đó|mẫu trên|nó(?!\p{L}))/u.test(normText)) {
       return [last[0]];
     }
   }
 
-  // 3. Fuzzy name token matching against catalog
-  const stopWords = new Set(['còn', 'hàng', 'size', 'giá', 'bao', 'nhiêu', 'tồn', 'kho', 'chất', 'liệu', 'vải', 'của', 'shop', 'cho', 'mình', 'hỏi', 'xem', 'mẫu', 'không', 'với', 'và', 'này', 'nào', 'đẹp', 'mua', 'tìm', 'so', 'sánh']);
-  const tokens = normText
-    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 2 && !stopWords.has(w));
-  if (tokens.length === 0) return [];
+  // 3. The product's own name ("Frost Shield", "Impulse")
+  const garment = detectGarment(normText);
+  const byName = findNamedProducts(normText, allSanitizedProducts, garment);
+  if (byName.length || garment || last.length !== 1) return byName;
 
-  const scored = allSanitizedProducts
-    .map((p) => {
-      const hay = `${p.name} ${p.brand} ${p.subCategory} ${p.colorLabel} ${p.material}`.toLowerCase();
-      let score = 0;
-      for (const tk of tokens) {
-        if (hay.includes(tk)) score += tk.length >= 4 ? 3 : 2;
-      }
-      return { p, score };
-    })
-    .filter((x) => x.score >= 4)
-    .sort((a, b) => b.score - a.score || b.p.soldCount - a.p.soldCount);
-
-  return scored.slice(0, 3).map((x) => x.p);
+  // 4. "còn size XL không?" with a single product on screen is about that product
+  const aboutIt = /(?<!\p{L})(còn|có size|giá|chất liệu|vải|co giãn)(?!\p{L})/u.test(normText) && !/(mẫu|loại|kiểu|gì) (nào )?khác|hơn|cũng được/.test(normText);
+  return aboutIt ? last : byName;
 }
 
 // =========================================================================
 // 6. MULTI-INTENT DETECTION & LIVE SQLITE DATA RETRIEVAL
 // =========================================================================
-function detectIntents(rawText, normText, parsedNow, memory) {
+function detectIntents(rawText, normText, turn, memory, referencedProducts) {
   const intents = new Set();
 
   if (/(fm-\d{6}-\d{3}|đơn hàng|tra đơn|tra cứu đơn|giao tới đâu|mã đơn|tình trạng đơn)/i.test(rawText) || /(đơn hàng|tra đơn|mã đơn)/.test(normText)) {
@@ -465,7 +486,7 @@ function detectIntents(rawText, normText, parsedNow, memory) {
   if (/(thanh toán|chuyển khoản|vnpay|momo|\bcod\b|vietqr|trả tiền)/.test(normText)) {
     intents.add('payment_policy');
   }
-  if (/(cửa hàng|địa chỉ|chi nhánh|showroom|ngoài tiệm|có tiệm|giờ hoạt động|mở cửa|hotline|liên hệ|cskh|số điện thoại shop)/.test(normText)) {
+  if (/(cửa hàng|địa chỉ|chi nhánh|showroom|ngoài tiệm|có tiệm|giờ hoạt động|mở cửa|hotline|liên hệ|cskh|số điện thoại shop|nhân viên|tư vấn viên|người thật|khiếu nại)/.test(normText)) {
     intents.add('store_info');
   }
   if (/(bộ sưu tập|hàng mới|mẫu mới|essentials|smart|urban|atelier|move|mới về)/.test(normText) && !/(tìm áo|tìm quần|phối đồ)/.test(normText)) {
@@ -474,175 +495,133 @@ function detectIntents(rawText, normText, parsedNow, memory) {
   if (/(chất liệu|vải gì|thành phần vải|có mát không|có nhăn không|co giãn)/.test(normText)) {
     intents.add('material_info');
   }
-  if (
-    parsedNow.bodyMetrics ||
-    /(chọn size|tư vấn size|mặc size|size nào|bảng size|cao\s*1m|nặng\s*\d{2})/i.test(normText)
-  ) {
-    intents.add('size_advice');
-  }
-  if (/(tồn kho|còn hàng|còn size|còn không|giá bao nhiêu|giá nhiêu|còn màu khác|rẻ hơn)/.test(normText)) {
-    intents.add('stock_price');
-  }
-  if (/(phối đồ|phối với|mặc với|mặc cùng|mix đồ|gợi ý set|lên set|mặc gì đi|lịch mặc|outfit)/.test(normText)) {
-    intents.add('outfit_styling');
-  }
-  if (
-    /(tìm|có bán|cho xem|gợi ý|mua|muốn xem|áo|quần|giày|sneaker|balo|túi|đầm|váy|polo|sơ mi|jeans|kaki|khoác|hoodie|cardigan|blazer|short)/.test(normText) &&
-    !intents.has('compare_products')
-  ) {
-    // Only treat as product search if user isn't strictly asking only policy/order/stock on a referenced item
-    const pureFollowUpStock =
-      intents.has('stock_price') &&
-      /(mẫu này|cái này|mẫu đầu|cái thứ|mẫu số|còn size|giá bao nhiêu)/.test(normText) &&
-      !/(tìm|mua|gợi ý|mẫu nào|còn màu khác|rẻ hơn)/.test(normText);
-    if (!pureFollowUpStock && !intents.has('outfit_styling')) {
-      intents.add('product_search');
-    }
-  }
+  // The shopper was asked for a size detail and answers with just that: "Frost Shield", "65kg"
+  const answersSizeQuestion = memory.request.mode === 'size' && !turn.asksOutfit && !turn.price && !turn.colors.length &&
+    (referencedProducts.length > 0 || (turn.garment && !/(tìm|mua|xem)/.test(normText)));
+  const dressing = memory.request.mode === 'outfit' && !turn.garment && !referencedProducts.length;
+  if (turn.asksSize || (turn.givesBody && !dressing) || answersSizeQuestion) intents.add('size_advice');
 
-  // Follow-up continuation when user adds only a constraint ("dưới 400k thôi", "màu trắng đi", "cho nữ", "tránh màu đen")
-  if (
-    intents.size === 0 &&
-    memory.turnCount > 0 &&
-    (parsedNow.detected?.budget || parsedNow.detected?.gender || parsedNow.colors?.length || parsedNow.excludedColors?.length || parsedNow.detected?.occasion || parsedNow.detected?.style)
-  ) {
+  // "Áo mua hôm qua đổi trả được không?" is not shopping, so a bare "mua" or "cần" needs more to go with it
+  const asksForGoods =
+    /(tìm|có bán|cho xem|cho mình xem|gợi ý|muốn mua|cần mua|muốn xem|kiếm|xem mẫu|xem đồ)/.test(normText) ||
+    (/(?<!\p{L})(mua|cần)(?!\p{L})/u.test(normText) &&
+      !/(đã|vừa|mới) mua|mua (hôm|tuần|tháng|rồi)/.test(normText) &&
+      (!intents.size || Boolean(turn.gender || turn.price || turn.colors.length || turn.size)));
+  const brand = /(?<!\p{L})(essentials|smart|urban|atelier|move)(?!\p{L})/u.exec(normText)?.[1] || null;
+  if (brand && asksForGoods) {
+    intents.delete('collections_new');
     intents.add('product_search');
   }
 
-  return [...intents];
+  const asksStock = /(tồn kho|còn hàng|còn size|còn không|giá bao nhiêu|giá nhiêu|giá sao|bao nhiêu tiền)/.test(normText);
+  const asksChange = turn.asksCheaper || ASKS_OTHER_COLOR.test(normText);
+  if (referencedProducts.length > 0 && (asksStock || (!intents.size && !turn.asksOutfit && !turn.asksWhatToWear && !asksChange))) intents.add('stock_price');
+  // Several products on screen that are not one kind of garment: answer for each of them
+  if (!referencedProducts.length && asksStock && !asksChange && memory.lastProducts.length > 1 && !turn.garment && !memory.request.garment) intents.add('stock_price');
+  if (asksChange) intents.add(turn.asksCheaper && dressing ? 'outfit_styling' : 'product_search');
+  if (dressing && !intents.size && !brand && (asksForGoods || turn.givesBody)) intents.add('outfit_styling');
+  if ((turn.asksOutfit || turn.asksWhatToWear) && !intents.has('size_advice')) intents.add('outfit_styling');
+
+  const answered = intents.has('stock_price') || intents.has('material_info') || intents.has('outfit_styling') || intents.has('compare_products');
+  if (turn.garment && !answered && (intents.size === 0 || asksForGoods)) intents.add('product_search');
+  if (asksForGoods && intents.size === 0 && (turn.gender || turn.price || turn.colors.length)) intents.add('product_search');
+
+  // The shopper only changes or adds one condition: "dưới 400k thôi", "màu trắng đi", "cho nữ", "size M thì sao"
+  if (intents.size === 0) {
+    const situation = turn.occasion || turn.weather || turn.rain;
+    const condition = turn.price || turn.gender || turn.size || turn.colors.length || turn.excludedColors.length || turn.anyPrice || turn.anyColor || turn.anySize;
+    if (situation || (condition && memory.request.mode === 'outfit')) intents.add('outfit_styling');
+    else if (memory.turnCount > 0 && (condition || turn.style)) intents.add('product_search');
+    else if (turn.colors.length || turn.price) intents.add('product_search');
+  }
+
+  return { intents: [...intents], brand };
 }
 
-function searchCatalogProducts(sanitizedCatalog, normText, mergedIntent, memory, rawCatalog, closet, profile) {
-  const isCheaperFollowUp = /(rẻ hơn|thấp hơn|mềm hơn|tiết kiệm hơn)/.test(normText) && memory.lastProducts?.[0];
-  const isOtherColorFollowUp = /(màu khác|còn màu nào|đổi màu)/.test(normText) && memory.lastProducts?.[0];
+// Nike, Zara... are not sold here, and the shopper should hear that plainly
+const OTHER_BRANDS = /(?<![\p{L}\p{N}])(nike|adidas|gucci|louis vuitton|lv|zara|uniqlo|h&m|chanel|dior|puma|balenciaga|hermes|ysl)(?![\p{L}\p{N}])/iu;
 
-  if (isOtherColorFollowUp) {
-    const ref = memory.lastProducts[0];
-    const alts = sanitizedCatalog
-      .filter((p) => p.inStock && p.id !== ref.id && p.subCategory === ref.subCategory && p.color !== ref.color)
-      .filter((p) => mergedIntent.gender === 'all' || p.gender === mergedIntent.gender || p.gender === 'unisex')
-      .filter((p) => !(mergedIntent.excludedColors || []).includes(p.color))
-      .sort((a, b) => b.soldCount - a.soldCount)
-      .slice(0, 3);
-    return { products: alts, mode: 'other_colors', refProduct: ref };
+function searchCatalogProducts(rawCatalog, normText, request, memory, referencedProducts, closet, profile) {
+  const otherBrand = normText.match(OTHER_BRANDS);
+  if (otherBrand) return { products: [], mode: 'unavailable_external_brand', externalBrand: otherBrand[1].toUpperCase() };
+
+  const shown = memory.lastProducts;
+  const reference = referencedProducts[0] || shown[0] || null;
+
+  // With no garment asked for yet, "màu khác" and "rẻ hơn" are about the kind of product on screen
+  const kindOf = (p) => detectGarment(`${p.name} ${p.subCategory}`.toLowerCase()) || { label: 'mẫu', test: (x) => x.category === p.category };
+
+  if (ASKS_OTHER_COLOR.test(normText) && !request.colorsNow && reference) {
+    const raw = rawCatalog.find((p) => p.id === reference.id);
+    const seen = memory.request.colors.length ? memory.request.colors : [reference.color];
+    const elsewhere = { ...request, garment: request.garment || kindOf(reference), colors: [], excludedColors: [...new Set([...request.excludedColors, ...seen])] };
+    const size = sizeFor(elsewhere);
+    const own = (raw ? ownColorways(raw) : [])
+      .map((c) => ({ label: c.label, sizes: c.variants.filter((v) => v.stock > 0).map((v) => v.size) }))
+      .filter((c) => c.sizes.length)
+      .map((c) => (size && !c.sizes.includes(size) && !c.sizes.includes('Free') ? `${c.label} (chỉ còn size ${c.sizes.join(', ')})` : c.label));
+    const products = rankProducts(findProducts(rawCatalog, elsewhere), rawCatalog, request, closet, profile)
+      .sort((a, b) => Number(b.id === reference.id) - Number(a.id === reference.id));
+    return { products: products.slice(0, 3), totalMatches: products.length, mode: 'other_colors', asked: { ...elsewhere, excludedColors: request.excludedColors }, refProduct: reference, ownColors: own };
   }
 
-  const effectiveBudget = isCheaperFollowUp
-    ? Math.max(150000, memory.lastProducts[0].price - 1)
-    : mergedIntent.budget || 3000000;
-
-  // Check if user requested a specific size (e.g. "còn size L", "size 41", "size XL")
-  const sizeMatch = normText.match(/size\s*(xs|s|m|l|xl|xxl|2xl|3xl|4xl|3[6-9]|4[0-5])\b/i);
-  const requestedSize = sizeMatch ? sizeMatch[1].toUpperCase() : null;
-
-  // Detect brand / collection filter
-  let brandFilter = null;
-  if (/\bessentials\b/.test(normText)) brandFilter = 'essentials';
-  else if (/\bsmart\b/.test(normText)) brandFilter = 'smart';
-  else if (/\burban\b/.test(normText)) brandFilter = 'urban';
-  else if (/\batelier\b/.test(normText)) brandFilter = 'atelier';
-  else if (/\bmove\b/.test(normText)) brandFilter = 'move';
-
-  // Detect unavailable external brand (e.g. Nike, Gucci, Zara, Uniqlo) so chatbot is honest!
-  const externalBrandMatch = normText.match(/\b(nike|adidas|gucci|louis vuitton|lv|zara|uniqlo|h&m|chanel|dior|puma|balenciaga|hermes|ysl)\b/i);
-  if (externalBrandMatch) {
-    return {
-      products: [],
-      mode: 'unavailable_external_brand',
-      externalBrand: externalBrandMatch[1].toUpperCase(),
-      requestedSize,
-    };
+  if (ASKS_CHEAPER.test(normText) && shown.length) {
+    const lowest = Math.min(...shown.map((p) => p.price));
+    const kept = request.garment ? request : { ...request, garment: kindOf(shown[0]) };
+    const cheaper = findProducts(rawCatalog, { ...kept, maxPrice: lowest - 1 }).sort((a, b) => b.price - a.price);
+    if (cheaper.length) return { products: cheaper.slice(0, 3), totalMatches: cheaper.length, mode: 'cheaper', asked: kept, below: lowest };
+    const cheapest = findProducts(rawCatalog, kept).sort((a, b) => a.price - b.price).slice(0, 1);
+    return { products: cheapest, totalMatches: cheapest.length, mode: 'already_cheapest', asked: kept };
   }
 
-  // Use existing Stage-1 SQL pre-filter scoring on rawCatalog then map back to sanitized DTOs
-  const stage1 = sqlPreFilterStylistCandidates(
+  let pool = findProducts(rawCatalog, request);
+  if (request.occasionNow) pool = forOccasion(pool, request.occasionNow);
+  if (/(sale|giảm giá|đang giảm|ưu đãi|xả)/.test(normText)) {
+    const onSale = pool.filter((p) => p.originalPrice > p.price);
+    if (onSale.length > 0) pool = onSale;
+  }
+  pool = /tăng ngân sách/.test(normText)
+    ? pool.sort((a, b) => a.price - b.price)
+    : rankProducts(pool, rawCatalog, request, closet, profile);
+  return { products: pool.slice(0, 3), totalMatches: pool.length, mode: 'search' };
+}
+
+function rankProducts(pool, rawCatalog, request, closet, profile) {
+  const { scoreMap } = sqlPreFilterStylistCandidates(
     rawCatalog,
     {
-      budget: effectiveBudget,
-      occasion: mergedIntent.occasion || 'di-choi',
-      style: mergedIntent.style || 'minimalist',
-      gender: mergedIntent.gender || 'all',
-      colors: mergedIntent.colors || [],
-      excludedColors: mergedIntent.excludedColors || [],
-      preferredSubCategories: mergedIntent.preferredSubCategories || [],
-      weatherMode: mergedIntent.weatherMode || null,
-      bodyMetrics: mergedIntent.bodyMetrics || null,
+      budget: request.maxPrice || 3000000,
+      occasion: request.occasion || 'di-choi',
+      style: request.style || 'minimalist',
+      gender: request.gender,
+      colors: request.colors,
+      excludedColors: request.excludedColors,
+      preferredSubCategories: [],
+      weatherMode: request.weather,
+      bodyMetrics: null,
     },
     [],
     closet,
     profile
   );
-
-  // Apply strict subCategory / brand / requestedSize / category filters over workingPool
-  const catKeywords = [
-    { rx: /áo polo|\bpolo\b/, test: (p) => p.subCategory.toLowerCase().includes('polo') },
-    { rx: /sơ mi/, test: (p) => p.subCategory.toLowerCase().includes('sơ mi') },
-    { rx: /áo kiểu|blouse|đầm|váy/, test: (p) => /(kiểu|đầm|váy|blouse)/.test(`${p.subCategory} ${p.name}`.toLowerCase()) },
-    { rx: /áo thun/, test: (p) => p.subCategory.toLowerCase().includes('thun') },
-    { rx: /áo khoác|hoodie|bomber|blazer|cardigan|sweater/, test: (p) => p.category === 'outerwear' || /(khoác|hoodie|bomber|blazer|cardigan|sweater)/.test(p.name.toLowerCase()) },
-    { rx: /quần jeans|jeans|denim/, test: (p) => p.subCategory.toLowerCase().includes('jean') || p.name.toLowerCase().includes('jean') },
-    { rx: /quần âu|smart pants/, test: (p) => /(âu|tây|smart pants|ống suông)/.test(`${p.subCategory} ${p.name}`.toLowerCase()) },
-    { rx: /quần kaki|chinos/, test: (p) => /(kaki|chinos)/.test(`${p.subCategory} ${p.name}`.toLowerCase()) },
-    { rx: /quần short/, test: (p) => p.subCategory.toLowerCase().includes('short') || p.name.toLowerCase().includes('short') },
-    { rx: /\bquần\b/, test: (p) => p.category === 'bottom' },
-    { rx: /giày|sneaker|loafer/, test: (p) => p.category === 'footwear' },
-    { rx: /balo|túi|mũ|nón|phụ kiện/, test: (p) => p.category === 'accessory' },
-    { rx: /\báo\b/, test: (p) => p.category === 'top' || p.category === 'outerwear' },
-  ];
-
-  // Pick the most specific category matcher (first matching specific one)
-  const matchedCat = catKeywords.find((k) => k.rx.test(normText));
-  const wantsSale = /(sale|giảm giá|đang giảm|ưu đãi|xả)/.test(normText);
-
-  let pool = sanitizedCatalog.filter((p) => p.inStock && p.price <= effectiveBudget);
-  if (mergedIntent.gender === 'nam' || mergedIntent.gender === 'nu') {
-    pool = pool.filter((p) => p.gender === mergedIntent.gender || p.gender === 'unisex');
-  }
-  if ((mergedIntent.excludedColors || []).length > 0) {
-    pool = pool.filter((p) => !mergedIntent.excludedColors.includes(p.color));
-  }
-  if (brandFilter) {
-    pool = pool.filter((p) => p.brand.toLowerCase().includes(brandFilter));
-  }
-  if (matchedCat) {
-    pool = pool.filter(matchedCat.test);
-  } else if (isCheaperFollowUp && memory.lastProducts?.[0]) {
-    pool = pool.filter((p) => p.category === memory.lastProducts[0].category);
-  }
-  if (wantsSale) {
-    const saleOnly = pool.filter((p) => p.originalPrice > p.price);
-    if (saleOnly.length > 0) pool = saleOnly;
-  }
-  if (requestedSize) {
-    pool = pool.filter((p) => p.variants.some((v) => v.size.toUpperCase() === requestedSize && v.stock > 0));
-  }
-  if ((mergedIntent.colors || []).length > 0) {
-    const colorExact = pool.filter((p) => mergedIntent.colors.includes(p.color));
-    if (colorExact.length > 0) pool = colorExact;
-  }
-
-  // Sort by Stage-1 relevance score (prefers fit & value, NOT blindly expensive items!)
-  pool.sort((a, b) => {
-    const sA = stage1.scoreMap.get(a.id) || 80;
-    const sB = stage1.scoreMap.get(b.id) || 80;
-    if (isCheaperFollowUp) return a.price - b.price || sB - sA;
-    const gA = mergedIntent.gender !== 'all' && a.gender === mergedIntent.gender ? 6 : 0;
-    const gB = mergedIntent.gender !== 'all' && b.gender === mergedIntent.gender ? 6 : 0;
-    return (sB + gB) - (sA + gA) || b.rating - a.rating;
-  });
-
-  return {
-    products: pool.slice(0, 3),
-    totalMatches: pool.length,
-    effectiveBudget,
-    requestedSize,
-    mode: isCheaperFollowUp ? 'cheaper' : 'search',
-  };
+  const score = (p) => (scoreMap.get(p.id) || 80) + (request.gender !== 'all' && p.gender === request.gender ? 6 : 0);
+  return [...pool].sort((a, b) => score(b) - score(a) || b.rating - a.rating);
 }
 
 // =========================================================================
 // 7. GROUNDED GEMINI 2.5 FLASH SYNTHESIS (Multi-Turn + Hardened RAG Context)
 // =========================================================================
+/** Every amount of money in the answer must come from shop data or from the shopper; restock promises never do. */
+export function figuresAreGrounded(reply, source) {
+  if (/(sắp về|đang về|về thêm hàng|sẽ về)/i.test(reply)) return false;
+  const amounts = (text) =>
+    [...String(text).matchAll(/(\d{1,3}(?:[.,]\d{3})+|\d{5,8})|(?<![\d.,])(\d{2,4})\s*(?:k|nghìn|ngàn)(?!\p{L})/giu)].map((m) =>
+      m[1] ? Number(m[1].replace(/[.,]/g, '')) : Number(m[2]) * 1000
+    );
+  const known = new Set(amounts(source));
+  return amounts(reply).every((n) => known.has(n));
+}
+
 async function synthesizeWithGemini({
   rawMessage,
   history,
@@ -650,6 +629,7 @@ async function synthesizeWithGemini({
   turnCount,
   imageDataUrl,
   allowedProducts,
+  groundedText = '',
 }) {
   const apiKey = getActiveGeminiConfig()?.apiKey || process.env.GEMINI_API_KEY;
   if (!apiKey || process.env.NODE_ENV === 'test') return null;
@@ -664,6 +644,8 @@ QUY TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM DƯỚI BẤT KỲ HÌNH THỨ
    - Thân thiện, tự nhiên, súc tích (tối đa 4–6 câu hoặc gạch đầu dòng ngắn gọn dễ đọc), đúng trọng tâm, không gây áp lực mua hàng.
    - ${turnCount > 0 ? 'ĐÂY LÀ LƯỢT HỘI THOẠI TIẾP NỐI: TUYỆT ĐỐI KHÔNG lặp lại lời chào ("Xin chào", "Chào bạn"). Đi thẳng vào câu trả lời.' : 'Có thể mở đầu tự nhiên, ngắn gọn.'}
    - Khi nhắc đến sản phẩm cụ thể có trong danh sách dữ liệu bên dưới, gắn đúng mã [prod-XX] ngay sau tên sản phẩm để giao diện hiện thẻ mua hàng chính xác.
+   - Chỉ giới thiệu sản phẩm có trong dữ liệu bên dưới, đúng loại đồ, giới tính, màu, size và ngân sách khách đang hỏi. Nói ngắn gọn vì sao từng món phù hợp.
+   - Chỉ nhắc chiều cao, cân nặng, ngân sách khi khách đã nói. Không hứa hàng sắp về.
    - Không đề cập từ ngữ kỹ thuật nội bộ như "Tầng 1", "Tầng 2", "SQLite", "RAG", "Credit".
 
 DỮ LIỆU XÁC THỰC TỪ HỆ THỐNG FITMATE:
@@ -722,6 +704,7 @@ ${ragContextText}`;
     const data = await res.json().catch(() => null);
     const rawReply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n')?.trim();
     if (!rawReply) return null;
+    if (groundedText && !figuresAreGrounded(rawReply, `${groundedText} ${rawMessage} ${recentHistory.map((h) => h?.text || '').join(' ')}`)) return null;
 
     // Validate mentioned product IDs strictly against allowedProducts whitelist (0% hallucination)
     const allowedMap = new Map(allowedProducts.map((p) => [p.id.toLowerCase(), p]));
@@ -744,7 +727,7 @@ ${ragContextText}`;
 // =========================================================================
 export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   const startMs = Date.now();
-  const rawMessage = String(messageText || '').trim().slice(0, 700);
+  let rawMessage = String(messageText || '').trim().slice(0, 700);
   const authUser = options?.authUser || null;
   const rawOrders = Array.isArray(options?.allOrders) ? options.allOrders : Array.isArray(db?.orders) ? db.orders : [];
   const history = Array.isArray(options?.history) ? options.history : [];
@@ -780,7 +763,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   const sanitizedCatalog = rawCatalog.map(sanitizeProductForChatbot).filter(Boolean);
   const userCloset = db.closet || [];
   const userProfile = db.profile || null;
-  const memory = extractSessionMemory(history, userProfile, userCloset, sanitizedCatalog);
+  const memory = extractSessionMemory(history, userCloset, sanitizedCatalog);
 
   // 2) IMAGE VISION ROUTE (Customer uploads an outfit/garment photo for live pairing)
   if (imageDataUrl) {
@@ -856,20 +839,21 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   }
 
   // 3) NORMALIZE NATURAL VIETNAMESE (SLANG, ABBREVIATIONS, TYPOS) + MERGE CONTEXT MEMORY
+  rawMessage = readAssent(rawMessage, memory.lastReply);
   const normText = normalizeVietnameseQuery(rawMessage);
-  const parsedNow = parseVietnamesePrompt(normText, null, userCloset);
-
-  const mergedIntent = {
-    gender: parsedNow.detected?.gender || memory.gender || 'all',
-    budget: parsedNow.detected?.budget || memory.budget || null,
-    occasion: parsedNow.detected?.occasion || memory.occasion || null,
-    style: parsedNow.detected?.style || memory.style || null,
-    colors: parsedNow.colors?.length ? parsedNow.colors : memory.colors,
-    excludedColors: [...new Set([...(memory.excludedColors || []), ...(parsedNow.excludedColors || [])])],
-    preferredSubCategories: parsedNow.preferredSubCategories || [],
-    weatherMode: parsedNow.weatherMode || memory.weatherMode || null,
-    bodyMetrics: parsedNow.bodyMetrics || memory.bodyMetrics || null,
+  const turn = readTurn(rawMessage, normText, userCloset);
+  const request = { ...applyTurn(memory.request, turn), colorsNow: turn.colors.length > 0, occasionNow: turn.occasion };
+  // Measurements a member saved in their own profile stand in only while the chat has none
+  const saved = userProfile?.measurements || {};
+  const fromProfile = !request.heightCm && !request.weightKg && Boolean(saved.heightCm && saved.weightKg);
+  const body = {
+    heightCm: request.heightCm || (fromProfile ? saved.heightCm : null),
+    weightKg: request.weightKg || (fromProfile ? saved.weightKg : null),
+    fitPreference: request.fitPreference || saved.fitPreference || null,
   };
+  const hasBody = Boolean(body.heightCm && body.weightKg);
+  let selectedSize = sizeFor(request);
+  let plainReply = false; // an answer that must reach the shopper word for word
 
   // Pure greeting handling (only greet warmly on turn 0, never repetitive!)
   if (/^(xin chào|chào shop|chào bạn|hello|hi|alo|shop ơi|ad ơi)[!?. ]*$/i.test(rawMessage)) {
@@ -890,8 +874,23 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
     };
   }
 
-  const intents = detectIntents(rawMessage, normText, parsedNow, memory);
+  if (memory.turnCount > 0 && /^(?:(?:ok|oke|okay|vâng|dạ|ừ|được rồi|cảm ơn|cám ơn|thanks?|thank you|tks|shop|bạn|em|nhé|nha|ạ|nhiều|rồi)(?:[\s,.!]+|$))+$/iu.test(rawMessage)) {
+    db.aiBudget.tier1Count += 1;
+    return {
+      reply: 'Cảm ơn bạn. Khi cần xem thêm mẫu, chọn size hay hỏi về giao hàng, bạn cứ nhắn mình nhé.',
+      tier: 1,
+      tierLabel: 'Tư vấn viên FitMate',
+      cached: false,
+      creditUsed: 0,
+      costVnd: 0,
+      suggestedProducts: [],
+      followUpChips: ['Tư vấn size giúp mình', 'Chính sách đổi trả', 'Phí ship bao nhiêu?'],
+    };
+  }
+
   const referencedProducts = resolveReferencedProducts(normText, sanitizedCatalog, memory);
+  const { intents, brand } = detectIntents(rawMessage, normText, turn, memory, referencedProducts);
+  request.brand = brand;
 
   // Collect grounded sections + candidate products across ALL detected intents (TRUE MULTI-INTENT!)
   const sections = [];
@@ -899,6 +898,8 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   let suggestedProducts = [];
   let followUpChips = [];
   let authRequiredForOrder = false;
+  const topDiscount = Math.floor(Math.max(0, ...sanitizedCatalog.filter((p) => p.inStock).map((p) => (1 - p.price / p.originalPrice) * 100 || 0)));
+  const discountNote = topDiscount > 0 ? `nhiều mẫu đang giảm giá trực tiếp, cao nhất **${topDiscount}%**` : '';
 
   // --- INTENT A: AUTHENTICATED ORDER LOOKUP (Backend RBAC!) ---
   if (intents.includes('order_lookup')) {
@@ -986,57 +987,67 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
 
   // --- INTENT C: PERSONALIZED SIZE ADVICE ---
   if (intents.includes('size_advice')) {
-    const metrics = mergedIntent.bodyMetrics;
-    if (!metrics || (!metrics.heightCm && !metrics.weightKg)) {
+    // The product this is about: named or pointed at now, or the only one on screen
+    const target = referencedProducts[0] || (!turn.garment && memory.lastProducts.length === 1 ? memory.lastProducts[0] : null);
+    const rawTarget = target && rawCatalog.find((x) => x.id === target.id);
+    const callStaff = `Bạn gọi giúp mình Hotline **${FITMATE_SHOP_KB.hotline}** (08:30–22:00) để nhân viên đo và chọn size cho chắc nhé.`;
+    const given = `${fromProfile ? 'trong hồ sơ của bạn: ' : ''}cao **${body.heightCm}cm**, nặng **${body.weightKg}kg**`;
+    plainReply = true;
+
+    if (!hasBody) {
+      const missing = [!body.heightCm && 'chiều cao', !body.weightKg && 'cân nặng'].filter(Boolean).join(' và ');
       sections.push(
-        'Để mình tra đúng bảng size của FitMate cho bạn, bạn cho mình biết **chiều cao, cân nặng** và bạn thích mặc **ôm gọn, vừa vặn hay rộng thoải mái** nhé!'
+        `Để tra đúng bảng size${target ? ` của **${target.name}**` : ''}, bạn cho mình biết thêm **${missing}**${
+          target ? '' : ' và **mẫu bạn đang quan tâm**'
+        } nhé. Nếu bạn thích mặc ôm hoặc rộng thì nhắn mình luôn.`
       );
-      ragFacts.push('TƯ VẤN SIZE: Khách chưa cung cấp chiều cao & cân nặng — chủ động hỏi khách.');
-      followUpChips.push('Nam 1m72 65kg mặc vừa vặn', 'Nữ 1m60 48kg mặc rộng thoải mái');
-    } else {
-      const isBottom = /(quần|jeans|kaki|âu|short)/.test(normText);
-      const isShoe = /(giày|sneaker|loafer)/.test(normText);
-      const targetProd =
-        referencedProducts[0] ||
-        sanitizedCatalog.find(
-          (p) =>
-            p.inStock &&
-            (isShoe ? p.category === 'footwear' : isBottom ? p.category === 'bottom' : p.category === 'top') &&
-            (mergedIntent.gender === 'all' || p.gender === mergedIntent.gender || p.gender === 'unisex')
-        ) ||
-        sanitizedCatalog[0];
-      const rawTarget = rawCatalog.find((x) => x.id === targetProd?.id);
-      if (rawTarget && targetProd) {
-        const advice = adviseSize(rawTarget, metrics);
-        const targetVariant = targetProd.variants.find((v) => v.size === advice.recommendedSize);
-        const stockNote =
-          targetVariant && targetVariant.stock > 0
-            ? `hiện còn **${targetVariant.stock} chiếc** tại kho`
-            : `hiện tạm hết size ${advice.recommendedSize} (size còn hàng: ${targetProd.variants
-                .filter((v) => v.stock > 0)
-                .map((v) => v.size)
-                .join(', ') || 'tạm hết'})`;
-        const fitWarn = targetProd.fitAdvisory ? ` Lưu ý từ phản hồi khách: ${targetProd.fitAdvisory}.` : '';
+      ragFacts.push(`TƯ VẤN SIZE: còn thiếu ${missing}, đã hỏi khách.`);
+      if (target) suggestedProducts = [target];
+    } else if (rawTarget) {
+      const result = sizeFromChart(rawTarget, body);
+      if (result.size) {
+        const stock = target.variants.find((v) => v.size === result.size)?.stock || 0;
+        const others = target.variants.filter((v) => v.stock > 0).map((v) => v.size).join(', ');
+        const stockNote = stock > 0 ? `hiện còn **${stock} chiếc**` : `size này đang hết hàng${others ? `, còn size ${others}` : ''}`;
+        const fitWarn = target.fitAdvisory ? ` Lưu ý từ phản hồi khách: ${target.fitAdvisory}.` : '';
         sections.push(
-          `Với chiều cao **${metrics.heightCm}cm**, cân nặng **${metrics.weightKg}kg**, size phù hợp nhất cho **${targetProd.name}** là **Size ${advice.recommendedSize}** (${stockNote}).${fitWarn} Nếu chưa vừa ý khi nhận hàng, FitMate hỗ trợ đổi size tận nơi trong 15 ngày nhé.`
+          `Với số đo ${given}, theo bảng size của **${target.name}** bạn mặc **Size ${result.size}** (${stockNote}).${fitWarn} Nếu nhận hàng chưa vừa, FitMate đổi size tận nơi trong 15 ngày.`
         );
-        if (suggestedProducts.length === 0) suggestedProducts = [targetProd];
-        ragFacts.push(
-          `TƯ VẤN SIZE: ${metrics.heightCm}cm, ${metrics.weightKg}kg -> Size ${advice.recommendedSize} cho [${targetProd.id}] ${targetProd.name} (${stockNote}). ${fitWarn}`
-        );
-        followUpChips.push(`Tìm thêm mẫu còn size ${advice.recommendedSize}`, 'Phối mẫu này với gì đẹp?');
+        if (stock > 0) selectedSize = result.size;
+        followUpChips.push('Phối đồ với mẫu này thế nào?');
+      } else {
+        sections.push(`Với số đo ${given}, mình chưa dám chốt size cho **${target.name}** vì ${result.reason}. ${callStaff}`);
       }
+      suggestedProducts = [target];
+      ragFacts.push(`TƯ VẤN SIZE: ${sections.at(-1)}`);
+    } else {
+      // No product yet: say what the charts agree on, then ask which one
+      const pool = rawCatalog.filter((p) =>
+        (request.gender === 'all' || p.gender === request.gender || p.gender === 'unisex') &&
+        (turn.garment ? turn.garment.test(p) : ['top', 'outerwear', 'bottom'].includes(p.category))
+      );
+      const results = pool.map((p) => sizeFromChart(p, body));
+      const sizes = [...new Set(results.map((r) => r.size).filter(Boolean))];
+      const askWhich = 'Bạn đang quan tâm mẫu nào để mình tra đúng bảng size và tồn kho của mẫu đó?';
+      const kind = turn.garment ? turn.garment.label : 'quần áo';
+      if (pool.length && !sizes.length) {
+        sections.push(`Với số đo ${given}, mình chưa dám chốt size ${kind} vì ${results[0].reason}. ${callStaff}`);
+      } else if (sizes.length === 1 && results.every((r) => r.size)) {
+        sections.push(`Với số đo ${given}, theo bảng size ${kind} của shop bạn thường mặc **Size ${sizes[0]}**. ${askWhich}`);
+        followUpChips.push(`Cho mình xem ${turn.garment?.label || 'áo'}${request.gender === 'nam' ? ' nam' : request.gender === 'nu' ? ' nữ' : ''} size ${sizes[0]}`);
+      } else {
+        sections.push(`Mình đã có số đo của bạn (${given}). ${askWhich}`);
+      }
+      ragFacts.push(`TƯ VẤN SIZE: ${sections.at(-1)}`);
     }
   }
 
   // --- INTENT D: STOCK / PRICE / MATERIAL CHECK ON SPECIFIC OR REFERENCED PRODUCT ---
   if (intents.includes('stock_price') || intents.includes('material_info')) {
-    const isOtherColorOrCheaper = /(màu khác|còn màu nào|đổi màu|rẻ hơn|thấp hơn)/.test(normText);
-    if (!isOtherColorOrCheaper && referencedProducts.length > 0) {
+    if (!intents.includes('product_search') && referencedProducts.length > 0) {
       const p = referencedProducts[0];
       const availSizes = p.variants.filter((v) => v.stock > 0);
-      const sizeAskMatch = normText.match(/size\s*(xs|s|m|l|xl|xxl|2xl|3xl|4xl|3[6-9]|4[0-5])\b/i);
-      const askedSz = sizeAskMatch ? sizeAskMatch[1].toUpperCase() : null;
+      const askedSz = turn.size;
 
       let stockLine = '';
       if (askedSz) {
@@ -1044,7 +1055,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
         stockLine = foundV
           ? foundV.stock > 0
             ? `Size **${askedSz}** hiện còn **${foundV.stock} sản phẩm** sẵn kho.`
-            : `Size **${askedSz}** hiện đang tạm hết hàng (các size còn sẵn: ${availSizes.map((v) => `${v.size} (${v.stock})`).join(', ') || 'đang về thêm'}).`
+            : `Size **${askedSz}** hiện đã hết hàng${availSizes.length ? ` (còn size ${availSizes.map((v) => v.size).join(', ')})` : ', các size khác cũng đã hết'}.`
           : `Mẫu này không có size **${askedSz}** (các size hiện có: ${p.variants.map((v) => v.size).join(', ')}).`;
       } else {
         stockLine =
@@ -1061,93 +1072,159 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
       sections.push(
         `**${p.name}** (${p.sku}) có giá **${p.price.toLocaleString('vi-VN')}đ**${discountText}.${matText} ${stockLine}`
       );
+      const colorNames = ownColorways(rawCatalog.find((x) => x.id === p.id)).filter((c) => c.variants.some((v) => v.stock > 0)).map((c) => c.label);
+      if (colorNames.length > 1) sections.push(`Mẫu này đang có màu: ${colorNames.join(', ')}.`);
+      if (!availSizes.length) sections.push('Bạn có muốn xem mẫu tương tự còn hàng không?');
       if (!suggestedProducts.some((x) => x.id === p.id)) suggestedProducts.push(p);
       ragFacts.push(`KIỂM TRA SKU/CHẤT LIỆU/TỒN KHO: ${JSON.stringify(p)}`);
-      followUpChips.push('Mẫu này còn màu khác không?', 'Phối mẫu này đi làm/đi chơi');
+      if (availSizes.length) followUpChips.push('Mẫu này còn màu khác không?', 'Mình mặc mẫu này size nào?');
+    } else if (!intents.includes('product_search') && memory.lastProducts.length > 1) {
+      const lines = memory.lastProducts.slice(0, 3).map((p) => {
+        const live = p.variants.filter((v) => v.stock > 0);
+        const free = p.variants.every((v) => String(v.size).toLowerCase() === 'free');
+        const hit = turn.size && !free && p.variants.find((v) => v.size.toUpperCase() === turn.size);
+        const sizes = live.map((v) => v.size).join(', ');
+        const state = hit
+          ? hit.stock > 0 ? `size ${turn.size} còn ${hit.stock} chiếc` : `size ${turn.size} đã hết${sizes ? `, còn size ${sizes}` : ''}`
+          : !sizes ? 'đã hết hàng' : free ? `một cỡ, còn ${live[0].stock} chiếc` : `còn size ${sizes}`;
+        const material = intents.includes('material_info') && p.material ? `, ${p.material}` : '';
+        return `• **${p.name}** — ${p.price.toLocaleString('vi-VN')}đ${material}: ${state}`;
+      });
+      sections.push(`Các mẫu mình vừa gợi ý:\n${lines.join('\n')}`);
+      suggestedProducts = memory.lastProducts.slice(0, 3);
+      ragFacts.push(`TỒN KHO CÁC MẪU VỪA GỢI Ý: ${lines.join(' | ')}`);
+    } else if (!intents.includes('product_search')) {
+      sections.push('Bạn cho mình tên hoặc mã mẫu cần kiểm tra để mình xem đúng giá, chất liệu và tồn kho nhé.');
     }
   }
 
   // --- INTENT E: PERSONALIZED OUTFIT STYLING (Reuses Stage-1 SQL Pre-Filter + Stylist Engine!) ---
   if (intents.includes('outfit_styling')) {
-    const sty = runAiStylist(
-      {
-        prompt: normText,
-        gender: mergedIntent.gender,
-        occasion: mergedIntent.occasion || undefined,
-        style: mergedIntent.style || undefined,
-        budget: mergedIntent.budget || 900000,
-        excludedColors: mergedIntent.excludedColors,
-        useAiCompose: false,
-      },
-      rawCatalog,
-      userCloset,
-      userProfile
-    );
-    const topRec = sty.recommendations[0];
-    if (topRec && topRec.shopItems?.length) {
-      const safeShopItems = topRec.shopItems
-        .map((si) => sanitizedCatalog.find((p) => p.id === si.id))
-        .filter(Boolean);
-      const closetNote = topRec.closetItems?.length
-        ? ` kết hợp cùng ${topRec.closetItems.map((c) => c.name.replace(' (Đồ của tôi)', '')).join(' + ')} bạn đã có`
-        : '';
-      const buyList = safeShopItems
-        .map((p) => {
-          const szNote = mergedIntent.bodyMetrics
-            ? ` (gợi ý size ${adviseSize(rawCatalog.find((r) => r.id === p.id), mergedIntent.bodyMetrics).recommendedSize})`
-            : '';
-          return `• **${p.name}** — ${p.price.toLocaleString('vi-VN')}đ (${p.colorLabel}, ${p.material || p.subCategory})${szNote}`;
-        })
-        .join('\n');
-
-      sections.push(
-        `Gợi ý set đồ hợp dịp **${topRec.occasionLabel}** phong cách **${topRec.styleLabel}**${closetNote} (tổng mua thêm **${topRec.addedCost.toLocaleString('vi-VN')}đ** trong ngân sách ${(mergedIntent.budget || 900000).toLocaleString('vi-VN')}đ):\n${buyList}`
-      );
-      suggestedProducts = safeShopItems.slice(0, 3);
-      ragFacts.push(`GỢI Ý PHỐI ĐỒ (SQL PRE-FILTER): ${JSON.stringify(safeShopItems)} | Tổng mua thêm: ${topRec.addedCost}đ`);
-      followUpChips.push('So sánh 2 món trên', 'Có mẫu nào rẻ hơn không?', 'Mẫu đầu tiên còn size L không?');
+    const saysSituation = turn.weather || turn.rain || turn.occasion || turn.asksWhatToWear;
+    const advice = saysSituation && (request.weather || request.rain || request.occasion) ? wearingAdvice(request) : '';
+    const shownTotal = memory.lastProducts.reduce((sum, p) => sum + p.price, 0);
+    const cheaperThan = turn.asksCheaper && shownTotal ? shownTotal : null;
+    const budgetSaid = request.maxPrice;
+    if (cheaperThan || request.outfitMax) {
+      request.maxPrice = Math.min(request.maxPrice || Infinity, request.outfitMax || Infinity, cheaperThan ? cheaperThan - 1 : Infinity);
+    }
+    // An open "mặc gì" question gets advice first; picking products needs to know for whom
+    if (request.gender === 'all' && !request.maxPrice && !turn.asksOutfit) {
+      sections.push(`${advice || wearingAdvice(request)} Bạn muốn xem đồ nam hay nữ?`);
+      followUpChips.push('Xem đồ nam', 'Xem đồ nữ');
+      plainReply = true;
     } else {
-      sections.push(
-        `Với ngân sách ${(mergedIntent.budget || 900000).toLocaleString('vi-VN')}đ và bộ lọc hiện tại, shop chưa tìm được bộ đồ ghép vừa khít còn đủ hàng. Bạn thử nới nhẹ ngân sách hoặc bỏ bớt màu loại trừ, hoặc cho mình biết thêm dịp mặc & phong cách để mình lọc lại nhé!`
+      const budget = request.maxPrice || (request.weather === 'warm' ? 2000000 : 900000);
+      const wearable = weatherCatalog(rawCatalog, request);
+      const compose = (catalog) => runAiStylist(
+        {
+          prompt: normText,
+          gender: request.gender,
+          occasion: request.occasion || (request.weather || request.rain ? 'di-choi' : undefined),
+          style: request.style || undefined,
+          budget,
+          excludedColors: request.excludedColors,
+          colors: request.colors,
+          useAiCompose: false,
+        },
+        catalog,
+        userCloset,
+        userProfile
       );
+      const needsLayer = request.weather === 'warm' || request.rain;
+      const withLayer = (result) => result.recommendations.find((r) => r.shopItems?.some((i) => i.category === 'outerwear'));
+      const sty = compose(wearable);
+      // One dear piece can eat the whole budget, so try again with cheaper ones before leaving the jacket out
+      const topRec =
+        (needsLayer && (withLayer(sty) || (request.maxPrice && withLayer(compose(wearable.filter((p) => p.price <= request.maxPrice * 0.45)))))) ||
+        sty.recommendations[0];
+      if (topRec && topRec.shopItems?.length) {
+        const safeShopItems = topRec.shopItems
+          .map((si) => sanitizedCatalog.find((p) => p.id === si.id))
+          .filter(Boolean);
+        const closetNote = topRec.closetItems?.length
+          ? `, mặc cùng ${topRec.closetItems.map((c) => c.name.replace(' (Đồ của tôi)', '')).join(' + ')} bạn đã có`
+          : '';
+        const buyList = safeShopItems
+          .map((p) => {
+            const size = hasBody ? sizeFromChart(rawCatalog.find((r) => r.id === p.id), body).size : null;
+            const sizeNote = size && size !== 'Free' ? ` Gợi ý size ${size}.` : '';
+            return `• **${p.name}** — ${p.price.toLocaleString('vi-VN')}đ (${p.colorLabel}): ${whyThisPiece(p, request)}.${sizeNote}`;
+          })
+          .join('\n');
+        const budgetNote = cheaperThan ? ', rẻ hơn bộ trước' : budgetSaid ? `, trong ngân sách ${vnd(budgetSaid)}` : '';
+        const who = request.gender === 'nam' ? ' nam' : request.gender === 'nu' ? ' nữ' : '';
+        sections.push(
+          `${advice ? `${advice}\n\n` : ''}Mình gợi ý bộ đồ${who}${closetNote}, tổng **${topRec.addedCost.toLocaleString('vi-VN')}đ**${budgetNote}:\n${buyList}`
+        );
+        suggestedProducts = safeShopItems.slice(0, 3);
+        ragFacts.push(`GỢI Ý PHỐI ĐỒ: ${JSON.stringify(safeShopItems)} | Tổng: ${topRec.addedCost}đ | Lý do từng món: ${buyList}${advice ? ` | Lời khuyên: ${advice}` : ''}`);
+        followUpChips.push(request.gender === 'nam' ? 'Đổi sang nữ' : 'Đổi sang nam', 'Có bộ nào rẻ hơn không?', 'Mẫu đầu tiên còn size nào?');
+      } else {
+        sections.push(
+          `${advice ? `${advice}\n\n` : ''}Mình chưa ghép được bộ nào còn đủ hàng${request.maxPrice ? ` trong ${vnd(request.maxPrice)}` : ''}. Bạn muốn tăng ngân sách hay xem từng món riêng?`
+        );
+        followUpChips.push('Tăng ngân sách', 'Cho mình xem áo khoác');
+        plainReply = true;
+      }
     }
   }
 
   // --- INTENT F: PERSONALIZED PRODUCT SEARCH (Also handles follow-ups like "còn màu khác", "rẻ hơn") ---
-  if (intents.includes('product_search') || (intents.includes('stock_price') && /(màu khác|còn màu nào|đổi màu|rẻ hơn|thấp hơn)/.test(normText))) {
-    const searchRes = searchCatalogProducts(sanitizedCatalog, normText, mergedIntent, memory, rawCatalog, userCloset, userProfile);
+  if (intents.includes('product_search')) {
+    const searchRes = searchCatalogProducts(rawCatalog, normText, request, memory, referencedProducts, userCloset, userProfile);
+    const found = searchRes.products.map(sanitizeProductForChatbot);
+    const asked = { ...(searchRes.asked || request), minPrice: null, maxPrice: null };
 
     if (searchRes.mode === 'unavailable_external_brand') {
       sections.push(
         `Hiện FitMate chỉ phân phối các dòng thiết kế độc quyền của thương hiệu **FITMATE** (Essentials, Smart, Urban, Atelier, Move) và chưa kinh doanh sản phẩm của hãng **${searchRes.externalBrand}**. Bạn muốn mình gợi ý các mẫu thiết kế FITMATE tương đồng về kiểu dáng và tầm giá không?`
       );
       ragFacts.push(`THƯƠNG HIỆU NGOÀI SHOP: Khách hỏi ${searchRes.externalBrand}. FitMate chỉ bán sản phẩm FITMATE.`);
-    } else if (searchRes.products.length > 0) {
-      const budgetNote = mergedIntent.budget ? ` dưới ${mergedIntent.budget.toLocaleString('vi-VN')}đ` : '';
-      const sizeNote = searchRes.requestedSize ? ` còn size ${searchRes.requestedSize}` : '';
+    } else if (searchRes.mode === 'other_colors' && !found.length) {
+      const wider = asked.garment.wider;
+      sections.push(
+        `**${searchRes.refProduct.name}** hiện ${searchRes.ownColors.length > 1 ? 'có' : 'chỉ có'} màu ${searchRes.ownColors.join(', ') || searchRes.refProduct.colorLabel}. Mình chưa thấy ${describeRequest(asked)} màu khác còn hàng.${wider ? ` Bạn có muốn xem ${wider} không?` : ''}`
+      );
+      if (wider) followUpChips.push(`Cho mình xem ${wider}`);
+      suggestedProducts = [searchRes.refProduct];
+      plainReply = true;
+    } else if (found.length > 0) {
+      const wanted = describeRequest(request);
+      const refName = searchRes.refProduct?.name;
       const intro =
         searchRes.mode === 'other_colors'
-          ? `Các phiên bản màu khác đang sẵn hàng cùng dòng với **${searchRes.refProduct.name}**:`
+          ? `${searchRes.ownColors.length > 1 ? `**${refName}** đang có màu ${searchRes.ownColors.join(', ')}.` : `**${refName}** hiện chỉ có màu ${searchRes.ownColors[0] || searchRes.refProduct.colorLabel}.`} ${sizeFor(asked) ? `Còn size ${sizeFor(asked)}` : 'Còn hàng'} ở màu khác có các mẫu:`
           : searchRes.mode === 'cheaper'
-          ? `Các lựa chọn mức giá mềm hơn đang sẵn hàng tại FitMate:`
-          : `Mình lọc được ${searchRes.products.length} mẫu đang sẵn hàng phù hợp nhất${budgetNote}${sizeNote}:`;
-      const lines = searchRes.products.map((p) => {
+          ? `Các mẫu ${describeRequest(asked)} giá dưới ${searchRes.below.toLocaleString('vi-VN')}đ còn hàng:`
+          : searchRes.mode === 'already_cheapest'
+          ? `Đây đã là mẫu rẻ nhất trong nhóm ${describeRequest(asked)} còn hàng:`
+          : `Mình tìm được ${searchRes.totalMatches} ${wanted} còn hàng${searchRes.totalMatches > found.length ? `, đây là ${found.length} mẫu hợp nhất` : ''}:`;
+      const lines = found.map((p) => {
         const sizes = p.variants.filter((v) => v.stock > 0).map((v) => v.size).join(', ');
         return `• **${p.name}** — ${p.price.toLocaleString('vi-VN')}đ (${p.colorLabel} · còn size ${sizes})`;
       });
-      sections.push(`${intro}\n${lines.join('\n')}`);
-      suggestedProducts = searchRes.products;
-      ragFacts.push(`KẾT QUẢ TÌM SẢN PHẨM (${searchRes.totalMatches} mẫu khớp): ${JSON.stringify(searchRes.products)}`);
-      if (searchRes.products.length >= 2) {
+      const tip = searchRes.mode === 'search' ? pairingTip(found[0], request) : '';
+      sections.push(`${intro}\n${lines.join('\n')}${tip ? `\n${tip}` : ''}`);
+      if (searchRes.mode === 'already_cheapest') {
+        plainReply = true;
+        const loosen = [request.colors.length && 'đổi màu', request.size && 'đổi size', 'xem loại đồ khác'].filter(Boolean);
+        sections.push(`Bạn muốn ${loosen.join(' hay ')} để có giá thấp hơn không?`);
+      }
+      if (searchRes.mode === 'other_colors') plainReply = true;
+      suggestedProducts = found;
+      ragFacts.push(`YÊU CẦU ĐANG GIỮ: ${wanted}\nKẾT QUẢ TÌM SẢN PHẨM (${searchRes.totalMatches} mẫu khớp): ${JSON.stringify(found)}${tip ? `\nCÁCH PHỐI: ${tip}` : ''}`);
+      if (found.length >= 2) {
         followUpChips.push('So sánh 2 mẫu đầu tiên', 'Mẫu đầu tiên chất liệu gì?');
       } else {
-        followUpChips.push('Mẫu này còn màu khác không?', 'Phối mẫu này với quần gì?');
+        followUpChips.push('Mẫu này còn màu khác không?', 'Mình mặc mẫu này size nào?');
       }
-    } else if (sections.length === 0) {
-      sections.push(
-        `Hiện kho FitMate chưa có mẫu sẵn hàng khớp hoàn toàn với yêu cầu này${searchRes.requestedSize ? ` (size ${searchRes.requestedSize})` : ''}${mergedIntent.budget ? ` dưới ${mergedIntent.budget.toLocaleString('vi-VN')}đ` : ''}. Bạn có thể thử mở rộng khoảng giá/màu sắc hoặc liên hệ CSKH **${FITMATE_SHOP_KB.hotline}** để kiểm tra lịch về hàng mới nhé!`
-      );
-      ragFacts.push('TÌM SẢN PHẨM: 0 kết quả khớp bộ lọc hiện tại. Không được tự bịa sản phẩm.');
+    } else {
+      const answer = explainNoMatch(rawCatalog, request);
+      sections.push(answer.reply);
+      followUpChips.unshift(...answer.chips);
+      ragFacts.push(`TÌM SẢN PHẨM: ${answer.reply}`);
+      plainReply = true;
     }
   }
 
@@ -1160,7 +1237,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
     const colLines = Object.entries(FITMATE_SHOP_KB.collections)
       .map(([k, v]) => `• **${k}**: ${v}`)
       .join('\n');
-    sections.push(`FitMate hiện có 5 bộ sưu tập thiết kế riêng cùng chương trình **Xmas Sale giảm đến 45%**:\n${colLines}`);
+    sections.push(`FitMate hiện có 5 bộ sưu tập thiết kế riêng${discountNote ? `, ${discountNote}` : ''}:\n${colLines}`);
     if (suggestedProducts.length === 0) suggestedProducts = newArrivals;
     ragFacts.push(`BỘ SƯU TẬP & HÀNG MỚI: ${colLines} | Mẫu nổi bật: ${JSON.stringify(newArrivals)}`);
     followUpChips.push('Xem mẫu FITMATE SMART công sở', 'Xem đồ nữ FITMATE ATELIER');
@@ -1169,6 +1246,11 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   // --- INTENT H: LIVE PUBLIC PROMOTIONS & VOUCHERS (Strictly excludes hidden/private/expired!) ---
   if (intents.includes('promotions')) {
     const publicVouchers = getEligiblePublicVouchers(db, authUser);
+    const askedPercent = Number(normText.match(/(\d{1,2})\s*%/)?.[1]) || null;
+    if (askedPercent && !publicVouchers.some((v) => v.type === 'percent' && v.value === askedPercent)) {
+      sections.push(`Hiện FitMate không có mã giảm ${askedPercent}%.`);
+      plainReply = true;
+    }
     if (publicVouchers.length > 0) {
       const vLines = publicVouchers.slice(0, 6).map((v) => {
         const cond = [];
@@ -1178,7 +1260,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
         return `• **${v.code}**: ${v.title}${cond.length ? ` (${cond.join(', ')})` : ''}`;
       });
       sections.push(
-        `Các ưu đãi công khai đang áp dụng tại FitMate (cùng **Xmas Sale giảm trực tiếp đến 45%** nhiều mẫu):\n${vLines.join('\n')}`
+        `Các ưu đãi công khai đang áp dụng tại FitMate${discountNote ? ` (${discountNote})` : ''}:\n${vLines.join('\n')}`
       );
       ragFacts.push(`VOUCHER CÔNG KHAI ĐANG MỞ: ${JSON.stringify(publicVouchers)}`);
     } else {
@@ -1204,7 +1286,13 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
     sections.push(`**Thanh toán**: Hỗ trợ ${FITMATE_SHOP_KB.paymentMethods.join(', ')}.`);
     ragFacts.push(`THANH TOÁN: ${FITMATE_SHOP_KB.paymentMethods.join(', ')}`);
   }
-  if (intents.includes('store_info')) {
+  const wantsStaff = /(nhân viên|tư vấn viên|người thật|khiếu nại)/.test(normText);
+  if (intents.includes('store_info') && wantsStaff) {
+    sections.push(
+      `Bạn gọi Hotline **${FITMATE_SHOP_KB.hotline}** (08:30–22:00 mỗi ngày) hoặc gửi email **${FITMATE_SHOP_KB.email}** để gặp nhân viên FitMate nhé.`
+    );
+    ragFacts.push(`GẶP NHÂN VIÊN: Hotline ${FITMATE_SHOP_KB.hotline}, email ${FITMATE_SHOP_KB.email}`);
+  } else if (intents.includes('store_info')) {
     sections.push(
       `**Thông tin FitMate**: ${FITMATE_SHOP_KB.model}. Xuất hàng từ ${FITMATE_SHOP_KB.warehouse}.\n• ${FITMATE_SHOP_KB.operatingHours}\n• Hotline CSKH: **${FITMATE_SHOP_KB.hotline}** · Email: **${FITMATE_SHOP_KB.email}**.`
     );
@@ -1213,15 +1301,11 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
 
   // --- FALLBACK WHEN MESSAGE IS VAGUE / GENERAL SHOPPING ---
   if (sections.length === 0) {
-    const topPicks = sanitizedCatalog
-      .filter((p) => p.inStock && (mergedIntent.gender === 'all' || p.gender === mergedIntent.gender || p.gender === 'unisex'))
-      .sort((a, b) => b.soldCount - a.soldCount)
-      .slice(0, 3);
     sections.push(
       'Mình chưa xác định rõ mẫu hoặc thông tin bạn cần tìm. Bạn có thể chia sẻ thêm **dịp mặc** (đi học, đi làm, đi chơi, dự tiệc), **ngân sách dự kiến** hoặc **chiều cao & cân nặng** để mình chọn đúng mẫu còn hàng cho bạn nhé! Nếu cần nhân viên hỗ trợ trực tiếp, bạn có thể gọi Hotline **1900 27 27 37** (08:30–22:00).'
     );
-    suggestedProducts = topPicks;
-    ragFacts.push(`CHƯA ĐỦ THÔNG TIN: Chủ động hỏi rõ dịp mặc, ngân sách, size. Gợi ý 3 mẫu bán chạy tham khảo: ${JSON.stringify(topPicks)}`);
+    plainReply = true;
+    ragFacts.push(`CHƯA ĐỦ THÔNG TIN: Chủ động hỏi rõ dịp mặc, ngân sách, size.`);
     followUpChips.push('Tìm đồ đi làm nam dưới 900k', 'Tư vấn size theo chiều cao cân nặng', 'Xem ưu đãi & chính sách đổi trả');
   }
 
@@ -1230,6 +1314,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   const deterministicReply = sanitizeAssistantOutput(sections.join('\n\n'));
   const shouldUseGeminiSynthesis =
     !authRequiredForOrder &&
+    !plainReply &&
     (intents.length > 1 ||
       intents.includes('outfit_styling') ||
       intents.includes('compare_products') ||
@@ -1247,6 +1332,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
       turnCount: memory.turnCount,
       imageDataUrl: null,
       allowedProducts: suggestedProducts.length > 0 ? suggestedProducts : sanitizedCatalog.slice(0, 12),
+      groundedText: `${deterministicReply} ${ragFacts.join(' ')}`,
     });
     if (gemOut?.reply) {
       finalReply = gemOut.reply;
@@ -1276,12 +1362,15 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
     creditUsed: 0,
     costVnd: 0,
     suggestedProducts: suggestedProducts.slice(0, 3).map(sanitizeProductForChatbot),
+    selectedSize,
     followUpChips: cleanChips,
     contextSummary: {
-      gender: mergedIntent.gender,
-      budget: mergedIntent.budget,
-      occasion: mergedIntent.occasion,
-      hasBodyMetrics: Boolean(mergedIntent.bodyMetrics),
+      garment: request.garment?.label || null,
+      gender: request.gender,
+      size: request.size,
+      budget: request.maxPrice,
+      occasion: request.occasion,
+      hasBodyMetrics: hasBody,
       turnCount: memory.turnCount + 1,
     },
   };

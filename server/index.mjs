@@ -1565,7 +1565,7 @@ app.post('/api/ai/hybrid-chat', async (req, res) => {
   const authUser = getAuthUser(req, db);
   const udb = getScopedDbForUser(db, authUser);
   const safeHistory = Array.isArray(req.body?.history)
-    ? req.body.history.slice(-12).map((h) => ({
+    ? req.body.history.slice(-40).map((h) => ({
         role: h?.role === 'assistant' ? 'assistant' : 'user',
         text: String(h?.text || '').slice(0, 500),
         suggestedProductIds: Array.isArray(h?.suggestedProductIds)
