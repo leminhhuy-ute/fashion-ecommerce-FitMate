@@ -1,3 +1,4 @@
+import { OutfitBoard } from '../components/OutfitBoard';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -1096,137 +1097,52 @@ export function AiStylistPage() {
             )}
 
             {recommendations.map((rec: any, recIdx: number) => (
-              <div
-                key={rec.id}
-                className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6 space-y-5 transition hover:border-[#CBD5E1]"
-              >
-                {/* Outfit Card Header */}
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#F1F2F6] pb-4">
-                  <div className="max-w-xl space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-[#141722] px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">
-                        {rec.badge}
-                      </span>
-                      {rec.aiComposed && (
-                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
-                          ✦ AI ghép theo yêu cầu
-                        </span>
-                      )}
-                      {rec.isComplete && rec.matchPct != null && (
-                        <span
-                          title="Tính theo phong cách (40%), dịp mặc (35%) và độ hợp màu (25%) của các món trong bộ"
-                          className="rounded-full bg-[#EEF3FF] px-3 py-0.5 text-[11.5px] font-bold text-[#2F45C5]"
-                        >
-                          Hợp yêu cầu {rec.matchPct}%
-                        </span>
-                      )}
-                      {rec.newOutfitsUnlocked > 0 && (
-                        <span className="rounded-full bg-[#F4F5F7] px-3 py-0.5 text-[11.5px] font-bold text-[#4B5563]">
-                          Thêm {rec.newOutfitsUnlocked} cách mặc với tủ đồ của bạn
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[14px] leading-relaxed text-[#4B5563]">{rec.explanation}</p>
-                    {rec.styleTip && (
-                      <p className="text-[12.5px] font-semibold text-[#2F45C5]">
-                        Mẹo phối: {rec.styleTip}
+              <article key={rec.id} className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white">
+                <div className="grid md:grid-cols-2">
+                  <OutfitBoard
+                    turn={recIdx}
+                    products={products}
+                    pieces={[...(rec.shopItems || []), ...(rec.closetItems || []).map((ci: any) => ({ ...ci, owned: true }))]}
+                  />
+
+                  <div className="flex flex-col p-5 sm:p-6">
+                    <h2 className="font-heading text-[20px] font-extrabold leading-snug text-[#141722]">{rec.badge}</h2>
+                    {rec.isComplete && rec.matchPct != null && (
+                      <p
+                        className="mt-0.5 text-[13px] text-[#596070]"
+                        title="Tính theo phong cách (40%), dịp mặc (35%) và độ hợp màu (25%) của các món trong bộ"
+                      >
+                        Hợp yêu cầu {rec.matchPct}%
+                        {rec.newOutfitsUnlocked > 0 && `, thêm ${rec.newOutfitsUnlocked} cách mặc với tủ đồ của bạn`}
                       </p>
                     )}
-                  </div>
+                    {rec.aiComposed && <p className="mt-2 text-[14px] leading-relaxed text-[#4B5563]">{rec.explanation}</p>}
+                    {rec.styleTip && <p className="mt-2 text-[13.5px] leading-relaxed text-[#4B5563]">Mẹo phối: {rec.styleTip}</p>}
 
-                  <div className="text-right shrink-0">
-                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                      Tổng mua thêm
-                    </span>
-                    <span className="price-num font-heading text-[22px] font-extrabold text-[#141722]">
-                      {formatVnd(rec.addedCost)}
-                    </span>
-                    {rec.remainingBudget >= 0 && (
-                      <span className="price-num block text-[12px] font-semibold text-emerald-700">
-                        Còn dư {formatVnd(rec.remainingBudget)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Visual Outfit Strip: Owned Items + Buy Items with Inline Size Picker */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {/* Owned Closet Pieces */}
-                  {(rec.closetItems || []).map((ci: any) => (
-                    <div
-                      key={ci.id}
-                      className="flex items-center gap-3.5 rounded-xl bg-[#F8F9FB] p-3"
-                    >
-                      <img
-                        src={ci.image}
-                        alt={ci.name}
-                        className="h-22 w-18 rounded-lg object-cover bg-white shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <span className="inline-block rounded bg-[#E5E7EB] px-2 py-0.5 text-[10.5px] font-bold text-[#374151]">
-                          Đồ bạn đã có · 0đ
-                        </span>
-                        <p className="mt-1 truncate font-heading text-[14px] font-bold text-[#141722]">
-                          {cleanName(ci.name)}
-                        </p>
-                        <p className="text-[12px] text-[#6B7280]">{ci.subCategory} · {ci.colorLabel}</p>
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* Shop Items to Buy (with Inline Size Picker + Recommended Size + 1-Tap Swap) */}
-                  {(rec.shopItems || []).map((si: any, itemIdx: number) => {
-                    const swapKey = `${recIdx}-${itemIdx}`;
-                    const realProd = products.find((p) => p.id === si.id);
-                    const chosenSize = getSelectedSizeForProduct(si.id, si.recommendedSize);
-                    return (
-                      <div
-                        key={si.id}
-                        className="rounded-xl border border-[#E5E7EB] bg-white p-3.5 space-y-3"
-                      >
-                        <div className="flex items-start gap-3.5">
-                          <Link to={`/product/${si.id}`} className="shrink-0">
-                            <img
-                              src={si.image}
-                              alt={si.name}
-                              className="h-24 w-19 rounded-lg object-cover bg-[#F4F4F4]"
-                            />
-                          </Link>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="rounded bg-[#2F45C5]/10 px-2 py-0.5 text-[10.5px] font-extrabold text-[#2F45C5]">
-                                {realProd?.brand || 'FITMATE'}
-                              </span>
-                              {si.swapAlternatives?.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setSwapOpenKey(swapOpenKey === swapKey ? null : swapKey)}
-                                  className="text-[11.5px] font-bold text-[#2F45C5] hover:underline cursor-pointer"
-                                >
-                                  {swapOpenKey === swapKey ? 'Đóng' : 'Đổi mẫu'}
-                                </button>
-                              )}
+                    <ul className="mt-4 divide-y divide-[#E5E7EB] border-y border-[#E5E7EB]">
+                      {(rec.closetItems || []).map((ci: any) => (
+                        <li key={ci.id} className="flex items-baseline justify-between gap-3 py-3 text-[14px]">
+                          <span className="min-w-0 font-semibold text-[#141722]">{cleanName(ci.name)}</span>
+                          <span className="shrink-0 text-[13px] text-[#596070]">Đồ bạn đã có</span>
+                        </li>
+                      ))}
+                      {(rec.shopItems || []).map((si: any, itemIdx: number) => {
+                        const swapKey = `${recIdx}-${itemIdx}`;
+                        const realProd = products.find((p) => p.id === si.id);
+                        const chosenSize = getSelectedSizeForProduct(si.id, si.recommendedSize);
+                        return (
+                          <li key={si.id} className="space-y-2.5 py-3">
+                            <div className="flex items-baseline justify-between gap-3">
+                              <Link
+                                to={`/product/${si.id}`}
+                                className="min-w-0 text-[14px] font-semibold leading-snug text-[#141722] hover:text-[#2F45C5] hover:underline"
+                              >
+                                {si.name}
+                              </Link>
+                              <span className="price-num shrink-0 text-[14.5px] font-bold text-[#141722]">{formatVnd(si.price)}</span>
                             </div>
-                            <Link
-                              to={`/product/${si.id}`}
-                              className="mt-1 block truncate font-heading text-[14px] font-bold text-[#141722] hover:text-[#2F45C5]"
-                            >
-                              {si.name}
-                            </Link>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                              <p className="price-num text-[14.5px] font-extrabold text-[#141722]">
-                                {formatVnd(si.price)}
-                              </p>
-                              {si.recommendedSize && (
-                                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700">
-                                  Gợi ý size {si.recommendedSize}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Inline Quick Size Picker */}
                             {realProd && realProd.variants?.length > 0 && (
-                              <div className="mt-2 flex flex-wrap items-center gap-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 {realProd.variants.map((v) => {
                                   const oos = v.stock <= 0;
                                   const sel = chosenSize === v.size;
@@ -1235,42 +1151,47 @@ export function AiStylistPage() {
                                       key={v.size}
                                       type="button"
                                       disabled={oos}
+                                      aria-pressed={sel}
+                                      aria-label={`Size ${v.size}, ${si.name}`}
                                       onClick={() => setItemSizes((prev) => ({ ...prev, [si.id]: v.size }))}
-                                      className={`min-w-[30px] rounded px-1.5 py-0.5 text-[11px] font-bold transition ${
+                                      className={`h-9 min-w-[40px] rounded-lg px-2 text-[13px] font-bold transition ${
                                         oos
-                                          ? 'bg-[#F4F5F7] text-[#B0B6C6] line-through cursor-not-allowed'
+                                          ? 'bg-[#F4F5F7] text-[#8A90A0] line-through cursor-not-allowed'
                                           : sel
                                           ? 'bg-[#141722] text-white cursor-pointer'
-                                          : 'border border-[#E5E7EB] bg-white text-[#374151] hover:border-[#141722] cursor-pointer'
+                                          : 'border border-[#D5DAE5] bg-white text-[#374151] hover:border-[#141722] cursor-pointer'
                                       }`}
                                     >
                                       {v.size}
                                     </button>
                                   );
                                 })}
+                                {si.recommendedSize && (
+                                  <span className="text-[12.5px] font-semibold text-emerald-700">Gợi ý size {si.recommendedSize}</span>
+                                )}
                               </div>
                             )}
-                          </div>
-                        </div>
-
-                        <div className="flex gap-2">
-                          {realProd && (
-                            <button
-                              type="button"
-                              onClick={() => addToCart(realProd, chosenSize || undefined, 1, 'ai-stylist')}
-                              className="flex-1 rounded-full border border-[#141722] py-1.5 text-[12px] font-bold text-[#141722] hover:bg-[#141722] hover:text-white transition cursor-pointer"
-                            >
-                              {chosenSize ? `+ Mua lẻ (Size ${chosenSize})` : '+ Mua lẻ'}
-                            </button>
-                          )}
-                          <Link
-                            to={`/product/${si.id}`}
-                            className="rounded-full bg-[#F4F5F7] px-3.5 py-1.5 text-[12px] font-semibold text-[#374151] hover:bg-[#E5E7EB]"
-                          >
-                            Chi tiết
-                          </Link>
-                        </div>
-
+                            <div className="flex flex-wrap gap-x-5 text-[13px] font-semibold text-[#2F45C5]">
+                              {si.swapAlternatives?.length > 0 && (
+                                <button
+                                  type="button"
+                                  aria-expanded={swapOpenKey === swapKey}
+                                  onClick={() => setSwapOpenKey(swapOpenKey === swapKey ? null : swapKey)}
+                                  className="min-h-[32px] hover:underline cursor-pointer"
+                                >
+                                  {swapOpenKey === swapKey ? 'Đóng' : 'Đổi mẫu khác'}
+                                </button>
+                              )}
+                              {realProd && (
+                                <button
+                                  type="button"
+                                  onClick={() => addToCart(realProd, chosenSize || undefined, 1, 'ai-stylist')}
+                                  className="min-h-[32px] hover:underline cursor-pointer"
+                                >
+                                  Mua riêng món này
+                                </button>
+                              )}
+                            </div>
                         {/* Visual Swap Alternatives Drawer */}
                         {swapOpenKey === swapKey && si.swapAlternatives?.length > 0 && (
                           <div className="space-y-1.5 border-t border-[#F1F2F6] pt-2.5">
@@ -1295,60 +1216,52 @@ export function AiStylistPage() {
                             ))}
                           </div>
                         )}
-                      </div>
-                    );
-                  })}
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    <div className="mt-4 flex items-baseline justify-between gap-3">
+                      <span className="text-[14px] text-[#596070]">
+                        Tổng mua thêm
+                        {rec.remainingBudget >= 0 && <span className="block text-[13px] text-emerald-700">Còn dư {formatVnd(rec.remainingBudget)}</span>}
+                      </span>
+                      <span className="price-num font-heading text-[26px] font-extrabold text-[#141722]">{formatVnd(rec.addedCost)}</span>
+                    </div>
+
+                    <div className="mt-4 grid gap-2.5 sm:grid-cols-2 md:grid-cols-1 xl:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => handleTryOutfit(rec)}
+                        className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#2F45C5] px-4 text-[14px] font-bold text-white hover:bg-[#2336A3] transition cursor-pointer"
+                      >
+                        <Wand2 className="h-4 w-4" />
+                        Thử lên ảnh
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddFullSetWithSizes(rec)}
+                        className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#141722] px-4 text-[14px] font-bold text-white hover:bg-[#2A2F3D] transition cursor-pointer"
+                      >
+                        <ShoppingBag className="h-4 w-4" />
+                        Mua trọn bộ
+                      </button>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap justify-center gap-x-5 text-[13px] font-semibold text-[#4B5563]">
+                      <button type="button" onClick={() => handleShuffleAlternatives(recIdx)} className="min-h-[40px] hover:text-[#141722] hover:underline cursor-pointer">
+                        Đổi kiểu
+                      </button>
+                      <button type="button" onClick={() => handleShareOutfitForFeedback(rec)} className="min-h-[40px] hover:text-[#141722] hover:underline cursor-pointer">
+                        Hỏi ý bạn bè
+                      </button>
+                      <button type="button" onClick={() => handleSaveOutfit(rec)} className="min-h-[40px] hover:text-[#141722] hover:underline cursor-pointer">
+                        Lưu Sổ Tay
+                      </button>
+                    </div>
+                  </div>
                 </div>
-
-                {/* High-Converting Action Row: 1-Click Auto Try-On + Buy Full Set + Shuffle */}
-                <div className="flex flex-wrap items-center gap-2.5 border-t border-[#F1F2F6] pt-4">
-                  <button
-                    type="button"
-                    onClick={() => handleTryOutfit(rec)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#2F45C5] px-5 text-[13.5px] font-bold text-white hover:bg-[#2336A3] transition cursor-pointer"
-                  >
-                    <Wand2 className="h-4 w-4" />
-                    <span>Thử ghép ảnh AI</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleAddFullSetWithSizes(rec)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#141722] px-5 text-[13.5px] font-bold text-white hover:bg-[#2A2F3D] transition cursor-pointer"
-                  >
-                    <ShoppingBag className="h-4 w-4" />
-                    <span>Mua trọn bộ ({formatVnd(rec.addedCost)})</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleShuffleAlternatives(recIdx)}
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-4 text-[13px] font-bold text-[#141722] hover:border-[#141722] transition cursor-pointer"
-                    title="Đổi nhanh các món trong bộ sang phương án khác"
-                  >
-                    <Shuffle className="h-3.5 w-3.5" />
-                    <span>Đổi kiểu</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleShareOutfitForFeedback(rec)}
-                    className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#2F45C5]/40 bg-[#F8FAFF] px-3.5 text-[12.5px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
-                  >
-                    <QrCode className="h-3.5 w-3.5" />
-                    <span>Chia sẻ góp ý</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSaveOutfit(rec)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#F4F5F7] px-3.5 text-[12.5px] font-semibold text-[#374151] hover:bg-[#E5E7EB] transition cursor-pointer"
-                  >
-                    <Heart className="h-3.5 w-3.5 text-[#E53935]" />
-                    <span>Lưu Sổ Tay</span>
-                  </button>
-                </div>
-              </div>
+              </article>
             ))}
           </div>
         </div>

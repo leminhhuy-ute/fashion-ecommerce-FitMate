@@ -4,6 +4,7 @@ import { Heart, Play, Star, Sparkles, Eye, Scale, Rotate3d } from 'lucide-react'
 import type { Product, ColorOption } from '../types';
 import { formatVnd } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { productCutout } from './home/homeArt';
 import { getProductModel } from '../lib/product3d/modelIndex';
 
 /**
@@ -63,6 +64,10 @@ export function ProductCard({ product }: { product: Product }) {
   const secondaryHoverImg =
     activeOpt.images && activeOpt.images.length > 1 ? activeOpt.images[1] : null;
 
+  // Every card shows the product alone on the same backdrop. A color without a cutout keeps its own photo.
+  const mainImage = activeOpt.image || targetProduct.image;
+  const plainImage = mainImage === targetProduct.image ? productCutout(targetProduct) : null;
+
   const handleQuickSizeAdd = (e: React.MouseEvent, size: string) => {
     e.preventDefault();
     e.stopPropagation();
@@ -94,12 +99,14 @@ export function ProductCard({ product }: { product: Product }) {
   return (
     <Link to={productLink} className={`group flex flex-col ${outOfStock ? 'opacity-65' : ''}`}>
       {/* Clean Borderless 4:5 Studio Image Container (Editorial Anti-Clutter) */}
-      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-[#F4F4F2]">
+      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-[#F1F2F4]">
         <img
-          src={activeOpt.image || targetProduct.image}
+          src={plainImage || mainImage}
           alt={`${targetProduct.name} - ${activeOpt.label}`}
           loading="lazy"
-          className={`h-full w-full object-cover transition-all duration-500 ease-out group-hover:scale-[1.03] ${
+          className={`h-full w-full transition-all duration-500 ease-out group-hover:scale-[1.03] ${
+            plainImage ? 'object-contain px-[9%] pb-[9%] pt-[19%]' : 'object-cover'
+          } ${
             secondaryHoverImg ? 'group-hover:opacity-0' : ''
           }`}
         />
@@ -115,16 +122,16 @@ export function ProductCard({ product }: { product: Product }) {
         {/* Top-Right: one quiet editorial tag, then the 3D button (visible at rest so touch screens get it too) */}
         <div className="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1.5">
           {outOfStock ? (
-            <span className="inline-block rounded-md bg-[#141722]/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+            <span className="inline-block rounded-md bg-[#141722]/90 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
               {vi ? 'Hết hàng' : 'Sold out'}
             </span>
           ) : discountPct >= 15 ? (
-            <span className="inline-block rounded-md bg-[#141722] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white price-num">
+            <span className="inline-block rounded-md bg-[#141722] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white price-num">
               -{discountPct}%
             </span>
           ) : targetProduct.badge ? (
             <span
-              className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+              className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
                 targetProduct.badge.toLowerCase().includes('mới')
                   ? 'bg-[#2F45C5] text-white'
                   : 'bg-white/92 text-[#141722] border border-black/8'
@@ -282,7 +289,7 @@ export function ProductCard({ product }: { product: Product }) {
               <span className="text-[11px] font-medium text-[#7A8194]">+{colorOpts.length - 5}</span>
             )}
             {colorOpts.length > 1 && (
-              <span className="hidden sm:inline truncate text-[10.5px] font-medium text-[#6B7280] ml-0.5">
+              <span className="hidden sm:inline truncate text-[11.5px] font-medium text-[#6B7280] ml-0.5">
                 {activeOpt.label}
               </span>
             )}
@@ -309,7 +316,7 @@ export function ProductCard({ product }: { product: Product }) {
             </span>
             {discountPct > 0 && (
               <>
-                <span className="price-num text-[12px] text-[#9CA3AF] line-through">
+                <span className="price-num text-[12px] text-[#6B7280] line-through">
                   {formatVnd(targetProduct.originalPrice)}
                 </span>
                 <span className="price-num text-[11.5px] font-bold text-[#2F45C5]">

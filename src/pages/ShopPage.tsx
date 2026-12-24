@@ -2,7 +2,7 @@ import { hasBuyableVariant } from '../lib/variants';
 import { catalogDate, collections } from '../../server/services/catalogPages.mjs';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
-import { Search, SlidersHorizontal, RotateCcw, X, Play, LayoutGrid, Columns3, ChevronDown, Sparkles } from 'lucide-react';
+import { SlidersHorizontal, RotateCcw, X, LayoutGrid, Columns3, ChevronDown, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
 import { api, formatVnd } from '../lib/api';
@@ -449,6 +449,7 @@ export function ShopPage() {
   if (onlyVideo) activeChips.push({ label: vi ? 'Có Video Review' : 'Has Video Review', onClear: () => setOnlyVideo(false) });
   if (onlyPromo) activeChips.push({ label: vi ? 'Đang ưu đãi' : 'On Sale', onClear: () => setOnlyPromo(false) });
 
+  const filterCount = activeChips.length - (query.trim() ? 1 : 0);
   const hasOtherFilters = activeChips.length > (query.trim() ? 1 : 0) || Boolean(collection);
 
   const categoryBanner = useMemo(() => {
@@ -456,7 +457,7 @@ export function ShopPage() {
       return {
         src: '/images/banners/banner-womenswear.jpg',
         eyebrow: 'FITMATE ATELIER · WOMENSWEAR',
-        sub: 'Thiết kế tôn dáng, chất liệu mềm thoáng độc quyền từ FITMATE ATELIER',
+        sub: 'Thiết kế tôn dáng, chất liệu mềm thoáng từ FITMATE ATELIER',
       };
     }
     if (category === 'outerwear') {
@@ -489,8 +490,27 @@ export function ShopPage() {
 
   const filterControls = (
     <div className="divide-y divide-[#E5E7EB] text-[13.5px]">
-      {/* Category Accordion */}
-      <div className="pb-4">
+      <div className="grid grid-cols-4 gap-1 pb-4" role="group" aria-label={vi ? 'Giới tính' : 'Gender'}>
+        {GENDERS.map((g) => (
+          <button
+            key={g.key}
+            type="button"
+            aria-pressed={gender === g.key}
+            onClick={() => {
+              setGender(g.key);
+              setSubCategory('all');
+            }}
+            className={`min-h-[40px] rounded-lg px-1 text-[13px] font-bold transition cursor-pointer ${
+              gender === g.key ? 'bg-[#141722] text-white' : 'bg-[#F4F5F7] text-[#4B5163] hover:text-[#141722]'
+            }`}
+          >
+            {g.label.replace(/^Đồ /, '')}
+          </button>
+        ))}
+      </div>
+
+      {/* Category Accordion: the chosen category opens its garment types */}
+      <div className="py-4">
         <button
           type="button"
           onClick={() => toggleSection('category')}
@@ -502,24 +522,47 @@ export function ShopPage() {
         {openSections.category && (
           <div className="mt-2.5 flex flex-col gap-1">
             {CATEGORIES.map((c) => (
+              <div key={c.key}>
               <button
-                key={c.key}
                 type="button"
                 onClick={() => {
                   setCategory(c.key);
                   setSubCategory('all');
                 }}
-                className={`flex min-h-[38px] items-center justify-between rounded-xl px-3 text-[13px] transition cursor-pointer ${
+                aria-pressed={category === c.key}
+                className={`flex min-h-[40px] w-full items-center justify-between rounded-xl px-3 text-[13px] transition cursor-pointer ${
                   category === c.key
                     ? 'bg-[#141722] font-bold text-white'
                     : 'text-[#596070] hover:bg-[#F8F9FB] hover:text-[#141722]'
                 }`}
               >
                 <span className="text-left">{c.label}</span>
-                <span className={`price-num text-[11.5px] ${category === c.key ? 'text-white/80' : 'text-[#8A92A6]'}`}>
+                <span className={`price-num text-[11.5px] ${category === c.key ? 'text-white/80' : 'text-[#6B7280]'}`}>
                   {categoryCounts[c.key] || 0}
                 </span>
               </button>
+              {category === c.key && c.key !== 'all' && availableSubCategories.length > 1 && (
+                <div className="my-1 ml-3 flex flex-col border-l border-[#E5E7EB] pl-2">
+                  {availableSubCategories.map((sc) => {
+                    const chosen = subCategory.toLowerCase() === sc.name.toLowerCase();
+                    return (
+                      <button
+                        key={sc.name}
+                        type="button"
+                        aria-pressed={chosen}
+                        onClick={() => setSubCategory(chosen ? 'all' : sc.name)}
+                        className={`flex min-h-[36px] items-center justify-between rounded-lg px-2.5 text-left text-[13px] transition cursor-pointer ${
+                          chosen ? 'bg-[#EEF3FF] font-bold text-[#2F45C5]' : 'text-[#596070] hover:text-[#141722]'
+                        }`}
+                      >
+                        {sc.name}
+                        <span className="price-num text-[12px]">{sc.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              </div>
             ))}
           </div>
         )}
@@ -712,6 +755,17 @@ export function ShopPage() {
           <RotateCcw className="h-3.5 w-3.5" />
           {vi ? 'Đặt lại toàn bộ lọc' : 'Reset all filters'}
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setDrawerOpen(false);
+            setProfileModalOpen(true);
+          }}
+          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 text-[13px] font-bold text-[#2F45C5] hover:underline cursor-pointer"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          {vi ? 'Trắc nghiệm dáng & tông da' : 'Body & color quiz'}
+        </button>
       </div>
     </div>
   );
@@ -739,51 +793,11 @@ export function ShopPage() {
         </div>
       </div>
 
-      {/* Top Gender, Video Filter, Search, Sort & Grid Switcher */}
+      {/* Result count, filter button (phones), sort and grid. All filters live in the panel. */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5 sm:gap-4 sm:pb-4">
         <div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {GENDERS.map((g) => (
-              <button
-                key={g.key}
-                type="button"
-                onClick={() => {
-                  setGender(g.key);
-                  setSubCategory('all');
-                }}
-                className={`min-h-[36px] rounded-full px-4 text-[13px] font-bold transition cursor-pointer ${
-                  gender === g.key
-                    ? 'bg-[#141722] text-white'
-                    : 'border border-[#E5E7EB] bg-white text-[#596070] hover:border-[#141722] hover:text-[#141722]'
-                }`}
-              >
-                {g.label}
-              </button>
-            ))}
-
-            <button
-              type="button"
-              onClick={() => setOnlyVideo((v) => !v)}
-              className={`hidden lg:inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition cursor-pointer ${
-                onlyVideo
-                  ? 'bg-[#141722] text-white'
-                  : 'border border-[#E5E7EB] bg-[#F8F9FB] text-[#141722] hover:border-[#141722]'
-              }`}
-            >
-              <Play className="h-3 w-3 fill-current" />
-              <span>{vi ? `Có Video Lên Dáng (${videoCount})` : `Video Lookbooks (${videoCount})`}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setProfileModalOpen(true)}
-              className="hidden lg:inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#DCE4FF] bg-[#F5F8FF] px-3.5 text-[12.5px] font-bold text-[#2F45C5] hover:bg-[#2F45C5] hover:text-white transition cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{vi ? 'Trắc nghiệm Dáng & Tông da' : '30s Body & Color Quiz'}</span>
-            </button>
-          </div>
           {smartChips.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[12px]">
+            <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className="inline-flex items-center gap-1 font-bold text-[#2F45C5]">
                 <Sparkles className="h-3.5 w-3.5" />
                 Tìm kiếm thông minh:
@@ -805,7 +819,7 @@ export function ShopPage() {
               </button>
             </div>
           )}
-          <p className="mt-1 text-xs text-[#596070] sm:mt-2 sm:text-[13px]">
+          <p className="text-[13px] text-[#596070] sm:text-[14px]">
             {vi ? (
               <>
                 Hiển thị <strong className="text-[#141722]">{filtered.length}</strong> thiết kế
@@ -818,26 +832,15 @@ export function ShopPage() {
           </p>
         </div>
 
-        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             className="btn-secondary inline-flex items-center gap-2 px-4 text-[13.5px] lg:hidden cursor-pointer"
           >
             <SlidersHorizontal className="h-4 w-4" />
-            <span>{vi ? 'Bộ lọc' : 'Filters'}</span>
+            <span>{vi ? 'Bộ lọc' : 'Filters'}{filterCount > 0 ? ` (${filterCount})` : ''}</span>
           </button>
-
-          <div className="relative order-last w-full sm:order-none sm:w-auto">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#596070]" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label={vi ? 'Tìm trong danh mục' : 'Search catalog'}
-              placeholder={vi ? 'Tìm sản phẩm…' : 'Search products…'}
-              className="h-10 w-full sm:w-60 rounded-full border border-[#D1D5DB] bg-white pl-9 pr-3.5 text-[13px] text-[#141722] focus:border-[#141722] focus:outline-none"
-            />
-          </div>
 
           <select
             value={sortBy}
@@ -885,37 +888,6 @@ export function ShopPage() {
           </div>
         </div>
       </div>
-
-      {/* Dynamic Sub-Category Quick Pills */}
-      {availableSubCategories.length > 1 && (
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setSubCategory('all')}
-            className={`min-h-[36px] shrink-0 rounded-xl border px-3.5 text-[13px] font-semibold transition cursor-pointer ${
-              subCategory === 'all'
-                ? 'border-[#4658CF] bg-[#EEF3FF] text-[#4658CF]'
-                : 'border-[#E4E7F1] bg-white text-[#5A6075] hover:border-[#C5D5FF]'
-            }`}
-          >
-            {vi ? 'Tất cả loại' : 'All types'}
-          </button>
-          {availableSubCategories.map((sc) => (
-            <button
-              key={sc.name}
-              type="button"
-              onClick={() => setSubCategory(sc.name)}
-              className={`min-h-[36px] shrink-0 rounded-xl border px-3.5 text-[13px] font-semibold transition cursor-pointer ${
-                subCategory.toLowerCase() === sc.name.toLowerCase()
-                  ? 'border-[#4658CF] bg-[#EEF3FF] text-[#4658CF]'
-                  : 'border-[#E4E7F1] bg-white text-[#5A6075] hover:border-[#C5D5FF]'
-              }`}
-            >
-              {sc.name} <span className="text-[11.5px] opacity-70">({sc.count})</span>
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Active Filter Chips */}
       {activeChips.length > 0 && (

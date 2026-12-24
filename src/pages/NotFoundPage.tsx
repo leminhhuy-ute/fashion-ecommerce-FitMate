@@ -21,8 +21,8 @@ export default function NotFoundPage() {
         </h1>
         <p className="mt-2 text-[15px] leading-relaxed text-[#5A6075]">
           {vi
-            ? 'Bạn có thể quay về Trang chủ, khám phá 122 thiết kế độc quyền thuộc 5 dòng sản phẩm FITMATE hoặc ghé Phòng thử đồ trực tuyến.'
-            : 'Head back home, browse all 122 real items from 12 Vietnamese brands, or step into the AI Fitting Room.'}
+            ? 'Bạn có thể quay về Trang chủ, xem 5 dòng sản phẩm FITMATE hoặc ghé Phòng thử đồ trực tuyến.'
+            : 'Head back home, browse the 5 FITMATE lines, or step into the AI Fitting Room.'}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-3 pt-2">

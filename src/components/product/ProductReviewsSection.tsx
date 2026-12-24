@@ -362,7 +362,7 @@ export function ProductReviewsSection({
       )}
 
       {/* Filter Chips: Star / Fit / Photos + Purchased Size */}
-      {(() => {
+      {reviews.length > 0 && (() => {
         const fitTwinCount = reviews.filter(isFitTwin).length;
 
         return (

@@ -45,6 +45,7 @@ import type { Product, ColorOption, OutfitValueData, ProductReview } from '../ty
 import { getProductModel } from '../lib/product3d/modelIndex';
 import { useDismiss } from '../lib/useDismiss';
 import { useFooterInView } from '../lib/useFooterInView';
+import { wholeSentences } from '../lib/productText';
 
 type MediaSlide =
   | { type: 'video'; key: string; poster: string }
@@ -410,6 +411,11 @@ export function ProductDetailPage() {
   const activeColorLabel = activeColorOpt?.label || product.colorLabel;
   const activeColorHex = activeColorOpt?.hex || product.colorHex;
   const activeColorImage = activeColorOpt?.image || product.image;
+  const description = wholeSentences(product.description);
+  // Colours without a photo of their own point at one group photo: show the colour itself, not that photo
+  const sharesPhoto = (image: string) => colorOptions.filter((o) => o.image === image).length > 1;
+  const groupPhotoShown =
+    activeSlide?.type === 'image' && activeSlide.url === activeColorImage && sharesPhoto(activeColorImage);
 
   const productWithSelectedColor: Product = {
     ...product,
@@ -731,6 +737,14 @@ export function ProductDetailPage() {
               </div>
             )}
 
+            {groupPhotoShown && (
+              <p className="text-[13px] text-[#596070]">
+                {vi
+                  ? `Ảnh chụp chung các màu. Bạn đang chọn màu ${activeColorLabel}.`
+                  : `This photo shows several colors. You selected ${activeColorLabel}.`}
+              </p>
+            )}
+
             {/* Clean product video caption under thumbnails */}
             {rv && (
               <div className="flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#FAFAFB] px-3.5 py-2.5 text-[12px] text-[#596070]">
@@ -743,7 +757,7 @@ export function ProductDetailPage() {
 
         {/* Right Info Column */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-2xl border border-[#E4E7F1] bg-white p-6 sm:p-7 space-y-5">
+          <div className="rounded-2xl border border-[#E4E7F1] bg-white p-4 sm:p-7 space-y-5">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] font-medium text-[#5A6075]">
@@ -795,7 +809,7 @@ export function ProductDetailPage() {
                   {formatVnd(product.price)}
                 </span>
                 {product.originalPrice > product.price && (
-                  <span className="price-num text-[16px] text-[#8A90A6] line-through">
+                  <span className="price-num text-[16px] text-[#6B7280] line-through">
                     {formatVnd(product.originalPrice)}
                   </span>
                 )}
@@ -838,17 +852,27 @@ export function ProductDetailPage() {
                           : 'border-[#D5DCF0] bg-white hover:border-[#4658CF]'
                       } ${optOut ? 'opacity-60' : ''}`}
                     >
-                      <img
-                        src={opt.image}
-                        alt={opt.label}
-                        className="h-10 w-8.5 shrink-0 rounded-lg object-cover bg-[#F4F2EE]"
-                      />
+                      {sharesPhoto(opt.image) ? (
+                        <span
+                          aria-hidden="true"
+                          className="h-10 w-8.5 shrink-0 rounded-lg border border-black/15"
+                          style={{ backgroundColor: opt.hex }}
+                        />
+                      ) : (
+                        <img
+                          src={opt.image}
+                          alt={opt.label}
+                          className="h-10 w-8.5 shrink-0 rounded-lg object-cover bg-[#F4F2EE]"
+                        />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span
-                            className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20"
-                            style={{ backgroundColor: opt.hex }}
-                          />
+                          {!sharesPhoto(opt.image) && (
+                            <span
+                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20"
+                              style={{ backgroundColor: opt.hex }}
+                            />
+                          )}
                           <span
                             className={`text-[13.5px] leading-tight ${
                               isSelected ? 'font-bold text-[#222637]' : 'font-semibold text-[#222637]'
@@ -1077,7 +1101,7 @@ export function ProductDetailPage() {
                   type="button"
                   disabled={outOfStock}
                   onClick={handleAddToCartClick}
-                  className="btn-primary flex h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-[14px] cursor-pointer sm:px-6 sm:text-[15.5px]"
+                  className="btn-primary flex h-12 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-[14px] cursor-pointer sm:px-6 sm:text-[15.5px]"
                 >
                   <ShoppingBag className="h-5 w-5 shrink-0" />
                   <span>
@@ -1086,8 +1110,10 @@ export function ProductDetailPage() {
                         ? product.discontinued ? 'Đã ngừng bán' : 'Tạm hết hàng'
                         : 'Sold Out'
                       : vi
-                      ? `Thêm vào giỏ · ${formatVnd(product.price * quantity)}`
-                      : `Add to Cart · ${formatVnd(product.price * quantity)}`}
+                      ? 'Thêm vào giỏ'
+                      : 'Add to Cart'}
+                    {/* On phones the button has no room for the total; the price is right above and in the bottom bar */}
+                    {!outOfStock && <span className="hidden sm:inline"> · {formatVnd(product.price * quantity)}</span>}
                   </span>
                 </button>
               </div>
@@ -1133,11 +1159,11 @@ export function ProductDetailPage() {
                   </li>
                 ))}
               </ul>
-              <p className="pt-1 text-[14px] leading-relaxed text-[#5A6075]">{product.description}</p>
+              {description && <p className="pt-1 text-[14px] leading-relaxed text-[#5A6075]">{description}</p>}
             </div>
 
             {/* Coolmate-style 6 Service Commitments Grid */}
-            <div className="grid grid-cols-2 gap-2.5 border-t border-[#E4E7F1] pt-4 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2.5 border-t border-[#E4E7F1] pt-4">
               {[
                 {
                   icon: RefreshCw,
