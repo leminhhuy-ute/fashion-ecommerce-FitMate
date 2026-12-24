@@ -21,6 +21,13 @@ export interface PhotoSet {
   people: Standing[];
 }
 
+export interface BannerSet extends PhotoSet {
+  /** Percent of the width that a title can take before it reaches the people, on a phone and on wider screens. */
+  room: [phone: number, wide: number];
+  /** The same for a title of one line, in sets where only low things stand on the left. */
+  topRoom?: number;
+}
+
 /** People in the shop's clothes, cut out of the shop's own catalogue photos: `54-2` is the second photo of prod-54. */
 const person = (photo: string) => `/images/set/${photo}.webp`;
 
@@ -71,6 +78,7 @@ const sun = {
 export const SETS = {
   women: {
     ...peach,
+    room: [62, 52],
     people: [
       { src: person('54-2'), height: 100, right: -1 },
       { src: person('53-3'), height: 100, right: 16 },
@@ -79,6 +87,7 @@ export const SETS = {
   },
   womenTops: {
     ...peach,
+    room: [64, 57],
     people: [
       { src: person('41-2'), height: 100, right: 0 },
       { src: person('38-3'), height: 100, right: 20, phone: [100, -7] },
@@ -86,6 +95,7 @@ export const SETS = {
   },
   womenJackets: {
     ...peach,
+    room: [68, 61],
     people: [
       { src: person('54-2'), height: 100, right: -1 },
       { src: person('52-2'), height: 100, right: 20, phone: [100, -4] },
@@ -93,31 +103,36 @@ export const SETS = {
   },
   womenTrousers: {
     ...peach,
+    room: [70, 66],
     people: [
       { src: person('99-3'), height: 121, right: 0, bottom: -10 },
       { src: person('99-1'), height: 121, right: 14, bottom: -10, phone: [121, -14] },
     ],
   },
-  womenJeans: { ...peach, people: [{ src: person('72-1'), height: 106, right: 12, bottom: -3, phone: [106, -3] }] },
+  womenJeans: { ...peach, room: [70, 70], people: [{ src: person('72-1'), height: 106, right: 12, bottom: -3, phone: [106, -3] }] },
   men: {
     ...sky,
+    room: [64, 56],
     people: [
       { src: person('60-3'), height: 92, right: -6 },
       { src: person('07-2'), height: 98, right: 9.5, phone: [100, -9] },
       { src: person('60-2'), height: 92, right: 25 },
     ],
   },
-  menTops: { ...sky, people: [{ src: person('07-2'), height: 100, right: 12, phone: [100, -9] }] },
+  menTops: { ...sky, room: [64, 62], people: [{ src: person('07-2'), height: 100, right: 12, phone: [100, -9] }] },
   menJackets: {
     ...sky,
+    room: [68, 59],
     people: [
       { src: person('60-3'), height: 97, right: 0 },
       { src: person('60-2'), height: 97, right: 20, phone: [98, -8] },
     ],
   },
-  menTrousers: { ...sky, people: [{ src: person('73-2'), height: 100, right: 8, phone: [100, -2] }] },
+  menTrousers: { ...sky, room: [66, 72], people: [{ src: person('73-2'), height: 100, right: 8, phone: [100, -2] }] },
   accessories: {
     ...mint,
+    room: [72, 56],
+    topRoom: 72,
     people: [
       { src: cutout('prod-04'), height: 50, right: 34, bottom: 4, shadow: true },
       { src: cutout('prod-108'), height: 54, right: 20, bottom: 6, shadow: true },
@@ -126,31 +141,37 @@ export const SETS = {
   },
   shoes: {
     ...mint,
+    room: [66, 51],
+    topRoom: 72,
     people: [
       { src: cutout('prod-106'), height: 47, right: 1, bottom: 5, shadow: true },
       { src: cutout('prod-107'), height: 47, right: 18, bottom: 5, shadow: true },
       { src: cutout('prod-104'), height: 47, right: 35, bottom: 5, phone: [50, 3], shadow: true },
     ],
   },
-  sale: { ...sun, people: [{ src: person('18-2'), height: 100, right: 9, phone: [100, -9] }] },
-  campus: { ...sun, people: [{ src: person('113-2'), height: 93, right: 6, bottom: 3, phone: [94, 3], shadow: true }] },
-  halfWomen: { ...peach, people: [{ src: person('53-3'), height: 100, right: 6, phone: [92, -14] }] },
-  halfMen: { ...sky, people: [{ src: person('07-2'), height: 98, right: -4, phone: [86, -21] }] },
-  womenMenu: {
+  sale: { ...sun, room: [66, 68], people: [{ src: person('18-2'), height: 100, right: 9, phone: [100, -9] }] },
+  campus: { ...sun, room: [70, 78], people: [{ src: person('113-2'), height: 93, right: 6, bottom: 3, phone: [94, 3], shadow: true }] },
+  halfWomen: { ...peach, room: [54, 54], people: [{ src: person('53-3'), height: 100, right: 6, phone: [92, -14] }] },
+  halfMen: { ...sky, room: [64, 62], people: [{ src: person('07-2'), height: 98, right: -4, phone: [86, -21] }] },
+} satisfies Record<string, BannerSet>;
+
+/** The same rooms behind the three menus. */
+export const MENU_SETS = {
+  nu: {
     ...peach,
     people: [
       { src: person('53-3'), height: 100, right: -1 },
       { src: person('54-3'), height: 100, right: 13, phone: [100, 0] },
     ],
   },
-  menMenu: {
+  nam: {
     ...sky,
     people: [
       { src: person('60-2'), height: 92, right: 14 },
       { src: person('07-2'), height: 100, right: -4, phone: [100, -4] },
     ],
   },
-  accessoriesMenu: {
+  phukien: {
     ...mint,
     people: [
       { src: cutout('prod-108'), height: 46, right: 21, bottom: 5, shadow: true },
