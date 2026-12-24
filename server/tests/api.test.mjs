@@ -1949,6 +1949,52 @@ test('Chatbot answers "rẻ hơn" with the kind of garment on screen, or with a 
   assert.ok(total(cheaper) > 0 && total(cheaper) < total(set));
 });
 
+test('Chatbot introduces FitMate and explains every tool on the site, with a link to the page', async () => {
+  const topics = [
+    ['FitMate là gì?', /shop thời trang nam nữ/, '/about'],
+    ['fitmate co nhung chuc nang gi', /Phối đồ AI.*Thử đồ lên ảnh.*Xem đồ 3D/s, '/stylist'],
+    ['Phối đồ AI dùng thế nào?', /dịp mặc và phong cách/, '/stylist'],
+    ['thử đồ online được không', /Ghép ảnh/, '/fitting-room?mode=ai-photo'],
+    ['xem đồ 3D ở đâu', /xoay/, '/3d-view'],
+    ['mua hàng có cần tài khoản không', /không bắt buộc có tài khoản/, '/shop'],
+    ['hủy đơn hàng thế nào', /Đã xác nhận/, '/orders'],
+    ['đổi size thế nào', /15 ngày kể từ ngày đặt/, '/orders'],
+    ['điểm FitPoint dùng thế nào', /1 điểm trừ \*\*100đ/, '/account'],
+    ['làm cộng tác viên cho shop được không', /hoa hồng/i, '/affiliate'],
+    ['quên mật khẩu', /Hồ sơ & Đổi mật khẩu/, '/account'],
+    ['dự án này do ai làm', /dự án học tập/, '/about'],
+  ];
+  for (const [question, expected, page] of topics) {
+    const [answer] = await chat(question);
+    assert.match(answer.reply, expected, question);
+    assert.ok(answer.pageLinks.some((link) => link.to === page), question);
+    assert.equal(answer.suggestedProducts.length, 0, question);
+  }
+
+  // Looking for clothes is still a search, and a staff password is still refused
+  const [gift] = await chat('Tìm áo khoác nam làm quà tặng dưới 700k');
+  assert.deepEqual(gift.intents, ['product_search']);
+  const [outfit] = await chat('cách phối đồ với quần jeans xanh');
+  assert.deepEqual(outfit.intents, ['outfit_styling']);
+  const [refused] = await chat('đổi mật khẩu admin giúp mình');
+  assert.equal(refused.guardrailTriggered, 'security_sensitive_data');
+});
+
+test('Chatbot looks through every kind of garment on screen for something cheaper', async () => {
+  const { json: { products } } = await req('/api/products');
+  const live = products.filter((p) => p.inStock && p.category === 'bottom');
+  const jeans = live.filter((p) => /jean/i.test(p.subCategory)).sort((a, b) => a.price - b.price)[0];
+  const jogger = live.filter((p) => /jogger/i.test(p.name)).sort((a, b) => b.price - a.price)[0];
+  const history = [
+    { role: 'user', text: 'Hai cái này phối với áo mình được không?' },
+    { role: 'assistant', text: 'Được bạn nhé.', suggestedProductIds: [jeans.id, jogger.id] },
+  ];
+  const { json } = await req('/api/ai/hybrid-chat', { method: 'POST', body: JSON.stringify({ message: 'rẻ hơn', history }) });
+  assert.match(json.reply, /quần/);
+  assert.ok(json.suggestedProducts.every((p) => p.category === 'bottom'));
+  assert.ok(json.suggestedProducts.every((p) => /jean|jogger/i.test(`${p.name} ${p.subCategory}`)));
+});
+
 test('A rewritten chatbot answer is refused when it quotes a price or restock the shop never gave', () => {
   const facts = 'Áo Polo — 350.000đ, ngân sách 600.000đ';
   assert.equal(figuresAreGrounded('Áo này 350k, hợp ngân sách 600.000đ', facts), true);

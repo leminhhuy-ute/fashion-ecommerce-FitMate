@@ -175,6 +175,11 @@ const ASKS_SIZE = /(chọn size|tư vấn size|mặc size|size nào|size gì|siz
 export const ASKS_CHEAPER = /(rẻ hơn|thấp hơn|mềm hơn|tiết kiệm hơn)/;
 export const ASKS_OTHER_COLOR = /(màu khác|màu nào khác|còn màu nào|còn màu gì|có màu gì|có màu nào|có những màu|đổi màu|khác màu)/;
 
+// "Mua áo khoác cho bạn gái" says who will wear it
+const FOR_HER = viWord('(?:cho|tặng) (?:bạn gái|vợ|mẹ|má|chị|em gái|chị gái|con gái|bà)(?: \\p{L}+)?');
+const FOR_HIM = viWord('(?:cho|tặng) (?:bạn trai|chồng|ba|bố|em trai|anh trai|con trai|ông)(?: \\p{L}+)?');
+const wearerGender = (text) => (FOR_HER.test(text) ? 'nu' : FOR_HIM.test(text) ? 'nam' : null);
+
 export function readTurn(rawText, normText, closet = []) {
   const parsed = parseVietnamesePrompt(normText, null, closet);
   const garment = detectGarment(normText);
@@ -187,7 +192,7 @@ export function readTurn(rawText, normText, closet = []) {
   return {
     parsed,
     garment,
-    gender: parsed.detected.gender,
+    gender: parsed.detected.gender || wearerGender(normText),
     size: detectSize(normText, rawText),
     price: detectPrice(normText, parsed.detected.budget),
     colors: detectColors(normText, parsed),
