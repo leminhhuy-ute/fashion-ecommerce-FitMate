@@ -24,6 +24,8 @@ interface ChatMsg {
   followUpChips?: string[];
   /** The size this answer is about; shown on the cards that have it in stock */
   selectedSize?: string | null;
+  /** Pages this answer talks about */
+  pageLinks?: { label: string; to: string }[];
   failed?: boolean;
 }
 
@@ -79,6 +81,8 @@ function compressChatPhoto(file: File): Promise<string> {
 }
 
 const SAMPLE_QUESTIONS = [
+  'FitMate là gì?',
+  'FitMate có những chức năng gì?',
   'Nam cao 1m72 nặng 65kg mặc áo size nào vừa?',
   'Tìm áo sơ mi nam dưới 400k & hỏi phí ship',
   'Gợi ý phối đồ đi làm thanh lịch dưới 900k',
@@ -90,7 +94,7 @@ const SAMPLE_QUESTIONS = [
 const WELCOME_MSG: ChatMsg = {
   id: 'welcome',
   role: 'assistant',
-  text: 'Xin chào! Mình là chuyên viên tư vấn bán hàng AI của **FITMATE**. Bạn có thể hỏi tìm sản phẩm, kiểm tra tồn kho theo size, so sánh mẫu, tư vấn phối đồ theo ngân sách, tra cứu đơn hàng cá nhân hoặc gửi ảnh món đồ sẵn có (📷) để mình gợi ý phối đồ chuẩn gu nhé!',
+  text: 'Xin chào! Mình là trợ lý AI của **FitMate**. Mình giúp bạn tìm đồ còn hàng, chọn size, phối đồ, tra cứu đơn và hướng dẫn mọi chức năng của web. Bạn cũng có thể gửi ảnh một món đồ để mình gợi ý cách phối.',
 };
 
 export function HybridAssistantDrawer() {
@@ -173,6 +177,7 @@ export function HybridAssistantDrawer() {
           suggestedProducts: res.suggestedProducts,
           followUpChips: Array.isArray(res.followUpChips) ? res.followUpChips : [],
           selectedSize: res.selectedSize || null,
+          pageLinks: Array.isArray(res.pageLinks) ? res.pageLinks : [],
         },
       ]);
       if (res.creditUsed > 0) {
@@ -278,6 +283,21 @@ export function HybridAssistantDrawer() {
                   </span>
                 )}
                 <p>{m.role === 'assistant' ? renderFormattedText(m.text) : m.text}</p>
+
+                {m.pageLinks && m.pageLinks.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {m.pageLinks.map((page) => (
+                      <Link
+                        key={page.to}
+                        to={page.to}
+                        onClick={() => setAssistantOpen(false)}
+                        className="rounded-full bg-[#141722] px-3.5 py-2 text-[12px] font-bold text-white hover:bg-[#2F45C5]"
+                      >
+                        {page.label}
+                      </Link>
+                    ))}
+                  </div>
+                )}
 
                 {m.suggestedProducts && m.suggestedProducts.length > 0 && (
                   <div className="mt-3 space-y-2 border-t border-[#E5E7EB] pt-2.5">
