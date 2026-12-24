@@ -27,15 +27,9 @@ import { getSnowEnabled, isSnowSeason, toggleSnowEnabled } from './HolidaySnowfa
 import { matchesSearch } from '../lib/searchText';
 import { STUDIO_PRIMARY_TABS, isStudioRoute } from './StudioHubShell';
 import { formatVnd } from '../lib/api';
+import { MegaMenuDrawer, MegaMenuPanel, preloadMenuPhotos } from './category/MegaMenu';
+import { getMegaMenus, type MegaKey } from './category/menuData';
 import type { AppLang } from '../lib/i18n';
-
-type MegaKey = 'nam' | 'nu' | 'phukien';
-
-interface MegaColumn {
-  title: string;
-  to: string;
-  links: Array<{ label: string; to: string; badge?: string }>;
-}
 
 /** Crisp circular Vietnam flag SVG (never falls back to "VN" text on Windows) */
 function VietnamFlagIcon({ className = 'h-[18px] w-[18px]' }: { className?: string }) {
@@ -66,189 +60,6 @@ function EnglishFlagIcon({ className = 'h-[18px] w-[18px]' }: { className?: stri
       </g>
     </svg>
   );
-}
-
-function getMegaMenus(vi: boolean): Record<
-  MegaKey,
-  {
-    label: string;
-    columns: MegaColumn[];
-    occasions: Array<{ label: string; to: string }>;
-    promoCard: { tag: string; title: string; subtitle: string; image: string; to: string };
-  }
-> {
-  return {
-    nam: {
-      label: vi ? 'NAM' : 'MEN',
-      columns: [
-        {
-          title: vi ? 'TẤT CẢ ĐỒ NAM' : 'ALL MENSWEAR',
-          to: '/shop?gender=nam',
-          links: [
-            { label: vi ? 'Xem tất cả sản phẩm Nam' : 'Shop all Men', to: '/shop?gender=nam' },
-            { label: vi ? 'Bán chạy nhất' : 'Best Sellers', to: '/shop?gender=nam&sort=bestseller', badge: 'Hot' },
-            { label: vi ? 'Có Video Review thực tế' : 'With Video Reviews', to: '/shop?gender=nam&hasVideo=true', badge: 'Video' },
-            { label: vi ? 'Đang ưu đãi giảm giá' : 'On Sale', to: '/shop?gender=nam&promo=true', badge: 'Sale' },
-          ],
-        },
-        {
-          title: vi ? 'ÁO NAM' : 'MEN TOPS',
-          to: '/shop?gender=nam&category=top',
-          links: [
-            { label: vi ? 'Tất cả áo Nam' : 'All Men Tops', to: '/shop?gender=nam&category=top' },
-            { label: vi ? 'Áo Thun' : 'T-Shirts', to: '/shop?gender=nam&category=top&sub=Áo thun' },
-            { label: vi ? 'Áo Polo' : 'Polo Shirts', to: '/shop?gender=nam&category=top&sub=Áo polo' },
-            { label: vi ? 'Áo Sơ Mi' : 'Shirts', to: '/shop?gender=nam&category=top&sub=Áo sơ mi' },
-            { label: vi ? 'Áo Khoác, Bomber & Hoodie' : 'Jackets & Hoodies', to: '/shop?gender=nam&category=outerwear' },
-          ],
-        },
-        {
-          title: vi ? 'QUẦN NAM' : 'MEN BOTTOMS',
-          to: '/shop?gender=nam&category=bottom',
-          links: [
-            { label: vi ? 'Tất cả quần Nam' : 'All Men Bottoms', to: '/shop?gender=nam&category=bottom' },
-            { label: vi ? 'Quần Jeans' : 'Jeans', to: '/shop?gender=nam&category=bottom&sub=Quần jeans' },
-            { label: vi ? 'Quần Tây / Âu' : 'Dress Trousers', to: '/shop?gender=nam&category=bottom&sub=Quần âu' },
-            { label: vi ? 'Quần Kaki & Quần Dài' : 'Chinos & Jogger', to: '/shop?gender=nam&category=bottom&sub=Quần dài' },
-            { label: vi ? 'Quần Short' : 'Shorts', to: '/shop?gender=nam&category=bottom&sub=Quần short' },
-          ],
-        },
-        {
-          title: vi ? 'GIÀY & PHỤ KIỆN NAM' : 'FOOTWEAR & GEAR',
-          to: '/shop?gender=nam&category=footwear',
-          links: [
-            { label: vi ? 'Giày Sneaker FitMate Move' : 'FitMate Move Sneakers', to: '/shop?gender=nam&category=footwear' },
-            { label: vi ? 'Balo FitMate Urban & Move' : 'FitMate Backpacks', to: '/shop?category=accessory&sub=Balo' },
-            { label: vi ? 'Mũ lưỡi trai FitMate' : 'FitMate Caps', to: '/shop?gender=nam&category=accessory&sub=Mũ lưỡi trai' },
-            { label: vi ? 'Tất cả phụ kiện' : 'All Accessories', to: '/shop?category=accessory' },
-          ],
-        },
-      ],
-      occasions: [
-        { label: vi ? 'Mặc đi học hằng ngày' : 'Daily Campus', to: '/shop?gender=nam&occasion=di-hoc' },
-        { label: vi ? 'Đi làm / Công sở' : 'Office & Smart', to: '/shop?gender=nam&occasion=di-lam' },
-        { label: vi ? 'Dạo phố cuối tuần' : 'Weekend Street', to: '/shop?gender=nam&occasion=di-choi' },
-        { label: vi ? 'Hẹn hò lịch sự' : 'Date Night', to: '/shop?gender=nam&occasion=hen-ho' },
-      ],
-      promoCard: {
-        tag: vi ? 'BST NAM MỚI' : 'MEN COLLECTION',
-        title: vi ? 'Bộ Phối Đi Học & Dạo Phố' : 'Everyday Campus Essentials',
-        subtitle: vi
-          ? 'Áo thun, sơ mi Oxford dễ mặc hằng ngày từ 199.000đ'
-          : 'Crisp tees, polos & Oxford shirts from 199K',
-        image: '/images/catalog/prod-23-3.jpg',
-        to: '/shop?gender=nam',
-      },
-    },
-    nu: {
-      label: vi ? 'NỮ' : 'WOMEN',
-      columns: [
-        {
-          title: vi ? 'TẤT CẢ ĐỒ NỮ' : 'ALL WOMENSWEAR',
-          to: '/shop?gender=nu',
-          links: [
-            { label: vi ? 'Xem tất cả đồ Nữ & Unisex' : 'Shop all Women', to: '/shop?gender=nu' },
-            { label: vi ? 'Được yêu thích nhất' : 'Best Sellers', to: '/shop?gender=nu&sort=bestseller', badge: 'Hot' },
-            { label: vi ? 'Có Video Review TikTok' : 'TikTok Video Reviews', to: '/shop?gender=nu&hasVideo=true', badge: 'Video' },
-            { label: vi ? 'Đang giảm giá hôm nay' : 'On Sale', to: '/shop?gender=nu&promo=true', badge: 'Sale' },
-          ],
-        },
-        {
-          title: vi ? 'ÁO NỮ & LAYER' : 'WOMEN TOPS',
-          to: '/shop?gender=nu&category=top',
-          links: [
-            { label: vi ? 'Tất cả áo Nữ' : 'All Women Tops', to: '/shop?gender=nu&category=top' },
-            { label: vi ? 'Áo Kiểu FitMate Atelier' : 'FitMate Atelier Tops', to: '/shop?gender=nu&category=top&sub=Áo kiểu' },
-            { label: vi ? 'Áo Sơ Mi & Blouse' : 'Shirts & Blouses', to: '/shop?gender=nu&category=top&sub=Áo sơ mi' },
-            { label: vi ? 'Áo Thun Unisex' : 'Unisex Tees', to: '/shop?gender=nu&category=top&sub=Áo thun' },
-            { label: vi ? 'Áo Khoác & Cardigan' : 'Jackets & Cardigans', to: '/shop?gender=nu&category=outerwear' },
-          ],
-        },
-        {
-          title: vi ? 'QUẦN NỮ' : 'WOMEN BOTTOMS',
-          to: '/shop?gender=nu&category=bottom',
-          links: [
-            { label: vi ? 'Tất cả quần Nữ' : 'All Women Bottoms', to: '/shop?gender=nu&category=bottom' },
-            { label: vi ? 'Quần Jeans Ống Suông' : 'Straight Jeans', to: '/shop?gender=nu&category=bottom&sub=Quần jeans' },
-            { label: vi ? 'Quần Âu Ống Suông Atelier' : 'Atelier Tailored Trousers', to: '/shop?gender=nu&category=bottom&sub=Quần âu' },
-            { label: vi ? 'Quần Dài & Capri' : 'Long Pants', to: '/shop?gender=nu&category=bottom&sub=Quần dài' },
-            { label: vi ? 'Quần Short Năng Động' : 'Shorts', to: '/shop?gender=nu&category=bottom&sub=Quần short' },
-          ],
-        },
-        {
-          title: vi ? 'GIÀY & TÚI XÁCH' : 'SHOES & BAGS',
-          to: '/shop?gender=nu&category=accessory',
-          links: [
-            { label: vi ? 'Sneaker Nữ FitMate Move' : 'FitMate Women Sneakers', to: '/shop?gender=nu&category=footwear' },
-            { label: vi ? 'Túi xách FitMate Atelier' : 'FitMate Atelier Handbags', to: '/shop?gender=nu&category=accessory&sub=Túi đeo chéo' },
-            { label: vi ? 'Balo đi học & đi làm' : 'Backpacks', to: '/shop?category=accessory&sub=Balo' },
-          ],
-        },
-      ],
-      occasions: [
-        { label: vi ? 'Mặc đi học' : 'Campus', to: '/shop?gender=nu&occasion=di-hoc' },
-        { label: vi ? 'Công sở thanh lịch' : 'Office Chic', to: '/shop?gender=nu&occasion=di-lam' },
-        { label: vi ? 'Đi chơi / Cà phê' : 'Coffee & Weekend', to: '/shop?gender=nu&occasion=di-choi' },
-        { label: vi ? 'Hẹn hò cuối tuần' : 'Date Night', to: '/shop?gender=nu&occasion=hen-ho' },
-      ],
-      promoCard: {
-        tag: 'FITMATE ATELIER',
-        title: vi ? 'Thanh Lịch Công Sở & Cuối Tuần' : 'Effortless Everyday Chic',
-        subtitle: vi
-          ? 'Áo kiểu nữ tính, quần ống suông tôn dáng'
-          : 'Tailored trousers & airy blouses from FitMate Atelier',
-        image: '/images/catalog/prod-100-1.jpg',
-        to: '/shop?gender=nu',
-      },
-    },
-    phukien: {
-      label: vi ? 'PHỤ KIỆN' : 'ACCESSORIES',
-      columns: [
-        {
-          title: vi ? 'GIÀY DÉP' : 'FOOTWEAR',
-          to: '/shop?category=footwear',
-          links: [
-            { label: vi ? 'Tất cả Sneaker FitMate Move' : 'All FitMate Move Sneakers', to: '/shop?category=footwear' },
-            { label: vi ? 'Sneaker Nam' : 'Men Sneakers', to: '/shop?gender=nam&category=footwear' },
-            { label: vi ? 'Sneaker Nữ' : 'Women Sneakers', to: '/shop?gender=nu&category=footwear' },
-          ],
-        },
-        {
-          title: vi ? 'BALO · TÚI · MŨ' : 'BAGS & CAPS',
-          to: '/shop?category=accessory',
-          links: [
-            { label: vi ? 'Tất cả phụ kiện' : 'All Accessories', to: '/shop?category=accessory' },
-            { label: vi ? 'Balo FitMate Move & Urban' : 'FitMate Backpacks', to: '/shop?category=accessory&sub=Balo' },
-            { label: vi ? 'Túi đeo chéo & Túi xách' : 'Crossbody & Handbags', to: '/shop?category=accessory&sub=Túi đeo chéo' },
-            { label: vi ? 'Mũ lưỡi trai FitMate' : 'FitMate Baseball Caps', to: '/shop?category=accessory&sub=Mũ lưỡi trai' },
-          ],
-        },
-        {
-          title: vi ? '5 DÒNG THIẾT KẾ FITMATE' : '5 FITMATE LINES',
-          to: '/shop',
-          links: [
-            { label: 'FITMATE ESSENTIALS · Hằng ngày', to: '/shop?brand=FITMATE%20ESSENTIALS' },
-            { label: 'FITMATE SMART · Công sở', to: '/shop?brand=FITMATE%20SMART' },
-            { label: 'FITMATE URBAN · Streetwear', to: '/shop?brand=FITMATE%20URBAN' },
-            { label: 'FITMATE ATELIER · Đồ Nữ', to: '/shop?brand=FITMATE%20ATELIER' },
-            { label: 'FITMATE MOVE · Sneaker & Phụ kiện', to: '/shop?brand=FITMATE%20MOVE' },
-          ],
-        },
-      ],
-      occasions: [
-        { label: vi ? 'Xem toàn bộ phụ kiện' : 'All Accessories', to: '/shop?category=accessory' },
-        { label: vi ? 'Sản phẩm có Video Review' : 'Video-Reviewed Picks', to: '/shop?hasVideo=true' },
-        { label: vi ? 'Ưu đãi hôm nay' : 'Today Deals', to: '/shop?promo=true' },
-      ],
-      promoCard: {
-        tag: vi ? 'FITMATE MOVE & GEAR' : 'FITMATE MOVE & GEAR',
-        title: vi ? 'Hoàn Thiện Tổng Thể Outfit' : 'Complete Every Outfit',
-        subtitle: 'Sneaker · Balo Chống Nước · Túi Atelier · Nón Lưỡi Trai FITMATE',
-        image: '/images/store-hcm.jpg',
-        to: '/shop?category=footwear',
-      },
-    },
-  };
 }
 
 /**
@@ -344,6 +155,13 @@ export function Navbar() {
     setStudioMenuOpen(true);
   };
 
+  // From a page of the shop to another one the address keeps its path, so nothing else scrolls back to the banner
+  const pickFromMenu = () => {
+    setActiveMega(null);
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
   const handleMegaLeave = () => {
     closeMegaTimeout.current = window.setTimeout(() => {
       setActiveMega(null);
@@ -396,6 +214,7 @@ export function Navbar() {
   return (
     <header
       className={`sticky top-0 z-50 bg-white/98 backdrop-blur-md shadow-[0_2px_14px_rgba(34,38,55,0.04)] motion-safe:transition-[top] motion-safe:duration-200 ${showUtility ? '' : 'lg:-top-8'}`}
+      onMouseEnter={preloadMenuPhotos}
       onMouseLeave={handleMegaLeave}
     >
       {/* 1. Utility bar: the ink and yellow of the shelf edges, with the free shipping line in the middle */}
@@ -538,6 +357,7 @@ export function Navbar() {
                 <button
                   key={key}
                   type="button"
+                  aria-expanded={isOpen}
                   onMouseEnter={() => handleMegaEnter(key)}
                   onClick={() => {
                     if (isOpen) {
@@ -946,104 +766,9 @@ export function Navbar() {
         {currentMega && (
           <div
             onMouseEnter={() => activeMega && handleMegaEnter(activeMega)}
-            className="hidden lg:block absolute inset-x-0 top-full z-50 border-b border-[#DCE5FF] bg-white shadow-[0_24px_48px_-16px_rgba(34,38,55,0.16)]"
+            className="absolute inset-x-0 top-full z-50 hidden shadow-[0_24px_48px_-16px_rgba(34,38,55,0.16)] lg:block"
           >
-            <div className="mx-auto max-w-[1440px] px-8 py-7">
-              <div className="grid grid-cols-12 gap-8">
-                <div className="col-span-9 flex flex-col justify-between">
-                  <div
-                    className={`grid gap-6 ${
-                      currentMega.columns.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
-                    }`}
-                  >
-                    {currentMega.columns.map((col) => (
-                      <div key={col.title}>
-                        <Link
-                          to={col.to}
-                          onClick={() => setActiveMega(null)}
-                          className="font-heading text-[12.5px] font-extrabold uppercase tracking-wider text-[#4658CF] hover:underline"
-                        >
-                          {col.title}
-                        </Link>
-                        <ul className="mt-3 space-y-2">
-                          {col.links.map((lk) => (
-                            <li key={lk.label}>
-                              <Link
-                                to={lk.to}
-                                onClick={() => setActiveMega(null)}
-                                className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-[#222637]/85 hover:text-[#4658CF] transition"
-                              >
-                                <span>{lk.label}</span>
-                                {lk.badge && (
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                                      lk.badge === 'Sale'
-                                        ? 'bg-[#FFAA94] text-[#222637]'
-                                        : lk.badge === 'Video'
-                                        ? 'bg-[#181A24] text-[#FFAA94]'
-                                        : 'bg-[#EEF3FF] text-[#4658CF]'
-                                    }`}
-                                  >
-                                    {lk.badge}
-                                  </span>
-                                )}
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Bottom Occasions Strip */}
-                  <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-[#E4E7F1] pt-4">
-                    <span className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#5A6075] mr-1">
-                      {vi ? 'THEO NHU CẦU:' : 'BY OCCASION:'}
-                    </span>
-                    {currentMega.occasions.map((occ) => (
-                      <Link
-                        key={occ.label}
-                        to={occ.to}
-                        onClick={() => setActiveMega(null)}
-                        className="rounded-full border border-[#DCE5FF] bg-[#F7F9FF] px-3.5 py-1.5 text-[12.5px] font-semibold text-[#222637] hover:border-[#4658CF] hover:bg-[#EEF3FF] hover:text-[#4658CF] transition"
-                      >
-                        {occ.label}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Right Editorial Promo Card */}
-                <div className="col-span-3">
-                  <Link
-                    to={currentMega.promoCard.to}
-                    onClick={() => setActiveMega(null)}
-                    className="group relative block h-full min-h-[220px] overflow-hidden rounded-2xl border border-[#DCE5FF] bg-[#EEF3FF]"
-                  >
-                    <img
-                      src={currentMega.promoCard.image}
-                      alt={currentMega.promoCard.title}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#222637]/85 via-[#222637]/25 to-transparent" />
-                    <div className="absolute inset-x-4 bottom-4 text-white">
-                      <span className="inline-block rounded-md bg-[#FFAA94] px-2 py-0.5 text-[10px] font-extrabold text-[#222637]">
-                        {currentMega.promoCard.tag}
-                      </span>
-                      <p className="mt-1.5 font-heading text-[16px] font-extrabold leading-snug">
-                        {currentMega.promoCard.title}
-                      </p>
-                      <p className="mt-0.5 text-[12px] text-white/85 line-clamp-2">
-                        {currentMega.promoCard.subtitle}
-                      </p>
-                      <span className="mt-2 inline-flex items-center gap-1 text-[12px] font-bold text-[#C5D5FF] group-hover:text-white">
-                        {vi ? 'Khám phá ngay' : 'Explore now'} <ArrowRight className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-                  </Link>
-                </div>
-              </div>
-            </div>
+            {activeMega && <MegaMenuPanel menuKey={activeMega} menu={currentMega} vi={vi} onPick={pickFromMenu} />}
           </div>
         )}
       </div>
@@ -1106,7 +831,7 @@ export function Navbar() {
           </Link>
 
           {/* Accordion Categories */}
-          <div className="divide-y divide-[#E4E7F1] rounded-2xl border border-[#E4E7F1] bg-[#FAFAFC]">
+          <div className="divide-y divide-[#E4E7F1] overflow-hidden rounded-2xl border border-[#E4E7F1] bg-[#FAFAFC]">
             {(['nam', 'nu', 'phukien'] as MegaKey[]).map((key) => {
               const open = mobileAccordion === key;
               return (
@@ -1119,20 +844,7 @@ export function Navbar() {
                     <span>{MEGA_MENUS[key].label}</span>
                     <ChevronDown className={`h-4 w-4 text-[#4658CF] transition-transform ${open ? 'rotate-180' : ''}`} />
                   </button>
-                  {open && (
-                    <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-                      {MEGA_MENUS[key].columns.flatMap((col) => col.links).slice(0, 8).map((lk) => (
-                        <Link
-                          key={lk.label}
-                          to={lk.to}
-                          onClick={() => setMobileOpen(false)}
-                          className="rounded-lg bg-white border border-[#E4E7F1] px-2.5 py-2 text-[12.5px] font-medium text-[#222637]"
-                        >
-                          {lk.label}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
+                  {open && <MegaMenuDrawer menuKey={key} menu={MEGA_MENUS[key]} vi={vi} onPick={pickFromMenu} />}
                 </div>
               );
             })}

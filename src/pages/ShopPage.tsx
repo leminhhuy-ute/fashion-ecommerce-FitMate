@@ -5,6 +5,8 @@ import { useLocation, useNavigationType, useSearchParams } from 'react-router-do
 import { SlidersHorizontal, RotateCcw, X, LayoutGrid, Columns3, ChevronDown, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ProductCard } from '../components/ProductCard';
+import { CategoryBanner } from '../components/category/CategoryBanner';
+import { BOOTH } from '../components/home/homeArt';
 import { api, formatVnd } from '../lib/api';
 import { matchesSearch } from '../lib/searchText';
 import { useDismiss } from '../lib/useDismiss';
@@ -15,6 +17,21 @@ const SIZES = ['all', 'S', 'M', 'L', 'XL', '39', '40', '41', '42', 'Free'];
 const urlGender = (params: URLSearchParams) =>
   ({ male: 'nam', female: 'nu' } as Record<string, string>)[params.get('gender') || ''] ?? params.get('gender');
 const urlCategory = (params: URLSearchParams) => params.get('category') === 'shoes' ? 'footwear' : params.get('category');
+
+// Page titles, in Vietnamese and English
+const GARMENTS: Record<string, [string, string]> = {
+  top: ['Áo', 'Tops'],
+  outerwear: ['Áo khoác', 'Jackets'],
+  bottom: ['Quần', 'Bottoms'],
+  footwear: ['Giày', 'Shoes'],
+  accessory: ['Phụ kiện', 'Accessories'],
+};
+const OCCASION_WEAR: Record<string, [string, string]> = {
+  'di-hoc': ['đi học', 'campus wear'],
+  'di-lam': ['đi làm', 'workwear'],
+  'di-choi': ['đi chơi', 'weekend wear'],
+  'hen-ho': ['hẹn hò', 'date night'],
+};
 
 const FILTER_SESSION_KEY = 'fitmate_shop_filters_v54';
 
@@ -413,25 +430,20 @@ export function ShopPage() {
     if (query.trim()) return vi ? `Kết quả cho “${query.trim()}”` : `Results for “${query.trim()}”`;
     if (onlyWishlist) return vi ? 'Sản phẩm đã lưu yêu thích' : 'Saved Wishlist';
     if (onlyVideo && gender === 'all' && category === 'all') {
-      return vi ? 'Góc Mặc Đẹp — Sản Phẩm Có Video Lên Dáng' : 'Style In Motion — Video Lookbooks';
+      return vi ? 'Sản phẩm có video' : 'Products with video';
     }
-    if (onlyPromo && gender === 'all') return vi ? 'Ưu đãi đặc biệt hôm nay' : "Today's Special Offers";
-    const gLabel =
-      gender === 'nam'
-        ? vi ? 'Thời trang Nam' : 'Menswear'
-        : gender === 'nu'
-        ? vi ? 'Thời trang Nữ' : 'Womenswear'
-        : gender === 'unisex'
-        ? vi ? 'Thời trang Unisex' : 'Unisex Collection'
-        : vi ? 'Tất cả sản phẩm' : 'All Products';
-    if (subCategory !== 'all') return `${gLabel} · ${subCategory}`;
-    if (brand !== 'all') return `${vi ? 'Bộ sưu tập' : 'Collection'} ${brand}`;
-    if (category !== 'all') {
-      const catLabel = CATEGORIES.find((c) => c.key === category)?.label || '';
-      return gender === 'all' ? catLabel : `${gLabel} · ${catLabel}`;
-    }
-    return gLabel;
-  }, [collection, query, onlyWishlist, onlyVideo, onlyPromo, gender, subCategory, brand, category, vi]);
+    if (onlyPromo && gender === 'all' && category === 'all') return vi ? 'Đang giảm giá' : 'On sale';
+    if (brand !== 'all' && category === 'all') return brand;
+    const garment = subCategory !== 'all' ? subCategory : category !== 'all' ? GARMENTS[category]?.[vi ? 0 : 1] : '';
+    const who = { nam: vi ? 'nam' : 'Men’s', nu: vi ? 'nữ' : 'Women’s', unisex: 'unisex' }[gender] ?? '';
+    const wear = OCCASION_WEAR[occasion]?.[vi ? 0 : 1];
+    if (!garment && !who && !wear) return vi ? 'Tất cả sản phẩm' : 'All products';
+    // "Áo khoác nữ đi làm", "Women's jackets on sale". A type can name its wearer already.
+    const offer = onlyPromo ? (vi ? 'giảm giá' : 'on sale') : onlyVideo ? (vi ? 'có video' : 'with video') : '';
+    if (vi) return [garment || 'Đồ', !garment?.toLowerCase().endsWith(` ${who}`) && who, wear || offer].filter(Boolean).join(' ');
+    const title = [who, garment?.toLowerCase() || wear || 'clothing', offer].filter(Boolean).join(' ');
+    return title[0].toUpperCase() + title.slice(1);
+  }, [collection, query, onlyWishlist, onlyVideo, onlyPromo, gender, subCategory, brand, category, occasion, vi]);
 
   const activeChips: Array<{ label: string; onClear: () => void }> = [];
   if (gender !== 'all') activeChips.push({ label: GENDERS.find((g) => g.key === gender)?.label || gender, onClear: () => setGender('all') });
@@ -452,41 +464,42 @@ export function ShopPage() {
   const filterCount = activeChips.length - (query.trim() ? 1 : 0);
   const hasOtherFilters = activeChips.length > (query.trim() ? 1 : 0) || Boolean(collection);
 
-  const categoryBanner = useMemo(() => {
-    if (gender === 'nu') {
-      return {
-        src: '/images/banners/banner-womenswear.jpg',
-        eyebrow: 'FITMATE ATELIER · WOMENSWEAR',
-        sub: 'Thiết kế tôn dáng, chất liệu mềm thoáng từ FITMATE ATELIER',
-      };
+  // The banner follows the page, not the finer filters, so it stays still while someone picks a size or a colour
+  const plainTitle = Boolean(query.trim()) || onlyWishlist;
+  const bannerProducts = useMemo(
+    () =>
+      plainTitle
+        ? []
+        : products.filter(
+            (p) =>
+              (gender === 'all' || p.gender === gender || (gender !== 'unisex' && p.gender === 'unisex')) &&
+              (category === 'all' || p.category === category) &&
+              (subCategory === 'all' || p.subCategory.toLowerCase() === subCategory.toLowerCase()) &&
+              (brand === 'all' || p.brand === brand) &&
+              (occasion === 'all' || p.occasions.includes(occasion)) &&
+              (!onlyPromo || (p.originalPrice > p.price && p.inStock)) &&
+              (!onlyVideo || Boolean(p.reviewVideo)) &&
+              (!collection || (p.occasions.includes(collection.occasion) && (collection.priceBelow === undefined || p.price < collection.priceBelow)))
+          ),
+    [plainTitle, products, gender, category, subCategory, brand, occasion, onlyPromo, onlyVideo, collection]
+  );
+  // Pages without a department of their own, such as a brand, take the one their products belong to
+  const genders = new Set(bannerProducts.map((p) => p.gender));
+  const bannerGender = gender !== 'all' || genders.has('nam') === genders.has('nu') ? gender : genders.has('nam') ? 'nam' : 'nu';
+  const onlyExtras = bannerProducts.length > 0 && bannerProducts.every((p) => p.category === 'footwear' || p.category === 'accessory');
+  const bannerCategory = category === 'all' && onlyExtras ? 'accessory' : category;
+  const bannerText = useMemo(() => {
+    if (collection) return vi ? collection.description : undefined;
+    if (!bannerProducts.length) return undefined;
+    const types = [...new Set(bannerProducts.map((p) => p.subCategory))];
+    // Two walls side by side leave no room for a list
+    if (vi && types.length > 1 && (category === 'accessory' || (category !== 'all' && bannerGender !== 'all'))) {
+      const list = types.slice(0, 4).join(', ').toLowerCase();
+      return list[0].toUpperCase() + list.slice(1) + (types.length > 4 ? '…' : '');
     }
-    if (category === 'outerwear') {
-      return {
-        src: '/images/banners/banner-outerwear.jpg',
-        eyebrow: 'OUTERWEAR COLLECTION',
-        sub: 'Áo khoác gió 2 lớp, da lộn, cardigan & hoodie giữ nhiệt vượt trội',
-      };
-    }
-    if (onlyPromo) {
-      return {
-        src: '/images/banners/banner-fw26.jpg',
-        eyebrow: 'SPECIAL OFFERS',
-        sub: 'Săn thiết kế chính hãng ưu đãi đến 38% · Đổi size tận nơi 15 ngày',
-      };
-    }
-    if (gender === 'nam') {
-      return {
-        src: '/images/banners/banner-autumn.jpg',
-        eyebrow: 'FITMATE MENSWEAR',
-        sub: 'Sơ mi, polo, áo thun & quần Smart Pants chuẩn phom phái mạnh',
-      };
-    }
-    return {
-      src: '/images/banners/banner-newin.jpg',
-      eyebrow: 'ALL COLLECTIONS',
-      sub: 'Tuyển chọn trang phục mặc đẹp mỗi ngày · Giao nhanh toàn quốc',
-    };
-  }, [gender, category, onlyPromo]);
+    const from = formatVnd(Math.min(...bannerProducts.map((p) => p.price)));
+    return vi ? `Giá từ ${from}` : `From ${from}`;
+  }, [bannerProducts, collection, category, bannerGender, vi]);
 
   const filterControls = (
     <div className="divide-y divide-[#E5E7EB] text-[13.5px]">
@@ -771,274 +784,272 @@ export function ShopPage() {
   );
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
-      {/* Contextual Collection Hero Banner Strip */}
-      <div className="relative mb-3 w-full overflow-hidden rounded-xl bg-[#11131A] sm:mb-5 sm:h-40">
-        <img
-          src={categoryBanner.src}
-          alt={pageHeading}
-          className="absolute inset-0 hidden h-full w-full object-cover object-center opacity-70 sm:block"
+    <>
+      {!plainTitle && (
+        <CategoryBanner
+          title={pageHeading}
+          description={bannerText}
+          gender={bannerGender}
+          category={bannerCategory}
+          subCategory={subCategory}
+          onSale={onlyPromo}
+          campus={Boolean(collection)}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#11131A]/90 via-[#11131A]/55 to-transparent" />
-        <div className="relative flex max-w-xl flex-col justify-center px-3.5 py-2.5 text-white sm:absolute sm:inset-y-0 sm:left-0 sm:px-8">
-          <span className="hidden text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-amber-300 sm:block">
-            {categoryBanner.eyebrow}
-          </span>
-          <h1 className="mt-1 font-heading text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold leading-tight">
+      )}
+      <div className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
+        {plainTitle && (
+          <h1 className="mb-4 text-balance break-words pt-1 text-[clamp(24px,7vw,30px)] leading-[1.2] sm:mb-6 sm:pt-3 sm:text-[clamp(32px,3.4vw,48px)]" style={BOOTH}>
             {pageHeading}
           </h1>
-          <p className={collection ? "mt-1 text-xs text-white/80 sm:text-sm" : "mt-1 hidden text-sm text-white/80 sm:block"}>
-            {(vi && collection?.description) || categoryBanner.sub}
-          </p>
-        </div>
-      </div>
+        )}
 
-      {/* Result count, filter button (phones), sort and grid. All filters live in the panel. */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5 sm:gap-4 sm:pb-4">
-        <div>
-          {smartChips.length > 0 && (
-            <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px]">
-              <span className="inline-flex items-center gap-1 font-bold text-[#2F45C5]">
-                <Sparkles className="h-3.5 w-3.5" />
-                Tìm kiếm thông minh:
-              </span>
-              {smartChips.map((chip) => (
-                <span
-                  key={chip}
-                  className="rounded-full bg-[#EEF3FF] px-2.5 py-0.5 font-bold text-[#2F45C5]"
-                >
-                  {chip}
+        {/* Result count, filter button (phones), sort and grid. All filters live in the panel. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5 sm:gap-4 sm:pb-4">
+          <div>
+            {smartChips.length > 0 && (
+              <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px]">
+                <span className="inline-flex items-center gap-1 font-bold text-[#2F45C5]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Tìm kiếm thông minh:
                 </span>
-              ))}
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="text-[11.5px] font-semibold text-[#6B7280] hover:text-[#141722] underline ml-1 cursor-pointer"
-              >
-                Xóa
-              </button>
-            </div>
-          )}
-          <p className="text-[13px] text-[#596070] sm:text-[14px]">
-            {vi ? (
-              <>
-                Hiển thị <strong className="text-[#141722]">{filtered.length}</strong> thiết kế
-              </>
-            ) : (
-              <>
-                Showing <strong className="text-[#141722]">{filtered.length}</strong> styles
-              </>
+                {smartChips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="rounded-full bg-[#EEF3FF] px-2.5 py-0.5 font-bold text-[#2F45C5]"
+                  >
+                    {chip}
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="text-[11.5px] font-semibold text-[#6B7280] hover:text-[#141722] underline ml-1 cursor-pointer"
+                >
+                  Xóa
+                </button>
+              </div>
             )}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="btn-secondary inline-flex items-center gap-2 px-4 text-[13.5px] lg:hidden cursor-pointer"
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            <span>{vi ? 'Bộ lọc' : 'Filters'}{filterCount > 0 ? ` (${filterCount})` : ''}</span>
-          </button>
-
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            aria-label={vi ? 'Sắp xếp sản phẩm' : 'Sort products'}
-            className="h-10 max-w-full rounded-full border border-[#D1D5DB] bg-white px-3 text-xs font-semibold text-[#141722] sm:px-4 sm:text-[13px] focus:border-[#141722] focus:outline-none"
-          >
-            <option value="balanced">{vi ? 'Đề xuất nổi bật' : 'Featured'}</option>
-            {user && <option value="personalFit">{vi ? 'Hợp dáng & tông da tôi nhất' : 'Best Match for My Body'}</option>}
-            <option value="newest">{vi ? 'Mới nhất' : 'Newest'}</option>
-            <option value="bestseller">{vi ? 'Bán chạy nhất' : 'Best Selling'}</option>
-            <option value="outfitValue">{vi ? 'Dễ phối đồ nhất' : 'Most Versatile'}</option>
-            <option value="priceAsc">{vi ? 'Giá: Thấp đến Cao' : 'Price: Low to High'}</option>
-            <option value="priceDesc">{vi ? 'Giá: Cao đến Thấp' : 'Price: High to Low'}</option>
-          </select>
-
-          {/* Zara / Routine Grid Density Switcher (Desktop) */}
-          <div
-            className="hidden xl:inline-flex items-center rounded-full border border-[#D1D5DB] bg-[#F8F9FB] p-0.5"
-            role="group"
-            aria-label="Chế độ xem lưới"
-          >
-            <button
-              type="button"
-              onClick={() => setGridCols(3)}
-              title="Lưới 3 cột lớn"
-              aria-label="Lưới 3 cột"
-              className={`flex h-8.5 w-9 items-center justify-center rounded-full transition cursor-pointer ${
-                gridCols === 3 ? 'bg-[#141722] text-white' : 'text-[#596070] hover:text-[#141722]'
-              }`}
-            >
-              <Columns3 className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setGridCols(4)}
-              title="Lưới 4 cột tiêu chuẩn"
-              aria-label="Lưới 4 cột"
-              className={`flex h-8.5 w-9 items-center justify-center rounded-full transition cursor-pointer ${
-                gridCols === 4 ? 'bg-[#141722] text-white' : 'text-[#596070] hover:text-[#141722]'
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Active Filter Chips */}
-      {activeChips.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {activeChips.map((chip) => (
-            <button
-              key={chip.label}
-              type="button"
-              onClick={chip.onClear}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FF] border border-[#C5D5FF] px-3 py-1 text-[12px] font-bold text-[#4658CF] hover:bg-[#C5D5FF]/50 cursor-pointer"
-            >
-              <span>{chip.label}</span>
-              <X className="h-3 w-3" />
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="text-[12px] font-semibold text-[#5A6075] hover:text-[#4658CF] underline ml-1 cursor-pointer"
-          >
-            {vi ? 'Xóa tất cả' : 'Clear all'}
-          </button>
-        </div>
-      )}
-
-      {/* Main Layout */}
-      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
-        <aside className="hidden lg:block lg:col-span-3">
-          <div className="sticky top-36 rounded-2xl border border-[#E4E7F1] bg-white p-5">
-            {filterControls}
-          </div>
-        </aside>
-
-        <div className="lg:col-span-9">
-          {listPending || filtered.length === 0 ? (
-            listPending || smartPending ? (
-              <p role="status" className="py-16 text-center text-[14.5px] text-[#5A6075]">
-                {vi ? 'Đang tìm sản phẩm…' : 'Searching…'}
-              </p>
-            ) : (
-            <div className="rounded-2xl border border-[#E4E7F1] bg-white px-5 py-12 text-center sm:px-12">
-              <p className="break-words font-heading text-[19px] font-bold text-[#222637]">
-                {query.trim()
-                  ? vi ? `Không tìm thấy sản phẩm cho “${query.trim()}”` : `No products found for “${query.trim()}”`
-                  : vi ? 'Chưa có sản phẩm khớp với bộ lọc hiện tại' : 'No products match current filters'}
-              </p>
-              <p className="mx-auto mt-1.5 max-w-[56ch] text-[14.5px] text-[#5A6075]">
-                {query.trim() && (vi
-                  ? 'Bạn hãy kiểm tra lại chính tả hoặc thử từ khóa ngắn hơn. '
-                  : 'Check the spelling or try a shorter keyword. ')}
-                {hasOtherFilters
-                  ? vi
-                    ? 'Bỏ bớt bộ lọc, chọn kích cỡ khác hoặc mở rộng khoảng giá cũng giúp xem thêm mẫu.'
-                    : 'Removing filters, changing the size or raising the price limit also shows more items.'
-                  : null}
-              </p>
-              {query.trim() && (
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                  <span className="text-[13px] text-[#5A6075]">{vi ? 'Thử tìm:' : 'Try:'}</span>
-                  {['Áo polo', 'Áo sơ mi', 'Quần jeans', 'Sneaker', 'Túi đeo chéo'].map((keyword) => (
-                    <button key={keyword} type="button" onClick={() => { setSearchParams({ q: keyword }); }}
-                      className="min-h-[36px] cursor-pointer rounded-full border border-[#D1D5DB] bg-white px-3.5 text-[13px] font-semibold text-[#141722] hover:border-[#141722]">
-                      {keyword}
-                    </button>
-                  ))}
-                </div>
+            <p className="text-[13px] text-[#596070] sm:text-[14px]">
+              {vi ? (
+                <>
+                  Hiển thị <strong className="text-[#141722]">{filtered.length}</strong> thiết kế
+                </>
+              ) : (
+                <>
+                  Showing <strong className="text-[#141722]">{filtered.length}</strong> styles
+                </>
               )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="btn-secondary inline-flex items-center gap-2 px-4 text-[13.5px] lg:hidden cursor-pointer"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>{vi ? 'Bộ lọc' : 'Filters'}{filterCount > 0 ? ` (${filterCount})` : ''}</span>
+            </button>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              aria-label={vi ? 'Sắp xếp sản phẩm' : 'Sort products'}
+              className="h-10 max-w-full rounded-full border border-[#D1D5DB] bg-white px-3 text-xs font-semibold text-[#141722] sm:px-4 sm:text-[13px] focus:border-[#141722] focus:outline-none"
+            >
+              <option value="balanced">{vi ? 'Đề xuất nổi bật' : 'Featured'}</option>
+              {user && <option value="personalFit">{vi ? 'Hợp dáng & tông da tôi nhất' : 'Best Match for My Body'}</option>}
+              <option value="newest">{vi ? 'Mới nhất' : 'Newest'}</option>
+              <option value="bestseller">{vi ? 'Bán chạy nhất' : 'Best Selling'}</option>
+              <option value="outfitValue">{vi ? 'Dễ phối đồ nhất' : 'Most Versatile'}</option>
+              <option value="priceAsc">{vi ? 'Giá: Thấp đến Cao' : 'Price: Low to High'}</option>
+              <option value="priceDesc">{vi ? 'Giá: Cao đến Thấp' : 'Price: High to Low'}</option>
+            </select>
+
+            {/* Zara / Routine Grid Density Switcher (Desktop) */}
+            <div
+              className="hidden xl:inline-flex items-center rounded-full border border-[#D1D5DB] bg-[#F8F9FB] p-0.5"
+              role="group"
+              aria-label="Chế độ xem lưới"
+            >
               <button
                 type="button"
-                onClick={resetFilters}
-                className="btn-primary mt-5 px-6 text-[14px] cursor-pointer"
-              >
-                {vi ? 'Xem toàn bộ sản phẩm' : 'View all products'}
-              </button>
-            </div>
-            )
-          ) : (
-            <>
-              <div
-                className={`grid grid-cols-2 gap-x-3.5 gap-y-7 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-9 ${
-                  gridCols === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+                onClick={() => setGridCols(3)}
+                title="Lưới 3 cột lớn"
+                aria-label="Lưới 3 cột"
+                className={`flex h-8.5 w-9 items-center justify-center rounded-full transition cursor-pointer ${
+                  gridCols === 3 ? 'bg-[#141722] text-white' : 'text-[#596070] hover:text-[#141722]'
                 }`}
               >
-                {filtered.slice(0, visibleCount).map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
-              </div>
-              {filtered.length > visibleCount && (
-                <div className="mt-8 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setVisibleCount((c) => c + 24)}
-                    className="btn-secondary px-8 text-[14.5px] cursor-pointer"
-                  >
-                    {vi
-                      ? `Xem thêm sản phẩm (${filtered.length - visibleCount} mẫu còn lại)`
-                      : `Load more (${filtered.length - visibleCount} remaining)`}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile / Tablet Slide-Up Filter Bottom Sheet */}
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center lg:hidden">
-          <div className="absolute inset-0 bg-[#141722]/50 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
-          <div className="relative z-10 flex max-h-[86vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl">
-            <div className="flex justify-center pt-2.5 pb-1">
-              <span className="h-1.5 w-12 rounded-full bg-[#D1D5DB]" />
-            </div>
-            <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-3">
-              <div>
-                <h2 className="font-heading text-[17px] font-extrabold text-[#141722]">
-                  {vi ? 'Bộ lọc sản phẩm' : 'Product Filters'}
-                </h2>
-                <p className="text-[11.5px] text-[#596070]">
-                  {vi ? `Đang khớp ${filtered.length} thiết kế` : `Matching ${filtered.length} styles`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F5F7] text-[#141722]"
-                aria-label="Đóng bộ lọc"
-              >
-                <X className="h-4.5 w-4.5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto px-5 py-3">{filterControls}</div>
-            <div className="flex items-center gap-2.5 border-t border-[#E5E7EB] bg-white px-5 py-3.5">
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="btn-neutral h-11 px-4 text-[13.5px] cursor-pointer"
-              >
-                {vi ? 'Đặt lại' : 'Reset'}
+                <Columns3 className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="btn-primary h-11 flex-1 text-[14px] cursor-pointer"
+                onClick={() => setGridCols(4)}
+                title="Lưới 4 cột tiêu chuẩn"
+                aria-label="Lưới 4 cột"
+                className={`flex h-8.5 w-9 items-center justify-center rounded-full transition cursor-pointer ${
+                  gridCols === 4 ? 'bg-[#141722] text-white' : 'text-[#596070] hover:text-[#141722]'
+                }`}
               >
-                {vi ? `Áp dụng · Xem ${filtered.length} mẫu` : `Apply · View ${filtered.length} items`}
+                <LayoutGrid className="h-4 w-4" />
               </button>
             </div>
           </div>
         </div>
-      )}
-    </div>
+
+        {/* Active Filter Chips */}
+        {activeChips.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {activeChips.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={chip.onClear}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FF] border border-[#C5D5FF] px-3 py-1 text-[12px] font-bold text-[#4658CF] hover:bg-[#C5D5FF]/50 cursor-pointer"
+              >
+                <span>{chip.label}</span>
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="text-[12px] font-semibold text-[#5A6075] hover:text-[#4658CF] underline ml-1 cursor-pointer"
+            >
+              {vi ? 'Xóa tất cả' : 'Clear all'}
+            </button>
+          </div>
+        )}
+
+        {/* Main Layout */}
+        <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12">
+          <aside className="hidden lg:block lg:col-span-3">
+            <div className="sticky top-36 rounded-2xl border border-[#E4E7F1] bg-white p-5">
+              {filterControls}
+            </div>
+          </aside>
+
+          <div className="lg:col-span-9">
+            {listPending || filtered.length === 0 ? (
+              listPending || smartPending ? (
+                <p role="status" className="py-16 text-center text-[14.5px] text-[#5A6075]">
+                  {vi ? 'Đang tìm sản phẩm…' : 'Searching…'}
+                </p>
+              ) : (
+              <div className="rounded-2xl border border-[#E4E7F1] bg-white px-5 py-12 text-center sm:px-12">
+                <p className="break-words font-heading text-[19px] font-bold text-[#222637]">
+                  {query.trim()
+                    ? vi ? `Không tìm thấy sản phẩm cho “${query.trim()}”` : `No products found for “${query.trim()}”`
+                    : vi ? 'Chưa có sản phẩm khớp với bộ lọc hiện tại' : 'No products match current filters'}
+                </p>
+                <p className="mx-auto mt-1.5 max-w-[56ch] text-[14.5px] text-[#5A6075]">
+                  {query.trim() && (vi
+                    ? 'Bạn hãy kiểm tra lại chính tả hoặc thử từ khóa ngắn hơn. '
+                    : 'Check the spelling or try a shorter keyword. ')}
+                  {hasOtherFilters
+                    ? vi
+                      ? 'Bỏ bớt bộ lọc, chọn kích cỡ khác hoặc mở rộng khoảng giá cũng giúp xem thêm mẫu.'
+                      : 'Removing filters, changing the size or raising the price limit also shows more items.'
+                    : null}
+                </p>
+                {query.trim() && (
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <span className="text-[13px] text-[#5A6075]">{vi ? 'Thử tìm:' : 'Try:'}</span>
+                    {['Áo polo', 'Áo sơ mi', 'Quần jeans', 'Sneaker', 'Túi đeo chéo'].map((keyword) => (
+                      <button key={keyword} type="button" onClick={() => { setSearchParams({ q: keyword }); }}
+                        className="min-h-[36px] cursor-pointer rounded-full border border-[#D1D5DB] bg-white px-3.5 text-[13px] font-semibold text-[#141722] hover:border-[#141722]">
+                        {keyword}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="btn-primary mt-5 px-6 text-[14px] cursor-pointer"
+                >
+                  {vi ? 'Xem toàn bộ sản phẩm' : 'View all products'}
+                </button>
+              </div>
+              )
+            ) : (
+              <>
+                <div
+                  className={`grid grid-cols-2 gap-x-3.5 gap-y-7 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-9 ${
+                    gridCols === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+                  }`}
+                >
+                  {filtered.slice(0, visibleCount).map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </div>
+                {filtered.length > visibleCount && (
+                  <div className="mt-8 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((c) => c + 24)}
+                      className="btn-secondary px-8 text-[14.5px] cursor-pointer"
+                    >
+                      {vi
+                        ? `Xem thêm sản phẩm (${filtered.length - visibleCount} mẫu còn lại)`
+                        : `Load more (${filtered.length - visibleCount} remaining)`}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile / Tablet Slide-Up Filter Bottom Sheet */}
+        {drawerOpen && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center lg:hidden">
+            <div className="absolute inset-0 bg-[#141722]/50 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
+            <div className="relative z-10 flex max-h-[86vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl">
+              <div className="flex justify-center pt-2.5 pb-1">
+                <span className="h-1.5 w-12 rounded-full bg-[#D1D5DB]" />
+              </div>
+              <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-3">
+                <div>
+                  <h2 className="font-heading text-[17px] font-extrabold text-[#141722]">
+                    {vi ? 'Bộ lọc sản phẩm' : 'Product Filters'}
+                  </h2>
+                  <p className="text-[11.5px] text-[#596070]">
+                    {vi ? `Đang khớp ${filtered.length} thiết kế` : `Matching ${filtered.length} styles`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F5F7] text-[#141722]"
+                  aria-label="Đóng bộ lọc"
+                >
+                  <X className="h-4.5 w-4.5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto px-5 py-3">{filterControls}</div>
+              <div className="flex items-center gap-2.5 border-t border-[#E5E7EB] bg-white px-5 py-3.5">
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="btn-neutral h-11 px-4 text-[13.5px] cursor-pointer"
+                >
+                  {vi ? 'Đặt lại' : 'Reset'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="btn-primary h-11 flex-1 text-[14px] cursor-pointer"
+                >
+                  {vi ? `Áp dụng · Xem ${filtered.length} mẫu` : `Apply · View ${filtered.length} items`}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
