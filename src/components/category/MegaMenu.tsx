@@ -1,8 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { MegaKey, MegaLink, MegaMenu } from './menuData';
-import { Cast, painted, SETS } from './photoSets';
-
-const MENU_SET = { nam: SETS.menMenu, nu: SETS.womenMenu, phukien: SETS.accessoriesMenu };
+import { Cast, MENU_SETS, painted } from './photoSets';
 
 interface Props {
   menuKey: MegaKey;
@@ -16,7 +14,7 @@ let photosRequested = false;
 export function preloadMenuPhotos() {
   if (photosRequested) return;
   photosRequested = true;
-  for (const { src } of Object.values(MENU_SET).flatMap((set) => set.people)) new Image().src = src;
+  for (const { src } of Object.values(MENU_SETS).flatMap((set) => set.people)) new Image().src = src;
 }
 
 const byOccasion = (vi: boolean) => (vi ? 'Chọn theo dịp' : 'By occasion');
@@ -48,7 +46,7 @@ function Column({ title, to, links, onPick }: { title: string; to?: string; link
 
 /** A department menu is a photo set too: links on the wall, quick links on the floor, someone wearing the clothes on the right. */
 export function MegaMenuPanel({ menuKey, menu, vi, onPick }: Props) {
-  const set = MENU_SET[menuKey];
+  const set = MENU_SETS[menuKey];
   return (
     <div className="@container relative isolate overflow-hidden text-[#141722]" style={{ background: set.wall }}>
       <div className="relative mx-auto max-w-[1440px] px-8">
@@ -80,11 +78,11 @@ export function MegaMenuPanel({ menuKey, menu, vi, onPick }: Props) {
 
 /** The same menu on a phone: the set as a strip with the title on its wall, then the links. */
 export function MegaMenuDrawer({ menuKey, menu, vi, onPick }: Props) {
-  const set = MENU_SET[menuKey];
+  const set = MENU_SETS[menuKey];
   return (
     <div className="-mx-3 -mb-3 mt-3 text-[#141722]">
       <Link to={menu.all.to} onClick={onPick} className="@container relative isolate block h-[132px] overflow-hidden" style={{ background: set.wall }}>
-        <span className="absolute left-3 top-3 w-[62%] text-balance text-[8.6cqw] uppercase leading-[1.1]" style={painted(set)}>
+        <span className="absolute left-3 top-2.5 w-[62%] text-balance text-[8.6cqw] uppercase leading-[1.24]" style={painted(set)}>
           {menu.all.label}
         </span>
         <Cast people={set.people} />
