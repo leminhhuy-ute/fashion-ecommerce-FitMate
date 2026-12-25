@@ -43,7 +43,7 @@ export const brandStory: {
   firstShirt: { product: string; shirt: { shoulder: number; sleeve: number }; wearer: { shoulder: number; sleeve: number } };
   milestones: Milestone[];
   lines: Array<{ brand: string; name: string; body: Bilingual }>;
-  fitClub: Array<{ name: string; cashback: number }>;
+  fitClub: { spendPerPoint: number; vouchers: Array<{ points: number; value: number }> };
   growth: {
     title: Bilingual;
     body: Bilingual;

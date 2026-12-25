@@ -94,8 +94,8 @@ export const brandStory = {
       month: 11,
       title: { vi: 'FitClub, hội của khách quen', en: 'FitClub, for people who come back' },
       body: {
-        vi: 'Mua càng nhiều, điểm hoàn càng cao, từ 3% lên tới 7%. Nhưng thứ hội viên dùng nhiều nhất là phần đánh giá: người mua trước ghi chiều cao, cân nặng và mặc vừa hay không, người sau cứ thế chọn size. FitClub hiện có hơn 3.000 người.',
-        en: 'The more you buy, the more points you earn, from 3% up to 7%. What members use most, though, is the reviews: earlier buyers note their height, weight and how an item fits, and later ones pick a size from that. FitClub now has more than 3,000 people.',
+        vi: 'Cứ 10.000đ được 1 FitPoint. Đổi ngay 100 điểm thì được voucher 30.000đ, để dành tới 350 điểm thì được 150.000đ. Nhưng thứ hội viên dùng nhiều nhất là phần đánh giá: người mua trước ghi chiều cao, cân nặng và mặc vừa hay không, người sau cứ thế chọn size. FitClub hiện có hơn 3.000 người.',
+        en: 'Every 10.000đ earns 1 FitPoint. Swap 100 points for a 30.000đ voucher, or save up 350 for one worth 150.000đ. What members use most, though, is the reviews: earlier buyers note their height, weight and how an item fits, and later ones pick a size from that. FitClub now has more than 3,000 people.',
       },
     },
     {
@@ -129,12 +129,15 @@ export const brandStory = {
     { brand: 'FITMATE MOVE', name: 'Move', body: { vi: 'Giày, balo, mũ, túi', en: 'Shoes, bags and caps' } },
   ],
 
-  fitClub: [
-    { name: 'Member', cashback: 3 },
-    { name: 'Silver', cashback: 4 },
-    { name: 'Gold', cashback: 5 },
-    { name: 'VIP', cashback: 7 },
-  ],
+  /** What FitClub points are worth, in VND. The amounts the shop really gives are set in server/index.mjs. */
+  fitClub: {
+    spendPerPoint: 10000,
+    vouchers: [
+      { points: 100, value: 30000 },
+      { points: 200, value: 75000 },
+      { points: 350, value: 150000 },
+    ],
+  },
 
   /** Year by year. `orders` counts every order delivered so far; `swaps` is how many of 100 orders were swapped for another size. */
   growth: {
