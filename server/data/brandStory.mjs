@@ -8,12 +8,12 @@ export const brandStory = {
   intro: {
     title: { vi: 'Bắt đầu từ một chiếc áo mặc không vừa', en: 'It began with a shirt that didn’t fit' },
     body: {
-      vi: 'Hè 2023, Minh Quân đặt một chiếc sơ mi Oxford trên mạng để đi phỏng vấn. Áo rộng vai 4 cm, tay dài che nửa bàn tay, mà shop không cho đổi. FitMate ra đời từ cái áo đó.',
-      en: 'In the summer of 2023, Minh Quân ordered an Oxford shirt online for a job interview. It was 4 cm too wide at the shoulders, the sleeves covered half his hands, and the shop would not swap it. FitMate came out of that shirt.',
+      vi: 'Hè 2023, Huy đặt một chiếc sơ mi Oxford trên mạng để đi phỏng vấn. Áo rộng vai 4 cm, tay dài che nửa bàn tay, mà shop không cho đổi. FitMate ra đời từ cái áo đó.',
+      en: 'In the summer of 2023, Huy ordered an Oxford shirt online for a job interview. It was 4 cm too wide at the shoulders, the sleeves came halfway down the hands, and the shop would not swap it. FitMate came out of that shirt.',
     },
   },
 
-  /** What the shirt of the opening story measured, next to what Quân needed (cm). Size M of `product` has his shoulder. */
+  /** What the shirt of the opening story measured, next to what Huy needed (cm). Size M of `product` has that shoulder. */
   firstShirt: { product: 'prod-03', shirt: { shoulder: 51, sleeve: 64 }, wearer: { shoulder: 47, sleeve: 58 } },
 
   milestones: [
@@ -23,8 +23,8 @@ export const brandStory = {
       month: 7,
       title: { vi: 'Size M của ai đó', en: 'Somebody else’s size M' },
       body: {
-        vi: 'Quân cao 1m70, trước giờ mua áo toàn lấy size M. Chiếc Oxford cũng ghi M, nhưng là M theo bảng size của một xưởng khác. Quân nhắn xin đổi, shop trả lời đúng một câu: “Dạ bên em không đổi ạ.” Quân xắn tay áo, vẫn mặc đi phỏng vấn, và trượt. Cái áo nằm trong tủ suốt hai tháng.',
-        en: 'Quân is 1.70 m tall and had always bought size M. The Oxford said M too, but by another factory’s chart. He asked for a swap and got one line back: “Sorry, no exchanges.” So he rolled up the sleeves, wore it to the interview anyway and did not get the job. The shirt stayed in his wardrobe for two months.',
+        vi: 'Huy cao 1m68, trước giờ mua áo toàn lấy size M. Chiếc Oxford cũng ghi M, nhưng là M theo bảng size của một xưởng khác. Huy nhắn xin đổi, shop trả lời đúng một câu: “Dạ bên em không đổi ạ.” Huy xắn tay áo, vẫn mặc đi phỏng vấn, và suốt buổi chỉ lo kéo lại vai áo. Cái áo nằm trong tủ suốt hai tháng.',
+        en: 'At 1.68 m, Huy had always bought size M. The Oxford said M too, but by another factory’s chart. A request to swap it got one line back: “Sorry, no exchanges.” So Huy rolled up the sleeves, wore it to the interview anyway and spent the whole hour pulling the shoulders back up. The shirt stayed in the wardrobe for two months.',
       },
     },
     {
@@ -33,8 +33,8 @@ export const brandStory = {
       month: 9,
       title: { vi: 'Hỏi 420 người cùng một câu', en: 'One question, 420 people' },
       body: {
-        vi: 'Quân rủ Hà Vy, cô bạn cùng lớp biết cắt may, đi hỏi 420 sinh viên và nhân viên trẻ ở TP.HCM: trong tủ bạn có món nào mua trên mạng mà chưa mặc lần nào không? 286 người nói có, nhiều món còn nguyên tem. Phần lớn vì sai size, số còn lại vì không biết mặc với gì.',
-        en: 'Quân and Hà Vy, a classmate who could sew, asked 420 students and young workers in Ho Chi Minh City whether they owned anything bought online and never worn. 286 said yes, and many pieces still had their tags on. Most had the wrong size. The rest did not know what to wear it with.',
+        vi: 'Huy rủ Vy, bạn cùng lớp biết cắt may, đi hỏi 420 sinh viên và nhân viên trẻ ở TP.HCM: trong tủ bạn có món nào mua trên mạng mà chưa mặc lần nào không? 286 người nói có, nhiều món còn nguyên tem. Phần lớn vì sai size, số còn lại vì không biết mặc với gì.',
+        en: 'Huy and Vy, a classmate who could sew, asked 420 students and young workers in Ho Chi Minh City whether they owned anything bought online and never worn. 286 said yes, and many pieces still had their tags on. Most had the wrong size. The rest did not know what to wear it with.',
       },
       survey: { asked: 420, unworn: 286 },
     },
@@ -54,8 +54,8 @@ export const brandStory = {
       month: 3,
       title: { vi: 'Mở web, không mở cửa hàng', en: 'A website, not a storefront' },
       body: {
-        vi: 'Thuê một mặt bằng tốn ngang tiền may 600 chiếc áo, nên FitMate chọn bán hẳn trên mạng. Gia Bảo, bạn cùng phòng của Quân, viết trang web đầu tiên trong sáu tuần. Món nào cũng có bảng số đo, số lượng còn lại của từng size và gợi ý món mặc cùng. Đơn đầu tiên đến sau hai ngày, từ một bạn ở Cần Thơ.',
-        en: 'Rent for one storefront would have paid for 600 shirts, so FitMate went online only. Gia Bảo, Quân’s roommate, wrote the first site in six weeks. Every item came with its measurements, the stock left in each size and pieces to wear it with. The first order arrived two days later, from Cần Thơ.',
+        vi: 'Thuê một mặt bằng tốn ngang tiền may 600 chiếc áo, nên FitMate chọn bán hẳn trên mạng. Đô, bạn của Huy, vào làm người thứ ba và viết trang web đầu tiên trong sáu tuần. Món nào cũng có bảng số đo, số lượng còn lại của từng size và gợi ý món mặc cùng. Đơn đầu tiên đến sau hai ngày, từ một bạn ở Cần Thơ.',
+        en: 'Rent for one storefront would have paid for 600 shirts, so FitMate went online only. Đô, a friend of Huy’s, joined as the third person and wrote the first site in six weeks. Every item came with its measurements, the stock left in each size and pieces to wear it with. The first order arrived two days later, from Cần Thơ.',
       },
     },
     {
@@ -65,7 +65,7 @@ export const brandStory = {
       title: { vi: 'Tủ đồ chia thành năm ngăn', en: 'One wardrobe, five drawers' },
       body: {
         vi: 'Khách hỏi thêm quần, rồi áo khoác, rồi giày. Để tủ đồ khỏi lộn xộn, FitMate xếp mọi thứ vào năm dòng, mỗi dòng cho một dịp mặc. Dòng nữ Atelier ra sau cùng, Vy tự tay vẽ những mẫu đầu tiên.',
-        en: 'Customers asked for trousers, then jackets, then shoes. To keep the wardrobe tidy, FitMate sorted everything into five lines, one for each kind of day. Atelier, the womenswear, came last, and Vy drew its first designs herself.',
+        en: 'Customers asked for trousers, then jackets, then shoes. To keep the wardrobe tidy, FitMate sorted everything into five lines, one for each kind of day. Atelier, the womenswear, came last, and Vy drew its first designs by hand.',
       },
     },
     {
@@ -74,8 +74,8 @@ export const brandStory = {
       month: 4,
       title: { vi: 'Thùng hàng chiếm hết chỗ ngủ', en: 'No room left to sleep' },
       body: {
-        vi: 'Phòng trọ của Quân chật kín thùng carton, nên FitMate thuê một nhà kho ở TP.HCM. Thu Ngân về quản lý và đặt luật đầu tiên: đơn nào cũng phải soát hai lượt. Cũng từ tháng này, khách mặc không vừa chỉ cần báo trong 15 ngày. Shipper mang size mới đến tận nhà và lấy size cũ về, không tính phí.',
-        en: 'Cartons filled Quân’s rented room, so FitMate took a warehouse in Ho Chi Minh City. Thu Ngân came to run it and set the first rule: every order gets checked twice. From that month on, anyone whose order did not fit had 15 days to say so. A courier brings the new size and takes the old one back, free of charge.',
+        vi: 'Phòng trọ của Huy chật kín thùng carton, nên FitMate thuê một nhà kho ở TP.HCM. Kho mới nhưng vẫn ba người: Huy nhập hàng, Vy đo lại từng size, Đô đóng gói, và đơn nào cũng phải qua hai người soát. Cũng từ tháng này, khách mặc không vừa chỉ cần báo trong 15 ngày. Shipper mang size mới đến tận nhà và lấy size cũ về, không tính phí.',
+        en: 'Cartons filled Huy’s rented room, so FitMate took a warehouse in Ho Chi Minh City. New warehouse, same three people: Huy brings the stock in, Vy measures every size and Đô packs, and two of them check every order. From that month on, anyone whose order did not fit had 15 days to say so. A courier brings the new size and takes the old one back, free of charge.',
       },
     },
     {
@@ -84,8 +84,8 @@ export const brandStory = {
       month: 8,
       title: { vi: 'Sáu chiếc quần bị trả lại', en: 'Six pairs of trousers sent back' },
       body: {
-        vi: 'Mây ở nhóm chăm sóc khách hàng cao 1m50. Mây thử sáu chiếc quần sắp lên kệ và trả lại cả sáu, vì chiếc nào cũng quét đất. Từ hôm đó FitMate có đội mặc thử gồm bốn nhân viên, thấp nhất 1m50, cao nhất 1m86.',
-        en: 'Mây from customer care is 1.50 m tall. She tried on six pairs of trousers about to go on sale and sent back all six, because every one swept the floor. Since that day FitMate has a fitting team of four staff, from 1.50 m to 1.86 m.',
+        vi: 'Trước khi lên kệ, Vy mặc thử sáu chiếc quần mới và trả lại cả sáu, vì chiếc nào cũng quét đất. Từ hôm đó FitMate có thêm một luật: món nào cũng phải qua đủ ba người mặc thử, Vy 1m60, Huy 1m68 và Đô 1m86.',
+        en: 'Vy tried on six new pairs of trousers before they went on sale and sent back all six, because every one swept the floor. Since that day there is one more rule: all three try on everything. Vy is 1.60 m, Huy 1.68 m and Đô 1.86 m.',
       },
     },
     {
@@ -94,8 +94,8 @@ export const brandStory = {
       month: 11,
       title: { vi: 'FitClub, hội của khách quen', en: 'FitClub, for people who come back' },
       body: {
-        vi: 'Mua càng nhiều, điểm hoàn càng cao, từ 3% lên tới 7%. Nhưng thứ hội viên dùng nhiều nhất là phần đánh giá: người mua trước ghi chiều cao, cân nặng và mặc vừa hay không, người sau cứ thế chọn size. FitClub hiện có hơn 25.000 người.',
-        en: 'The more you buy, the more points you earn, from 3% up to 7%. What members use most, though, is the reviews: earlier buyers note their height, weight and how an item fits, and later ones pick a size from that. FitClub now has more than 25,000 people.',
+        vi: 'Mua càng nhiều, điểm hoàn càng cao, từ 3% lên tới 7%. Nhưng thứ hội viên dùng nhiều nhất là phần đánh giá: người mua trước ghi chiều cao, cân nặng và mặc vừa hay không, người sau cứ thế chọn size. FitClub hiện có hơn 3.000 người.',
+        en: 'The more you buy, the more points you earn, from 3% up to 7%. What members use most, though, is the reviews: earlier buyers note their height, weight and how an item fits, and later ones pick a size from that. FitClub now has more than 3,000 people.',
       },
     },
     {
@@ -114,8 +114,8 @@ export const brandStory = {
       month: 12,
       title: { vi: 'Lần này thì vừa', en: 'This time it fits' },
       body: {
-        vi: 'FitMate giờ có hơn 120 mẫu đồ, 34 người làm và hơn 61.000 đơn đã giao. Chiếc sơ mi rộng năm đó vẫn treo ở cửa kho. Mẫu Oxford đang bán được sửa từ rập của nó: size M, vai đúng 47 cm. Lần này Quân mặc vừa.',
-        en: 'FitMate now has more than 120 designs, 34 people and over 61,000 delivered orders. The shirt that did not fit still hangs by the warehouse door. The Oxford on sale today was corrected from its pattern: size M, 47 cm at the shoulders. This time it fits Quân.',
+        vi: 'FitMate giờ có hơn 120 mẫu đồ, hơn 9.000 đơn đã giao, và vẫn đúng ba người làm. Chiếc sơ mi rộng năm đó vẫn treo ở cửa kho. Mẫu Oxford đang bán được sửa từ rập của nó: size M, vai đúng 47 cm. Lần này Huy mặc vừa.',
+        en: 'FitMate now has more than 120 designs, over 9,000 delivered orders and still just three people. The shirt that did not fit still hangs by the warehouse door. The Oxford on sale today was corrected from its pattern: size M, 47 cm at the shoulders. This time it fits Huy.',
       },
     },
   ],
@@ -145,9 +145,9 @@ export const brandStory = {
     },
     years: [
       { year: 2023, size: 'XS', people: 2, designs: 1, orders: 30, swaps: 30 },
-      { year: 2024, size: 'S', people: 9, designs: 64, orders: 4200, swaps: 19 },
-      { year: 2025, size: 'M', people: 21, designs: 97, orders: 26000, swaps: 11 },
-      { year: 2026, size: 'L', people: 34, designs: 122, orders: 61000, swaps: 6 },
+      { year: 2024, size: 'S', people: 3, designs: 64, orders: 900, swaps: 19 },
+      { year: 2025, size: 'M', people: 3, designs: 97, orders: 3800, swaps: 11 },
+      { year: 2026, size: 'L', people: 3, designs: 122, orders: 9000, swaps: 6 },
     ],
   },
 
@@ -168,7 +168,7 @@ export const brandStory = {
       {
         id: 'try-on',
         title: { vi: 'Mặc thử', en: 'Try it on' },
-        body: { vi: 'Bốn người mặc vào rồi đi, ngồi, giơ tay. Chê chỗ nào thì sửa chỗ đó.', en: 'Four people put it on, walk, sit and raise their arms. Whatever they complain about gets fixed.' },
+        body: { vi: 'Cả ba mặc vào rồi đi, ngồi, giơ tay. Chê chỗ nào thì sửa chỗ đó.', en: 'All three put it on, walk, sit and raise their arms. Whatever they complain about gets fixed.' },
       },
       {
         id: 'measure',
@@ -184,55 +184,44 @@ export const brandStory = {
   },
 
   fittingTeam: {
-    title: { vi: 'Món nào cũng có bốn người mặc thử', en: 'Four people try on everything first' },
+    title: { vi: 'Món nào cũng có ba người mặc thử', en: 'Three people try on everything first' },
     body: {
-      vi: 'Họ là nhân viên FitMate, mỗi người một vóc dáng, và được trả công để chê. Bốn người cùng lắc đầu thì rập vẽ lại từ đầu.',
-      en: 'They work at FitMate, have four very different bodies and get paid to complain. If all four shake their heads, the pattern starts over.',
+      vi: 'Người thiết kế, người bán và người đóng gói cũng là người mặc thử. Ba vóc dáng khác nhau, cả ba cùng lắc đầu thì rập vẽ lại từ đầu.',
+      en: 'The people who design, sell and pack the clothes also try them on. They have three very different bodies. If all three shake their heads, the pattern starts over.',
     },
     people: [
       {
-        id: 'may',
-        name: 'Mây',
-        heightCm: 150,
-        job: { vi: 'Chăm sóc khách hàng', en: 'Customer care' },
+        id: 'huy',
+        name: 'Huy',
+        heightCm: 168,
+        job: { vi: 'Mặc thử sơ mi và quần âu', en: 'Tries on shirts and trousers' },
         body: {
-          vi: 'Quần nào Mây mặc cũng dễ quét đất. Vì vậy bảng số đo quần luôn ghi chiều dài, để người 1m50 biết trước là có phải lên lai hay không.',
-          en: 'Most trousers sweep the floor on Mây. That is why every trouser chart lists the length, so someone who is 1.50 m knows beforehand whether to hem.',
+          vi: 'Huy mặc sơ mi ngồi làm sổ sách tám tiếng rồi nhờ Đô chụp lại lưng áo. Nhăn thì đổi vải. Dòng Smart đã đổi vải hai lần như vậy.',
+          en: 'Huy does the books in a shirt for eight hours, then has Đô photograph the back. If it is creased, the fabric goes. The Smart line has changed fabric twice this way.',
         },
-        wears: ['prod-43', 'prod-74', 'prod-109', 'prod-117'],
+        wears: ['prod-05', 'prod-77', 'prod-106'],
       },
       {
-        id: 'long',
-        name: 'Long',
-        heightCm: 186,
-        job: { vi: 'Quay và dựng video', en: 'Video' },
-        body: {
-          vi: 'Áo khoác nào lên người Long cũng thành tay lỡ. Sau một buổi chiều Long đứng dang tay cho Vy đo, cả dàn áo khoác Urban được nối thêm 4 cm tay áo.',
-          en: 'Every jacket turned into three-quarter sleeves on Long. After one afternoon with his arms out while Vy measured, every Urban jacket gained 4 cm of sleeve.',
-        },
-        wears: ['prod-58', 'prod-73', 'prod-107'],
-      },
-      {
-        id: 'na',
-        name: 'Na',
+        id: 'vy',
+        name: 'Vy',
         heightCm: 160,
-        job: { vi: 'Viết nội dung', en: 'Writing' },
+        job: { vi: 'Mặc thử đồ nữ', en: 'Tries on womenswear' },
         body: {
-          vi: 'Na hỏi vì sao đồ nữ đẹp cứ dừng ở size M. Cả phòng im lặng. Giờ mẫu nào của dòng Atelier cũng có đủ từ S đến XL.',
-          en: 'Na asked why nice womenswear always stops at M. The room went quiet. Now every Atelier design comes in S to XL.',
+          vi: 'Vy hỏi vì sao đồ nữ đẹp cứ dừng ở size M. Hai người kia im lặng. Giờ mẫu nào của dòng Atelier cũng có đủ từ S đến XL.',
+          en: 'Vy asked why nice womenswear always stops at M. The other two went quiet. Now every Atelier design comes in S to XL.',
         },
         wears: ['prod-40', 'prod-75', 'prod-110', 'prod-04'],
       },
       {
-        id: 'loc',
-        name: 'Lộc',
-        heightCm: 168,
-        job: { vi: 'Kế toán, kiêm giữ thước', en: 'Accounts, and keeper of the ruler' },
+        id: 'do',
+        name: 'Đô',
+        heightCm: 186,
+        job: { vi: 'Mặc thử áo khoác và đồ rộng', en: 'Tries on jackets and loose fits' },
         body: {
-          vi: 'Lộc mặc sơ mi ngồi làm sổ sách tám tiếng rồi nhờ người chụp lại lưng áo. Nhăn thì đổi vải. Dòng Smart đã đổi vải hai lần như vậy.',
-          en: 'Lộc sits at his books in a shirt for eight hours, then has someone photograph the back. If it is creased, the fabric goes. The Smart line has changed fabric twice this way.',
+          vi: 'Áo khoác nào lên người Đô cũng thành tay lỡ. Sau một buổi chiều Đô đứng dang tay cho Vy đo, cả dàn áo khoác Urban được nối thêm 4 cm tay áo.',
+          en: 'Every jacket turned into three-quarter sleeves on Đô. After one afternoon of standing with arms out while Vy measured, every Urban jacket gained 4 cm of sleeve.',
         },
-        wears: ['prod-05', 'prod-77', 'prod-106'],
+        wears: ['prod-58', 'prod-73', 'prod-107'],
       },
     ],
   },
@@ -240,8 +229,8 @@ export const brandStory = {
   rules: {
     title: { vi: 'Năm điều dán trên tường kho', en: 'Five rules on the warehouse wall' },
     body: {
-      vi: 'FitMate chỉ có một việc: giúp bạn mua đúng món ngay từ lần đầu. Năm điều này nhắc cả đội không quên.',
-      en: 'FitMate has one job: help you buy the right thing the first time. These five rules keep the team from forgetting it.',
+      vi: 'FitMate chỉ có một việc: giúp bạn mua đúng món ngay từ lần đầu. Năm điều này nhắc cả ba không quên.',
+      en: 'FitMate has one job: help you buy the right thing the first time. These five rules keep all three from forgetting it.',
     },
     items: [
       { id: 'measured', title: { vi: 'Chưa đo thì chưa bán', en: 'Not measured, not sold' }, body: { vi: 'Áo, quần, giày lên web đều có số đo bằng cm, không chỉ có chữ S, M, L.', en: 'Clothes and shoes on the site have measurements in cm, not just a letter.' } },
@@ -252,16 +241,14 @@ export const brandStory = {
     ],
   },
 
+  /** Everyone at FitMate. `role` lists all the jobs of one person, separated by commas. */
   team: {
     title: { vi: 'Đội ngũ, ghi như mác áo', en: 'The team, written like care labels' },
-    body: { vi: 'Sáu trong 34 người đang làm ở FitMate.', en: 'Six of the 34 people at FitMate.' },
+    body: { vi: 'Cả FitMate chỉ có ba người, mỗi người ôm bốn việc.', en: 'FitMate is just three people, with four jobs each.' },
     people: [
-      { id: 'quan', name: 'Đỗ Minh Quân', role: { vi: 'Đồng sáng lập, điều hành', en: 'Co-founder, runs the place' }, size: 'M', madeOf: { vi: '70% cà phê sữa, 30% bảng tính', en: '70% milk coffee, 30% spreadsheets' }, care: { vi: 'Không gọi trước 9 giờ sáng', en: 'Do not call before 9 am' } },
-      { id: 'vy', name: 'Trần Hà Vy', role: { vi: 'Đồng sáng lập, thiết kế và ra rập', en: 'Co-founder, design and patterns' }, size: 'S', madeOf: { vi: '80% cotton, 20% bướng bỉnh', en: '80% cotton, 20% stubborn' }, care: { vi: 'Không bắt chuyện lúc đang cắt vải', en: 'Do not chat while cutting' } },
-      { id: 'bao', name: 'Lê Gia Bảo', role: { vi: 'Làm web và AI', en: 'Website and AI' }, size: 'L', madeOf: { vi: '50% mì gói, 50% mã nguồn', en: '50% instant noodles, 50% code' }, care: { vi: 'Phơi ở nơi có wifi', en: 'Dry where there is wifi' } },
-      { id: 'ngan', name: 'Phạm Thu Ngân', role: { vi: 'Quản lý kho', en: 'Warehouse' }, size: 'M', madeOf: { vi: '60% băng keo, 40% nước mía', en: '60% packing tape, 40% sugarcane juice' }, care: { vi: 'Không để đơn qua đêm', en: 'Do not leave orders overnight' } },
-      { id: 'an', name: 'Nguyễn Khánh An', role: { vi: 'Trưởng nhóm chăm sóc khách hàng', en: 'Head of customer care' }, size: 'S', madeOf: { vi: '90% kiên nhẫn, 10% trà đào', en: '90% patience, 10% peach tea' }, care: { vi: 'Chịu được mọi nhiệt độ', en: 'Safe at any temperature' } },
-      { id: 'phuc', name: 'Võ Đình Phúc', role: { vi: 'Chụp ảnh sản phẩm', en: 'Product photography' }, size: 'XL', madeOf: { vi: '65% ánh sáng, 35% trà đá', en: '65% light, 35% iced tea' }, care: { vi: 'Tránh nắng trực tiếp', en: 'Keep out of direct sun' } },
+      { id: 'huy', name: 'Huy', role: { vi: 'Điều hành, nhập hàng, sổ sách, chăm sóc khách hàng', en: 'Runs the place, buying, accounts, customer care' }, size: 'M', madeOf: { vi: '70% cà phê sữa, 30% bảng tính', en: '70% milk coffee, 30% spreadsheets' }, care: { vi: 'Không gọi trước 9 giờ sáng', en: 'Do not call before 9 am' } },
+      { id: 'vy', name: 'Vy', role: { vi: 'Thiết kế, ra rập, chụp ảnh sản phẩm, viết nội dung', en: 'Design, patterns, product photos, writing' }, size: 'S', madeOf: { vi: '80% cotton, 20% tỉ mỉ', en: '80% cotton, 20% precision' }, care: { vi: 'Không bắt chuyện lúc đang cắt vải', en: 'Do not chat while cutting' } },
+      { id: 'do', name: 'Đô', role: { vi: 'Làm web và AI, quay dựng video, quản lý kho, đóng gói', en: 'Website and AI, video, warehouse, packing' }, size: 'XL', madeOf: { vi: '50% mì gói, 50% mã nguồn', en: '50% instant noodles, 50% code' }, care: { vi: 'Phơi ở nơi có wifi', en: 'Dry where there is wifi' } },
     ],
   },
 
