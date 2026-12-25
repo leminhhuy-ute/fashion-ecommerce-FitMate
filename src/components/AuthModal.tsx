@@ -112,6 +112,8 @@ export function AuthModal() {
     }
   };
 
+  const sampleLogins: { id: string; label: string; email: string; password: string }[] = meta?.sampleLogins || [];
+
   const handleQuickFillDemo = (type: 'member' | 'staff' | 'admin') => {
     setError(null);
     if (type === 'member') {
@@ -290,6 +292,25 @@ export function AuthModal() {
                   Quản trị (Admin)
                 </button>
               </div>
+              {sampleLogins.length > 0 && (
+                <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-[#E5E7EB] pt-2">
+                  <span className="mr-1 text-[#596070]">Khách có sẵn dữ liệu mẫu:</span>
+                  {sampleLogins.map((login) => (
+                    <button
+                      key={login.id}
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setIdentifier(login.email);
+                        setPassword(login.password);
+                      }}
+                      className="rounded-lg border border-[#D1D5DB] bg-white px-2.5 py-1 font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
+                    >
+                      {login.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             )}
 

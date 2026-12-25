@@ -50,6 +50,7 @@ import {
   partnerCommissions, partnerPayouts, partnerSummary, requestPayout, resolvePayout, setXtra, updateBank, updatePartner, updateSettings,
 } from './services/affiliate.mjs';
 import { searchStreet, streetAt } from './services/geocoder.mjs';
+import { SAMPLE_LOGINS, isSampleAccount, sampleOrderIds } from './data/sampleAccounts.mjs';
 import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS, INITIAL_PROFILE } from './data/seedData.mjs';
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
 import { getActiveGeminiConfig, saveGeminiConfig, probeGeminiKeyLive } from './ai/geminiTryOn.mjs';
@@ -237,6 +238,7 @@ app.get('/api/meta', (req, res) => {
     brand: 'FitMate',
     checkoutPolicy,
     demoMode: DEMO_MODE,
+    sampleLogins: DEMO_MODE ? SAMPLE_LOGINS : [],
     siteOrigin,
     sloganVi: 'Phối đúng gu – Đẹp theo cách bạn.',
     sloganEn: 'Find your fit. Feel your style.',
@@ -504,7 +506,8 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'Email/SĐT hoặc mật khẩu chưa chính xác.' });
   }
 
-  if (user.locked) {
+  // The sample passwords are public, so these accounts close when demo mode is turned off
+  if (user.locked || (!DEMO_MODE && isSampleAccount(user.id))) {
     return res.status(403).json({ error: 'Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.', code: 'ACCOUNT_LOCKED' });
   }
 
@@ -675,7 +678,7 @@ app.get('/api/products/smart-search', (req, res) => {
   });
 });
 
-const seededOrderIds = new Set(INITIAL_ORDERS.map((order) => order.id));
+const seededOrderIds = new Set([...INITIAL_ORDERS.map((order) => order.id), ...sampleOrderIds]);
 
 function hasDeliveredPurchase(db, userId, productId) {
   return Boolean(userId && (db.orders || []).some((order) =>
