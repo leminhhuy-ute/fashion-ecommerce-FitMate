@@ -177,12 +177,12 @@ export function StyleProfileModal() {
   const points = credits?.loyaltyPoints ?? 0;
   const tierMeta =
     points >= 500
-      ? { name: 'FitClub VIP', nextName: 'Hạng cao nhất', cashback: '7%', progress: 100, needed: 0 }
+      ? { name: 'FitClub VIP', nextName: 'Hạng cao nhất', progress: 100, needed: 0 }
       : points >= 250
-      ? { name: 'FitClub Gold', nextName: 'FitClub VIP', cashback: '5%', progress: Math.round(((points - 250) / 250) * 100), needed: 500 - points }
+      ? { name: 'FitClub Gold', nextName: 'FitClub VIP', progress: Math.round(((points - 250) / 250) * 100), needed: 500 - points }
       : points >= 100
-      ? { name: 'FitClub Silver', nextName: 'FitClub Gold', cashback: '4%', progress: Math.round(((points - 100) / 150) * 100), needed: 250 - points }
-      : { name: 'FitClub Member', nextName: 'FitClub Silver', cashback: '3%', progress: Math.round((points / 100) * 100), needed: 100 - points };
+      ? { name: 'FitClub Silver', nextName: 'FitClub Gold', progress: Math.round(((points - 100) / 150) * 100), needed: 250 - points }
+      : { name: 'FitClub Member', nextName: 'FitClub Silver', progress: Math.round((points / 100) * 100), needed: 100 - points };
 
   const toggleItem = (list: string[], value: string, setter: (v: string[]) => void) => {
     if (list.includes(value)) {
@@ -338,7 +338,7 @@ export function StyleProfileModal() {
                     {points} <span className="text-[14px] font-semibold text-white/75">điểm thưởng FitPoint</span>
                   </p>
                   <p className="text-[12.5px] text-white/70">
-                    Hoàn điểm {tierMeta.cashback} trên mọi đơn hàng hoàn tất · Quy đổi trực tiếp thành ưu đãi
+                    Mỗi 10.000đ trong đơn đã giao được 1 điểm, mỗi điểm trừ 100đ khi thanh toán.
                   </p>
                 </div>
 
