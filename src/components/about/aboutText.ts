@@ -8,4 +8,4 @@ export const reader = (vi: boolean) => (text: Bilingual) => (vi ? text.vi : text
 export const shortName = (product: Product) => product.name.replace(/\s*FitMate\b/, '');
 
 /** Each person of the fitting team keeps one colour. */
-export const TESTER_TONES: Record<string, string> = { may: '#A9E5CF', long: '#8FC1FF', na: '#FFC4D3', loc: '#FF6F4E' };
+export const TESTER_TONES: Record<string, string> = { huy: '#FF6F4E', vy: '#FFC4D3', do: '#8FC1FF' };
