@@ -1,73 +1,147 @@
-# FitMate 5.0 — Shop Thời Trang Thông Minh (Fresh Blue Edition)
+# FitMate
 
-> **Slogan:** *Phối đúng gu – Đẹp theo cách bạn.* (`Find your fit. Feel your style.`)  
-> **Định hướng:** Kinh tế dẫn dắt – AI tạo lợi thế cạnh tranh (B2C Fashion Store)
+**Phối đúng gu, đẹp theo cách bạn.**
 
-## Chạy dự án
+FitMate là website bán thời trang nam nữ có trợ lý AI. Người mua được gợi ý bộ đồ theo dịp mặc và ngân sách, thử đồ lên ảnh, xoay mẫu 3D và nhận gợi ý size trước khi đặt hàng. Cửa hàng có trang quản trị riêng để xử lý đơn, kho, đổi trả và xem báo cáo.
 
-Cần Node.js 24 (xem `engines` trong `package.json`; GitHub Actions và Render dùng cùng phiên bản).
+[Xem website](https://fitmate-fashion.vercel.app) · [Chạy trên máy](#chạy-trên-máy) · [Tài khoản dùng thử](#tài-khoản-dùng-thử) · [Vận hành và triển khai](docs/VAN-HANH.md)
+
+![Trang chủ FitMate](docs/images/trang-chu.jpg)
+
+> FitMate là đồ án môn học. Website đang chạy ở chế độ demo: VNPAY, MoMo và các tài khoản mẫu chỉ để dùng thử.
+
+## Tính năng
+
+### Người mua
+
+- **Phối đồ AI:** chọn dịp, phong cách, ngân sách và màu muốn tránh, hoặc gõ yêu cầu bằng tiếng Việt. Hệ thống chỉ ghép những món còn hàng và mua được cả bộ trong một lần.
+- **Thử đồ ảo:** ghép áo, quần, giày lên ảnh người mẫu hoặc ảnh của bạn.
+- **Xem đồ 3D:** cả 122 sản phẩm đều có mô hình xoay 360°.
+- **Chatbot tư vấn:** tìm sản phẩm, gợi ý size, giải đáp chính sách và tra cứu đơn. Chatbot nhớ điều kiện khách đã nói ở câu trước.
+- **Bình chọn outfit:** chia sẻ hai bộ đồ bằng link hoặc mã QR để bạn bè chọn giúp, kết quả cập nhật trực tiếp.
+- **Mua hàng:** tìm kiếm tiếng Việt có dấu và không dấu, chọn địa chỉ trên bản đồ, dùng voucher, theo dõi đơn và đổi trả trong 15 ngày.
+- **Thành viên:** tích điểm, đổi voucher, giới thiệu bạn bè và tiếp thị liên kết có hoa hồng.
+
+### Cửa hàng
+
+- **Nhân viên** đóng gói và giao đơn, nhập kho, duyệt đổi trả, trả lời đánh giá.
+- **Quản trị viên** có thêm quyền quản lý sản phẩm, khuyến mãi, khách hàng, bài đăng, tiếp thị liên kết, nhân viên, báo cáo doanh thu và nhật ký hoạt động.
+
+## Hình ảnh
+
+| Phối đồ AI | Thử đồ ảo |
+| --- | --- |
+| ![Phối đồ AI](docs/images/phoi-do-ai.jpg) | ![Thử đồ ảo](docs/images/thu-do-ao.jpg) |
+| **Xem đồ 3D** | **Bình chọn outfit** |
+| ![Xem đồ 3D](docs/images/xem-do-3d.jpg) | ![Bình chọn outfit](docs/images/binh-chon-outfit.jpg) |
+
+![Trang quản trị](docs/images/quan-tri.jpg)
+
+## Công nghệ
+
+| Phần | Công nghệ |
+| --- | --- |
+| Giao diện | React 19, TypeScript, Vite 6, Tailwind CSS 4, React Router 7 |
+| 3D và bản đồ | Three.js, MapLibre GL, dữ liệu OpenStreetMap |
+| Máy chủ | Node.js 24, Express 4 |
+| Dữ liệu | SQLite, dùng module `node:sqlite` có sẵn trong Node.js |
+| AI | Google Gemini cho tư vấn, phối đồ và ghép ảnh |
+| Email | Gmail qua Nodemailer |
+| Triển khai | Vercel, có sẵn cấu hình cho Render |
+
+```mermaid
+flowchart LR
+    U[Trình duyệt<br/>React] -->|"/api"| S[Express API]
+    S --> D[(SQLite)]
+    S --> G[Google Gemini]
+    S --> N[Nominatim<br/>tìm địa chỉ]
+    S --> M[Gmail]
+```
+
+**Khi không có khóa Gemini**, phần phối đồ và chatbot vẫn trả lời theo quy tắc và dữ liệu của shop. Riêng ghép ảnh thử đồ thì cần khóa; nếu chạy trên máy, có thể dùng bộ xử lý Python trong [`server/ai/vton_worker.py`](server/ai/vton_worker.py) thay thế.
+
+**Cách xếp hạng bộ phối:** mỗi sản phẩm được chấm điểm theo công thức `S = 0,4P + 0,3V + 0,2M + 0,1I`, cài đặt trong [`server/ai/engines.mjs`](server/ai/engines.mjs).
+
+## Chạy trên máy
+
+Cần [Node.js 24](https://nodejs.org) và Git.
 
 ```bash
+git clone https://github.com/leminhhuy-ute/fashion-ecommerce-fitmate.git
+cd fashion-ecommerce-fitmate
 npm install
 npm run dev
 ```
 
-- **Giao diện Web:** http://localhost:5173
-- **API Backend:** http://localhost:3001
+Mở http://localhost:5173. API chạy ở http://localhost:3001. Cơ sở dữ liệu và dữ liệu mẫu được tạo tự động ở lần chạy đầu tiên.
 
-## Checklist Nghiệm Thu FitMate 5.0 Đã Hoàn Thiện
+| Lệnh | Tác dụng |
+| --- | --- |
+| `npm run dev` | Chạy giao diện và API để phát triển |
+| `npm test` | Chạy bộ test của máy chủ |
+| `npm run build` | Kiểm tra TypeScript và đóng gói giao diện vào `dist/` |
+| `npm start` | Chạy bản đã đóng gói tại http://localhost:3001, cần chạy `npm run build` trước |
 
-- **Nhận diện Fresh Blue chuẩn token:** Logo SVG `FitMate` (dải lụa chữ F + sao cam đào `#FFAA94`, **không có chữ AI**), bảng màu `--primary #4658CF`, `--pastel #C5D5FF`, `--accent #FFAA94`, `--bg #FAFAFC`, `--text #222637`; font `Plus Jakarta Sans` + `Be Vietnam Pro`.
-- **Responsive Mobile-First:** Lưới 2 cột (Mobile 320–767px + Bottom Navigation + Sticky CTA + Filter Drawer), 3 cột (Tablet 768–1023px), 4 cột & Left Filter Sidebar (Desktop ≥1024px, max-width 1440px).
-- **Shoppable Lookbook:** Chạm trực tiếp vào từng món đồ trên ảnh outfit để xem giá, thử 3D và mua lẻ (không ép mua cả bộ).
-- **Stylist, My Closet, Outfit Value, Capsule & Look Finder:** Xếp hạng cân bằng `S = 0,4P + 0,3V + 0,2M + 0,1I`, đếm outfit hợp lệ không trùng, xin đồng ý trước khi tải ảnh cá nhân, giữ bộ lọc trong phiên.
-- **Phòng thử đồ 3D (Lazy-loaded):** Three.js 360° có nút *Reset góc nhìn* & fallback ảnh tĩnh.
-- **Hybrid AI 4 tầng, Cache, FitMate Credit & Trần ngân sách 1.000.000đ/tháng:** Tách biệt điểm Loyalty và Credit AI; khi hết Credit (`0`) hoặc chạm trần ngân sách `100%`, luồng FAQ/SQL/Mua hàng/Phối quy tắc/3D vẫn hoạt động bình thường.
-- **Trang làm việc `/admin`:** nhân viên xử lý đơn, kho, đổi trả và đánh giá; quản trị viên có thêm sản phẩm (thêm, sửa, ngừng bán), khuyến mãi, khách hàng, báo cáo từ đơn thật, tài khoản nhân viên và nhật ký.
+## Cấu hình
 
-## Phương thức thanh toán
+Web chạy được ngay mà không cần cấu hình. Để bật thêm tính năng, tạo file `.env.local` ở thư mục gốc rồi chạy lại. File này đã nằm trong `.gitignore`, đừng đưa khóa thật lên GitHub.
 
-| Cách trả | Khi nào hiện | Tiền thật |
-|---|---|---|
-| Thanh toán khi nhận hàng (COD) | Luôn có | Có, thu khi giao |
-| Chuyển khoản VietQR | Đã đặt tài khoản nhận tiền, hoặc đang ở chế độ demo | Có khi đã đặt tài khoản; chế độ demo dùng mã mẫu |
-| VNPAY, ví MoMo | Chỉ ở chế độ demo | Không, chỉ mô phỏng (OTP `123456`) |
+| Biến | Dùng để |
+| --- | --- |
+| `GEMINI_API_KEY` | Bật Gemini cho tư vấn, phối đồ và ghép ảnh |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Gửi email đơn hàng và đặt lại mật khẩu |
 
-**Nhận chuyển khoản thật:** đặt ba biến môi trường trên máy chủ rồi deploy lại. `FITMATE_BANK` là mã ngân hàng (`VCB`, `BIDV`, `CTG`, `AGRIBANK`, `MB`, `TCB`, `ACB`, `VPB`, `TPB`, `STB`) hoặc mã BIN 6 số; `FITMATE_BANK_ACCOUNT_NO` là số tài khoản; `FITMATE_BANK_ACCOUNT_NAME` là tên chủ tài khoản. Đơn chuyển khoản ở trạng thái "Chờ chuyển khoản" cho tới khi nhân viên bấm **Đã nhận được tiền** trong trang làm việc → Đơn hàng.
+Các biến dành cho máy chủ:
 
-Đặt `FITMATE_DEMO_PAYMENTS=0` để tắt riêng phần mô phỏng khi vẫn giữ chế độ demo.
+| Biến | Dùng để |
+| --- | --- |
+| `FITMATE_DEMO_MODE` | `1` bật, `0` tắt tài khoản mẫu và thanh toán mô phỏng. Mặc định bật trên máy, tắt ở production |
+| `FITMATE_SESSION_SECRET` | Ký phiên đăng nhập, từ 32 ký tự |
+| `FITMATE_ADMIN_PASSWORD`, `FITMATE_STAFF_PASSWORD` | Mật khẩu quản trị và nhân viên khi tạo cơ sở dữ liệu lần đầu |
+| `FITMATE_SITE_URL` | Địa chỉ website, dùng cho link trong email |
+| `FITMATE_DB_PATH`, `FITMATE_BACKUP_DIR` | Nơi lưu cơ sở dữ liệu và bản sao lưu |
+| `FITMATE_BANK`, `FITMATE_BANK_ACCOUNT_NO`, `FITMATE_BANK_ACCOUNT_NAME` | Tài khoản nhận chuyển khoản VietQR |
 
-## Gửi email cho khách qua Gmail
+Hướng dẫn chi tiết về Vercel, Render, thanh toán, email và sao lưu nằm trong [docs/VAN-HANH.md](docs/VAN-HANH.md).
 
-Web gửi email khi khách đặt đơn, khi đơn được cập nhật (đang giao, có mã vận đơn, đã giao, hủy, đổi trả, đã nhận tiền) và khi khách quên mật khẩu. Cần hai biến môi trường:
+## Tài khoản dùng thử
 
-- `GMAIL_USER`: địa chỉ Gmail của shop.
-- `GMAIL_APP_PASSWORD`: mật khẩu ứng dụng 16 ký tự, tạo tại https://myaccount.google.com/apppasswords (tài khoản phải bật Xác minh 2 bước). Đây không phải mật khẩu Gmail. Đổi mật khẩu Google thì phải tạo lại mật khẩu ứng dụng.
+Các tài khoản này chỉ có ở chế độ demo. Khung đăng nhập có nút điền nhanh.
 
-Trên máy, ghi hai dòng này vào `.env.local` rồi chạy lại `npm run dev`; cửa sổ API sẽ báo `Email: sẵn sàng gửi qua Gmail`. Trên Vercel, thêm hai biến trong Settings → Environment Variables rồi deploy lại.
-
-Khi chưa đặt hai biến, email chỉ được lưu trong hệ thống và nút "Quên mật khẩu" báo khách gọi hotline. Địa chỉ `@fitmate.vn` là của tài khoản demo nên không được gửi thật. Web tự dừng ở 400 email mỗi ngày vì Gmail miễn phí giới hạn 500.
-
-## Triển khai online
-
-**Tài khoản khách mẫu** (chỉ có khi `FITMATE_DEMO_MODE` bật, có nút điền nhanh ở khung đăng nhập; đặt lại dữ liệu trong trang quản trị sẽ đưa chúng về ban đầu):
-
-| Tài khoản | Email | Mật khẩu | Dữ liệu |
+| Tài khoản | Email | Mật khẩu | Có sẵn |
 | --- | --- | --- | --- |
-| Khách VIP | `khachvip@fitmate.vn` | `Linh-ao-hoa-7406` | 698 điểm, 6 đơn từ chờ xác nhận tới đã giao, có mã đổi điểm |
-| Khách quen | `khachquen@fitmate.vn` | `Bao-giay-kem-3852` | 306 điểm, 6 đơn, có một yêu cầu đổi size đang chờ duyệt |
-| Cộng tác viên | `congtacvien@fitmate.vn` | `Han-tui-gam-9164` | Link tiếp thị có lượt bấm, hoa hồng đã nhận, rút được và đang chờ |
+| Khách VIP | `khachvip@fitmate.vn` | `Linh-ao-hoa-7406` | 698 điểm, 6 đơn từ chờ xác nhận tới đã giao, mã đổi điểm |
+| Khách quen | `khachquen@fitmate.vn` | `Bao-giay-kem-3852` | 306 điểm, 6 đơn, một yêu cầu đổi size đang chờ duyệt |
+| Cộng tác viên | `congtacvien@fitmate.vn` | `Han-tui-gam-9164` | Link tiếp thị có lượt bấm và hoa hồng |
 | Khách mới | `khachmoi@fitmate.vn` | `MinhAnh-non-vai-5273` | Chưa có đơn, dùng để thử mã giới thiệu `REF-THUYLINH` |
 
-**Hiện tại:** giao diện và API cùng chạy trên **Vercel** (`api/index.mjs` bọc server Express). SQLite nằm trong `/tmp` của Vercel nên dữ liệu có thể bị đặt lại khi Vercel khởi động lại máy chủ. Biến `FITMATE_DEMO_MODE=1` đang bật trên Vercel để giữ tài khoản demo và nút đăng nhập nhanh cho buổi báo cáo; đặt `0` hoặc xóa biến này trước khi bán thật. Biến `FITMATE_SESSION_SECRET` (chuỗi ngẫu nhiên từ 32 ký tự) ký phiên đăng nhập, để mọi máy chủ Vercel đều nhận ra người đã đăng nhập; đổi chuỗi này thì mọi người phải đăng nhập lại.
+Khi thử VNPAY hoặc MoMo mô phỏng, nhập OTP `123456`.
 
-**Khi cần dữ liệu bền vững**, chuyển backend sang **Render** (có ổ đĩa lâu dài):
+## Cấu trúc thư mục
 
-1. Trên Render chọn **New → Blueprint**, trỏ tới repo này. Render đọc `render.yaml` và tạo dịch vụ `fitmate-api` (gói Starter, có ổ đĩa 1 GB gắn ở `/var/data`).
-2. Điền các biến môi trường Render hỏi: `FITMATE_SITE_URL` (địa chỉ web trên Vercel), `FITMATE_ADMIN_PASSWORD` và `FITMATE_STAFF_PASSWORD` (tối thiểu 8 ký tự, chỉ áp dụng khi cơ sở dữ liệu được tạo lần đầu), `GEMINI_API_KEY` (không bắt buộc), `FITMATE_DEMO_MODE` (đặt `1` nếu muốn giữ tài khoản demo).
-3. Khi Render chạy xong, kiểm tra `https://<tên-dịch-vụ>.onrender.com/api/meta` trả về JSON.
-4. Trong `vercel.json`, xóa khối `functions`, đổi đích của `/api/(.*)` và `/sitemap.xml` thành địa chỉ Render (VD `{ "source": "/api/:path*", "destination": "https://<tên-dịch-vụ>.onrender.com/api/:path*" }`), thêm dòng `api/` vào `.vercelignore`, rồi deploy lại Vercel.
+```text
+├── src/                 Giao diện React
+│   ├── pages/           Các trang: cửa hàng, thanh toán, studio, quản trị...
+│   ├── components/      Thành phần giao diện theo từng khu vực
+│   ├── context/         Giỏ hàng, đăng nhập và trạng thái chung
+│   └── lib/             Gọi API, 3D và các hàm dùng chung
+├── server/
+│   ├── index.mjs        Các API
+│   ├── ai/              Phối đồ, chatbot, ghép ảnh
+│   ├── services/        Email, thanh toán, địa chỉ, tiếp thị liên kết, sao lưu
+│   ├── data/            Cơ sở dữ liệu và dữ liệu mẫu
+│   └── tests/           Test tự động
+├── api/                 Điểm vào của API trên Vercel
+├── public/              Ảnh, video và mô hình 3D
+└── docs/                Tài liệu vận hành và ảnh minh họa
+```
 
-**Sao lưu và phục hồi:** khi có biến `FITMATE_BACKUP_DIR` (đã đặt sẵn trong `render.yaml`), máy chủ chép cơ sở dữ liệu vào thư mục đó mỗi lần khởi động và mỗi ngày một lần, giữ 14 bản mới nhất. Nếu API báo lỗi `STORAGE_UNAVAILABLE`, dữ liệu đang hỏng và máy chủ đã ngừng ghi để giữ nguyên file. Dừng máy chủ, đổi tên `fitmate.db` cùng hai file `-wal` và `-shm` để giữ lại, chép bản sao lưu gần nhất vào thành `fitmate.db`, rồi chạy lại.
+## Giới hạn hiện tại
 
-Chạy thử bản production trên máy: `NODE_ENV=production FITMATE_DEMO_MODE=1 npm start`.
+- Trên Vercel, SQLite nằm trong thư mục tạm nên dữ liệu có thể trở về ban đầu. Muốn lưu lâu dài, chuyển máy chủ sang Render theo [hướng dẫn](docs/VAN-HANH.md#chuyển-backend-sang-render).
+- VNPAY và MoMo mới là mô phỏng. Thu tiền thật được qua COD và VietQR.
+- Mô hình 3D dựng theo ảnh sản phẩm, màu thật có thể chênh nhẹ.
+
+## Đội ngũ
+
+FitMate do **Huy**, **Vy** và **Đô** cùng xây dựng, từ website tới các tính năng AI.
