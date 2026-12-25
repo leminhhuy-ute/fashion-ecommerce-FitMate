@@ -340,3 +340,47 @@ test('A new member starts blank, and saving a size makes the size advice their o
   assert.equal(sizeAdvice.measurementsUsed.heightCm, 158);
   await server.stop();
 });
+
+// Vercel runs several copies of the server, each with its own database
+const SESSION_SECRET = 'test-secret-test-secret-test-secret-1234';
+const signIn = async (server) => {
+  const res = await server.req('/api/auth/login', { method: 'POST', body: { identifier: 'admin@fitmate.vn', password: 'admin123' } });
+  assert.equal(res.status, 200);
+  return { Authorization: `Bearer ${res.json.token}` };
+};
+
+test('without a session secret, a second server does not know who signed in', async () => {
+  const [a, b] = await Promise.all([start(newDbPath(), { FITMATE_SESSION_SECRET: '' }), start(newDbPath(), { FITMATE_SESSION_SECRET: '' })]);
+  const headers = await signIn(a);
+  assert.equal((await a.req('/api/auth/me', { headers })).json.user.role, 'admin');
+  assert.equal((await b.req('/api/auth/me', { headers })).json.user, null);
+});
+
+test('with a session secret, a sign-in works on every server until it is signed out, changed or forged', async () => {
+  const env = { FITMATE_SESSION_SECRET: SESSION_SECRET };
+  const [a, b, other] = await Promise.all([
+    start(newDbPath(), env), start(newDbPath(), env), start(newDbPath(), { FITMATE_SESSION_SECRET: `${SESSION_SECRET}x` })]);
+  const headers = await signIn(a);
+  for (const server of [a, b]) {
+    assert.equal((await server.req('/api/auth/me', { headers })).json.user.role, 'admin');
+    assert.equal((await server.req('/api/admin/analytics', { headers })).status, 200);
+  }
+  assert.equal((await other.req('/api/auth/me', { headers })).json.user, null, 'signed with another secret');
+
+  const [, expiresAt, nonce, signature] = headers.Authorization.slice(7).split('.');
+  const staff = Buffer.from('usr-staff-01').toString('base64url');
+  const admin = Buffer.from('usr-admin-01').toString('base64url');
+  for (const forged of [`${staff}.${expiresAt}.${nonce}.${signature}`, `${admin}.${Number(expiresAt) + 1}.${nonce}.${signature}`,
+    `${admin}.${expiresAt}.${nonce}.`, `${admin}.${expiresAt}.${nonce}`]) {
+    assert.equal((await b.req('/api/auth/me', { headers: { Authorization: `Bearer ${forged}` } })).json.user, null, forged);
+  }
+
+  const second = await signIn(a);
+  await b.req('/api/auth/logout', { method: 'POST', headers });
+  assert.equal((await b.req('/api/auth/me', { headers })).json.user, null, 'signed out');
+  assert.equal((await b.req('/api/auth/me', { headers: second })).json.user.role, 'admin', 'the other sign-in stays');
+
+  const changed = await b.req('/api/auth/change-password', { method: 'POST', headers: second, body: { currentPassword: 'admin123', newPassword: 'another-pass-9' } });
+  assert.equal(changed.status, 200);
+  assert.equal((await b.req('/api/auth/me', { headers: second })).json.user, null, 'the old password signed this token');
+});

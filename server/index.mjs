@@ -42,6 +42,7 @@ import {
 import { resolveDelivery, innerWardFromText, findWard, HCM_PROVINCE_CODE } from './services/deliveryZones.mjs';
 import { parseVnPhone } from './services/phone.mjs';
 import { DEMO_MODE } from './services/runtime.mjs';
+import { readSignedToken, revokeSignedToken, signedToken } from './services/signedSession.mjs';
 import { bankTransfer, demoPayments, isCashOnDelivery, transferDetails } from './services/payments.mjs';
 import { startBackups } from './services/backup.mjs';
 import {
@@ -268,9 +269,9 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function getAuthUser(req, db) {
   const token = getBearerToken(req);
-  if (!token || !db.sessions) return null;
-  const sess = db.sessions[token];
-  if (!sess) return null;
+  if (!token) return null;
+  const sess = db.sessions?.[token];
+  if (!sess) return readSignedToken(token, db.users || []);
   const exp = Number(sess.expiresAt) || 0;
   if (exp > 0 && exp <= Date.now()) {
     delete db.sessions[token];
@@ -402,7 +403,7 @@ function guestOwnsOrder(order, phone) {
 }
 
 function issueSession(db, user, ttlMs = SESSION_TTL_MS) {
-  const token = crypto.randomBytes(24).toString('hex');
+  const token = signedToken(user, Date.now() + ttlMs) || crypto.randomBytes(24).toString('hex');
   db.sessions = db.sessions || {};
   db.sessions[token] = {
     userId: user.id,
@@ -579,6 +580,7 @@ app.post('/api/auth/reset-password', (req, res) => {
 app.post('/api/auth/logout', (req, res) => {
   const db = loadDb();
   const token = getBearerToken(req);
+  revokeSignedToken(token, db.users || []);
   if (token && db.sessions && db.sessions[token]) {
     delete db.sessions[token];
     saveDb(db);
