@@ -253,22 +253,39 @@ function SixTrousers({ vi }: FigureProps) {
   );
 }
 
-/** Points back per tier. Each number is as tall as what it stands for. */
-function PointsBack({ vi }: FigureProps) {
+const TAGS = [
+  { x: 94, y: 152, w: 80, h: 112, tilt: 1.8, number: 46, k: 21, paper: '#FFFFFF' },
+  { x: 175, y: 122, w: 90, h: 142, tilt: -1.6, number: 55, k: 24, paper: '#FFD95C' },
+  { x: 290, y: 74, w: 110, h: 190, tilt: 1.2, number: 60, k: 26, paper: '#FF6F4E' },
+];
+
+/** Hang tags, one per voucher: the points on top, what they buy below. */
+function PointsForVouchers({ vi }: FigureProps) {
+  const { vouchers } = brandStory.fitClub;
+  const list = vouchers.map((voucher) => (vi ? `${voucher.points} điểm đổi ${formatVnd(voucher.value)}` : `${voucher.points} points for ${formatVnd(voucher.value)}`));
   return (
-    <ul className="absolute inset-0 grid grid-flow-col grid-rows-[auto_auto] content-end items-baseline justify-between px-[6%] pb-[6%] [--percent:5.8vw] lg:[--percent:3.05vw]">
-      {brandStory.fitClub.map((tier) => (
-        <li key={tier.name} className="contents">
-          <span className="leading-[0.8]" style={{ ...DISPLAY, fontSize: `calc(var(--percent) * ${tier.cashback})` }} aria-hidden="true">
-            {tier.cashback}
-          </span>
-          <span className="text-[12px] leading-snug sm:text-[17px] lg:text-[clamp(14px,1.1vw,24px)]">
-            <b className="block">{tier.name}</b>
-            {vi ? `hoàn ${tier.cashback}%` : `${tier.cashback}% back`}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <Stage label={vi ? `Ba thẻ treo ghi giá trị điểm: ${list.join(', ')}` : `Three hang tags with what points buy: ${list.join(', ')}`}>
+      {vouchers.map((voucher, i) => {
+        const { x, y, w, h, tilt, number, k, paper } = TAGS[i];
+        const left = x - w / 2;
+        const shape = `M${left + 16} ${y}h${w - 32}l16 16v${h - 16}h${-w}v${16 - h}z`;
+        return (
+          <g key={voucher.points} transform={`rotate(${tilt} ${x} -10)`}>
+            <path d={shape} fill={INK} opacity=".16" transform="translate(4 6)" />
+            <path d={shape} fill={paper} />
+            <circle cx={x} cy={y + 17} r="5" fill={INK} />
+            <path d={`M${x} ${y + 17}C${x - 9} ${y - 20} ${x - 4} 20 ${x - 3} -10M${x} ${y + 17}C${x + 9} ${y - 20} ${x + 4} 20 ${x + 3} -10`} fill="none" stroke={INK} strokeWidth="2" />
+            <text x={x} y={y + 47} textAnchor="middle" fontSize="15" fontWeight="700" fill={INK}>
+              {voucher.points} {vi ? 'điểm' : 'pts'}
+            </text>
+            <text x={x} y={y + h - 16} textAnchor="middle" fontSize={number} fill={INK} style={DISPLAY}>
+              {voucher.value / 1000}
+              <tspan fontSize={k}>K</tspan>
+            </text>
+          </g>
+        );
+      })}
+    </Stage>
   );
 }
 
@@ -371,7 +388,7 @@ export const FIGURES: Record<string, { background: string; Figure: (props: Figur
   lines: { background: '#C5D5FF', Figure: FiveDrawers },
   warehouse: { background: '#8FC1FF', Figure: RoomOfBoxes },
   'fitting-team': { background: '#FFC4D3', Figure: SixTrousers },
-  fitclub: { background: '#A9E5CF', Figure: PointsBack },
+  fitclub: { background: '#A9E5CF', Figure: PointsForVouchers },
   studio: { background: '#C5D5FF', Figure: StudioDoors },
   today: { background: '#2F45C5', Figure: ThisTimeItFits },
 };
