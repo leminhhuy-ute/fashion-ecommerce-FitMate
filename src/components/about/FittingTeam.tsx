@@ -8,8 +8,8 @@ import { reader, shortName, TESTER_TONES } from './aboutText';
 const metres = (cm: number, vi: boolean) => (vi ? `1m${cm - 100}` : `${(cm / 100).toFixed(2)} m`);
 
 /**
- * The four people every item is tried on, side by side at their real heights. The drawings are 100 cm wide with the feet
- * on the lower edge, so one width gives all of them the same scale.
+ * The three people every item is tried on, side by side at their real heights. The drawings are 100 cm wide with the feet
+ * on the lower edge, so one width gives all three the same scale.
  */
 export function FittingTeam({ vi, products }: { vi: boolean; products: Product[] }) {
   const t = reader(vi);
@@ -26,11 +26,11 @@ export function FittingTeam({ vi, products }: { vi: boolean; products: Product[]
         </p>
       </div>
 
-      <ul className="sm:grid sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="md:grid md:grid-cols-3">
         {fittingTeam.people.map((person) => (
           <li
             key={person.id}
-            className="[--unit:0.56vw] sm:row-span-3 sm:grid sm:grid-rows-subgrid sm:gap-0 sm:[--unit:0.36vw] lg:[--unit:0.232vw]"
+            className="[--unit:0.56vw] md:row-span-3 md:grid md:grid-rows-subgrid md:gap-0 md:[--unit:0.3vw] lg:[--unit:0.25vw]"
             style={{ background: TESTER_TONES[person.id] }}
           >
             <div className="relative h-[calc(var(--unit)*212)] overflow-hidden">

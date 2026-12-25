@@ -22,7 +22,7 @@ export function TapeEnd({ className = '' }: { className?: string }) {
 }
 
 /**
- * Tape across the shoulders of the first shirt, from seam to seam. The part past `needed` is red: that is what Quân had
+ * Tape across the shoulders of the first shirt, from seam to seam. The part past `needed` is red: that is what Huy had
  * too much of. The left end is folded down, where the rest of the tape hangs. It stretches to the box it is given.
  */
 export function ShoulderTape({ needed, measured, className = '' }: { needed: number; measured: number; className?: string }) {
