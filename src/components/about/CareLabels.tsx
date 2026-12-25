@@ -40,7 +40,7 @@ export function CareLabels({ vi }: { vi: boolean }) {
                 </h3>
                 <ul className="mt-2 text-[16px] leading-snug lg:mt-[0.7vw] lg:text-[clamp(14px,1.13vw,27px)]">
                   {t(person.role).split(', ').map((job) => (
-                    <li key={job} className="mt-1 first-letter:uppercase">
+                    <li key={job} className="mt-1 [text-wrap:balance] first-letter:uppercase">
                       {job}
                     </li>
                   ))}
