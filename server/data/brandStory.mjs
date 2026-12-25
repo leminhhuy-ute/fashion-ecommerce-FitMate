@@ -54,8 +54,8 @@ export const brandStory = {
       month: 3,
       title: { vi: 'Mở web, không mở cửa hàng', en: 'A website, not a storefront' },
       body: {
-        vi: 'Thuê một mặt bằng tốn ngang tiền may 600 chiếc áo, nên FitMate chọn bán hẳn trên mạng. Đô, bạn của Huy, vào làm người thứ ba và viết trang web đầu tiên trong sáu tuần. Món nào cũng có bảng số đo, số lượng còn lại của từng size và gợi ý món mặc cùng. Đơn đầu tiên đến sau hai ngày, từ một bạn ở Cần Thơ.',
-        en: 'Rent for one storefront would have paid for 600 shirts, so FitMate went online only. Đô, a friend of Huy’s, joined as the third person and wrote the first site in six weeks. Every item came with its measurements, the stock left in each size and pieces to wear it with. The first order arrived two days later, from Cần Thơ.',
+        vi: 'Thuê một mặt bằng tốn ngang tiền may 600 chiếc áo, nên FitMate chọn bán hẳn trên mạng. Đô, bạn của Huy, vào làm người thứ ba. Tối nào ba người cũng ngồi chung một bàn, và trang web đầu tiên xong sau sáu tuần. Món nào cũng có bảng số đo, số lượng còn lại của từng size và gợi ý món mặc cùng. Đơn đầu tiên đến sau hai ngày, từ một bạn ở Cần Thơ.',
+        en: 'Rent for one storefront would have paid for 600 shirts, so FitMate went online only. Đô, a friend of Huy’s, joined as the third person. The three of them shared one table every evening, and six weeks later the first site was done. Every item came with its measurements, the stock left in each size and pieces to wear it with. The first order arrived two days later, from Cần Thơ.',
       },
     },
     {
@@ -104,8 +104,8 @@ export const brandStory = {
       month: 6,
       title: { vi: 'Phòng thử đồ không cần rèm', en: 'A fitting room without a curtain' },
       body: {
-        vi: 'FitMate Studio mở với ba công cụ: phối đồ bằng AI, thử đồ lên ảnh của chính bạn và xoay món đồ 3D. Vẫn phân vân thì gửi bạn bè một mã QR để họ bình chọn giúp.',
-        en: 'FitMate Studio opened with three tools: an AI stylist, try-on with your own photo and items you can turn in 3D. Still unsure? Send friends a QR code and let them vote.',
+        vi: 'Vẫn ba người đó tự làm phần AI cho web. FitMate Studio mở với ba công cụ: phối đồ bằng AI, thử đồ lên ảnh của chính bạn và xoay món đồ 3D. Vẫn phân vân thì gửi bạn bè một mã QR để họ bình chọn giúp.',
+        en: 'The same three people built the AI for the site themselves. FitMate Studio opened with three tools: an AI stylist, try-on with your own photo and items you can turn in 3D. Still unsure? Send friends a QR code and let them vote.',
       },
     },
     {
@@ -247,11 +247,11 @@ export const brandStory = {
   /** Everyone at FitMate. `role` lists all the jobs of one person, separated by commas. */
   team: {
     title: { vi: 'Đội ngũ, ghi như mác áo', en: 'The team, written like care labels' },
-    body: { vi: 'Cả FitMate chỉ có ba người, mỗi người ôm bốn việc.', en: 'FitMate is just three people, with four jobs each.' },
+    body: { vi: 'Cả FitMate chỉ có ba người. Ai cũng xây dựng website và AI, rồi ôm thêm việc riêng.', en: 'FitMate is just three people. All of them build the website and the AI, and each has other jobs on top.' },
     people: [
-      { id: 'huy', name: 'Huy', role: { vi: 'Điều hành, nhập hàng, sổ sách, chăm sóc khách hàng', en: 'Runs the place, buying, accounts, customer care' }, size: 'M', madeOf: { vi: '70% cà phê sữa, 30% bảng tính', en: '70% milk coffee, 30% spreadsheets' }, care: { vi: 'Không gọi trước 9 giờ sáng', en: 'Do not call before 9 am' } },
-      { id: 'vy', name: 'Vy', role: { vi: 'Thiết kế, ra rập, chụp ảnh sản phẩm, viết nội dung', en: 'Design, patterns, product photos, writing' }, size: 'S', madeOf: { vi: '80% cotton, 20% tỉ mỉ', en: '80% cotton, 20% precision' }, care: { vi: 'Không bắt chuyện lúc đang cắt vải', en: 'Do not chat while cutting' } },
-      { id: 'do', name: 'Đô', role: { vi: 'Làm web và AI, quay dựng video, quản lý kho, đóng gói', en: 'Website and AI, video, warehouse, packing' }, size: 'XL', madeOf: { vi: '50% mì gói, 50% mã nguồn', en: '50% instant noodles, 50% code' }, care: { vi: 'Phơi ở nơi có wifi', en: 'Dry where there is wifi' } },
+      { id: 'huy', name: 'Huy', role: { vi: 'Xây dựng website và AI, điều hành, nhập hàng, sổ sách, chăm sóc khách hàng', en: 'Website and AI, running the place, buying, accounts, customer care' }, size: 'M', madeOf: { vi: '70% cà phê sữa, 30% bảng tính', en: '70% milk coffee, 30% spreadsheets' }, care: { vi: 'Không gọi trước 9 giờ sáng', en: 'Do not call before 9 am' } },
+      { id: 'vy', name: 'Vy', role: { vi: 'Xây dựng website và AI, thiết kế, ra rập, chụp ảnh sản phẩm, viết nội dung', en: 'Website and AI, design, patterns, product photos, writing' }, size: 'S', madeOf: { vi: '80% cotton, 20% tỉ mỉ', en: '80% cotton, 20% precision' }, care: { vi: 'Không bắt chuyện lúc đang cắt vải', en: 'Do not chat while cutting' } },
+      { id: 'do', name: 'Đô', role: { vi: 'Xây dựng website và AI, quay dựng video, quản lý kho, đóng gói', en: 'Website and AI, video, warehouse, packing' }, size: 'XL', madeOf: { vi: '50% mì gói, 50% mã nguồn', en: '50% instant noodles, 50% code' }, care: { vi: 'Phơi ở nơi có wifi', en: 'Dry where there is wifi' } },
     ],
   },
 
