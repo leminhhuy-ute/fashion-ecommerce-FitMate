@@ -50,6 +50,15 @@ Khi chưa đặt hai biến, email chỉ được lưu trong hệ thống và n�
 
 ## Triển khai online
 
+**Tài khoản khách mẫu** (chỉ có khi `FITMATE_DEMO_MODE` bật, có nút điền nhanh ở khung đăng nhập; đặt lại dữ liệu trong trang quản trị sẽ đưa chúng về ban đầu):
+
+| Tài khoản | Email | Mật khẩu | Dữ liệu |
+| --- | --- | --- | --- |
+| Khách VIP | `khachvip@fitmate.vn` | `Linh-ao-hoa-7406` | 698 điểm, 6 đơn từ chờ xác nhận tới đã giao, có mã đổi điểm |
+| Khách quen | `khachquen@fitmate.vn` | `Bao-giay-kem-3852` | 306 điểm, 6 đơn, có một yêu cầu đổi size đang chờ duyệt |
+| Cộng tác viên | `congtacvien@fitmate.vn` | `Han-tui-gam-9164` | Link tiếp thị có lượt bấm, hoa hồng đã nhận, rút được và đang chờ |
+| Khách mới | `khachmoi@fitmate.vn` | `MinhAnh-non-vai-5273` | Chưa có đơn, dùng để thử mã giới thiệu `REF-THUYLINH` |
+
 **Hiện tại:** giao diện và API cùng chạy trên **Vercel** (`api/index.mjs` bọc server Express). SQLite nằm trong `/tmp` của Vercel nên dữ liệu có thể bị đặt lại khi Vercel khởi động lại máy chủ. Biến `FITMATE_DEMO_MODE=1` đang bật trên Vercel để giữ tài khoản demo và nút đăng nhập nhanh cho buổi báo cáo; đặt `0` hoặc xóa biến này trước khi bán thật. Biến `FITMATE_SESSION_SECRET` (chuỗi ngẫu nhiên từ 32 ký tự) ký phiên đăng nhập, để mọi máy chủ Vercel đều nhận ra người đã đăng nhập; đổi chuỗi này thì mọi người phải đăng nhập lại.
 
 **Khi cần dữ liệu bền vững**, chuyển backend sang **Render** (có ổ đĩa lâu dài):

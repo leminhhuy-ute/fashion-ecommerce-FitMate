@@ -10,6 +10,7 @@ import {
   INITIAL_PROFILE,
   INITIAL_ORDERS,
 } from './seedData.mjs';
+import { addSampleAccounts, sampleAffiliateClicks } from './sampleAccounts.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -955,6 +956,16 @@ export function getScopedDbForUser(db, authUser) {
   });
 }
 
+/** Sample customers for showing the shop, in demo mode only. Their link visits live in a table of their own. */
+function seedSampleAccounts(db) {
+  if (!isSeedDemoMode() || !addSampleAccounts(db, hashPassword)) return false;
+  const insert = getSqlite().prepare('INSERT OR IGNORE INTO affiliate_clicks VALUES (?, ?, ?, ?, ?, ?)');
+  for (const click of sampleAffiliateClicks()) {
+    insert.run(click.id, click.code, click.sessionId, click.productId, click.subId, click.createdAt);
+  }
+  return true;
+}
+
 function createInitialDb() {
   const demoState = {
     profile: {
@@ -1428,6 +1439,7 @@ function ensureSchemaMigrations(raw) {
     raw.version = '6.1';
     migrated = true;
   }
+  if (seedSampleAccounts(raw)) migrated = true;
   return migrated;
 }
 
@@ -1956,7 +1968,10 @@ export function loadDb() {
       throw new StorageUnavailableError(err);
     }
     if (fresh) ensureSchemaMigrations(fresh);
-    else fresh = createInitialDb();
+    else {
+      fresh = createInitialDb();
+      seedSampleAccounts(fresh);
+    }
     normalizeWaffleFits(fresh.products);
     saveDb(fresh);
     return fresh;
@@ -2053,6 +2068,7 @@ export function resetDb() {
       conn.exec(`DELETE FROM ${table};`);
     }
     ensureDefaultDemoPoll(conn);
+    seedSampleAccounts(fresh);
     saveDb(fresh);
     return fresh;
   });
