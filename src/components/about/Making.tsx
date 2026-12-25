@@ -9,14 +9,14 @@ const cover = 'absolute inset-0 h-full w-full object-cover';
 /** Faces of the fitting team, cut from their full-length drawings. */
 function TesterFaces() {
   return (
-    <div className="absolute inset-0 grid grid-cols-2 grid-rows-2">
+    <div className="absolute inset-0 grid grid-rows-3">
       {brandStory.fittingTeam.people.map((person) => (
         <div key={person.id} className="relative overflow-hidden" style={{ background: TESTER_TONES[person.id] }}>
           <img
             src={`/images/about/${person.id}.webp`}
             alt=""
             loading="lazy"
-            className="absolute left-1/2 top-[8%] w-[230%] max-w-none -translate-x-1/2"
+            className="absolute left-1/2 top-[7%] w-[105%] max-w-none -translate-x-1/2"
           />
         </div>
       ))}

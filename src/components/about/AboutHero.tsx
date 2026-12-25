@@ -11,7 +11,7 @@ const SECTIONS = [
   { id: 'doi-ngu', vi: 'Đội ngũ', en: 'Team' },
 ];
 
-/** Quân in the shirt that did not fit, with the tape that the whole page follows. */
+/** Huy in the shirt that did not fit, with the tape that the whole page follows. */
 export function AboutHero({ vi }: { vi: boolean }) {
   const t = reader(vi);
   const { intro, firstShirt } = brandStory;
@@ -48,12 +48,12 @@ export function AboutHero({ vi }: { vi: boolean }) {
         role="img"
         aria-label={
           vi
-            ? `Hình vẽ Minh Quân mặc chiếc áo rộng vai ${over} cm`
-            : `Drawing of Minh Quân in the shirt that is ${over} cm too wide at the shoulders`
+            ? `Hình vẽ Huy mặc chiếc áo rộng vai ${over} cm`
+            : `Drawing of Huy in the shirt that is ${over} cm too wide at the shoulders`
         }
       >
         <img
-          src="/images/about/quan.webp"
+          src="/images/about/huy-ao-rong.webp"
           alt=""
           width={880}
           height={978}

@@ -23,7 +23,7 @@ function Stage({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The paper note on which Quân compared the shirt with himself. */
+/** The paper note on which Huy compared the shirt with the right size. */
 function SizeNote({ vi }: FigureProps) {
   const { shirt, wearer } = brandStory.firstShirt;
   const rows = [
@@ -34,8 +34,8 @@ function SizeNote({ vi }: FigureProps) {
     <Stage
       label={
         vi
-          ? `Mẩu giấy ghi số đo: áo vai ${shirt.shoulder}, tay ${shirt.sleeve}; Quân vai ${wearer.shoulder}, tay ${wearer.sleeve}`
-          : `A note with measurements: shirt shoulder ${shirt.shoulder}, sleeve ${shirt.sleeve}; Quân shoulder ${wearer.shoulder}, sleeve ${wearer.sleeve}`
+          ? `Mẩu giấy ghi số đo: áo vai ${shirt.shoulder}, tay ${shirt.sleeve}; Huy vai ${wearer.shoulder}, tay ${wearer.sleeve}`
+          : `A note with measurements: shirt shoulder ${shirt.shoulder}, sleeve ${shirt.sleeve}; Huy shoulder ${wearer.shoulder}, sleeve ${wearer.sleeve}`
       }
     >
       <g transform="rotate(-5 195 150)">
@@ -47,7 +47,7 @@ function SizeNote({ vi }: FigureProps) {
             {vi ? 'áo' : 'shirt'}
           </text>
           <text x="278" y="96" textAnchor="middle">
-            Quân
+            Huy
           </text>
           {rows.map((row) => (
             <g key={row.name}>
@@ -213,11 +213,11 @@ function Carton({ x, y, w, h, size, at = x + w - 24 }: { x: number; y: number; w
   );
 }
 
-/** Quân somewhere behind the parcels of his rented room. */
+/** Huy somewhere behind the parcels of the rented room. */
 function RoomOfBoxes({ vi }: FigureProps) {
   return (
-    <Stage label={vi ? 'Quân ló đầu ra giữa đống thùng carton' : 'Quân peeking out from a pile of cartons'}>
-      <image href="/images/about/team-quan.svg" x="136" y="14" width="164" height="164" />
+    <Stage label={vi ? 'Huy ló đầu ra giữa đống thùng carton' : 'Huy peeking out from a pile of cartons'}>
+      <image href="/images/about/team-huy.svg" x="136" y="14" width="164" height="164" />
       <Carton x={-14} y={46} w={104} h={76} size="S" />
       <Carton x={300} y={66} w={104} h={72} size="XL" at={328} />
       <Carton x={-20} y={122} w={150} h={84} size="M" />
@@ -332,7 +332,7 @@ function StudioDoors({ vi }: FigureProps) {
   );
 }
 
-/** The same man, the corrected shirt. */
+/** The same person, the corrected shirt. */
 function ThisTimeItFits({ vi, products }: FigureProps) {
   const oxford = products.find((p) => p.id === brandStory.firstShirt.product);
   return (
@@ -341,8 +341,8 @@ function ThisTimeItFits({ vi, products }: FigureProps) {
       className="group absolute inset-0 block overflow-hidden text-white focus-visible:outline-white focus-visible:-outline-offset-4"
     >
       <img
-        src="/images/about/quan-vua.webp"
-        alt={vi ? 'Hình vẽ Minh Quân cười trong chiếc áo Oxford vừa người' : 'Drawing of Minh Quân smiling in an Oxford shirt that fits'}
+        src="/images/about/huy-ao-vua.webp"
+        alt={vi ? 'Hình vẽ Huy cười trong chiếc áo Oxford vừa người' : 'Drawing of Huy smiling in an Oxford shirt that fits'}
         loading="lazy"
         width={960}
         height={1146}
