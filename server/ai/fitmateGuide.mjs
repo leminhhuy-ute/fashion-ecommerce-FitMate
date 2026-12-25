@@ -319,7 +319,8 @@ const TOPICS = [
     answer: () => {
       const { team, growth, fittingTeam } = brandStory;
       const now = growth.years.at(-1);
-      return `FitMate hiện có **${now.people} người**, đã giao hơn ${now.orders.toLocaleString('vi-VN')} đơn. Vài người bạn có thể gặp ở trang Giới thiệu:\n${team.people.map((p) => `• **${p.name}**: ${p.role.vi[0].toLowerCase()}${p.role.vi.slice(1)}`).join('\n')}\nNgoài ra có đội mặc thử gồm ${fittingTeam.people.length} nhân viên cao từ ${Math.min(...fittingTeam.people.map((p) => p.heightCm))}cm đến ${Math.max(...fittingTeam.people.map((p) => p.heightCm))}cm.`;
+      const testers = fittingTeam.people.map((p) => `${p.name} cao ${p.heightCm}cm`).join(', ');
+      return `Huy và Vy lập ra FitMate năm ${brandStory.founded.year}, Đô tham gia năm 2024. Đội ngũ hiện có **${now.people} người**, mỗi người đảm nhận nhiều việc:\n${team.people.map((p) => `• **${p.name}**: ${p.role.vi[0].toLowerCase()}${p.role.vi.slice(1)}`).join('\n')}\nCả đội cũng tự mặc thử đồ trước khi bán (${testers}). Đến nay FitMate đã giao hơn ${now.orders.toLocaleString('vi-VN')} đơn.`;
     },
   },
   {
