@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, ClipboardList, ExternalLink, FileText, History, House, Link2, LogOut, Menu, MessageSquare, Package, RotateCcw, Shirt, Sparkles, Ticket, UserCog, Users, X,
+  BarChart3, ChevronDown, ClipboardList, ExternalLink, FileText, History, House, Link2, LogOut, Menu, MessageSquare, Package, RotateCcw, Shirt, Sparkles, Ticket, UserCog, Users, X,
 } from 'lucide-react';
 import { FitMateLogo } from '../FitMateLogo';
 import { useDismiss } from '../../lib/useDismiss';
@@ -22,11 +22,17 @@ const OPERATIONS: AdminSection[] = [
   { path: 'reviews', label: 'Đánh giá', icon: MessageSquare },
 ];
 
-export const STAFF_GROUPS: Array<{ label?: string; sections: AdminSection[] }> = [{ sections: [HOME, ASSISTANT, ...OPERATIONS] }];
+export interface AdminGroup {
+  label?: string;
+  sections: AdminSection[];
+  collapsible?: boolean;
+}
 
-export const ADMIN_GROUPS: Array<{ label?: string; sections: AdminSection[] }> = [
+export const STAFF_GROUPS: AdminGroup[] = [{ sections: [HOME, ASSISTANT, ...OPERATIONS] }];
+
+export const ADMIN_GROUPS: AdminGroup[] = [
   { sections: [HOME, ASSISTANT] },
-  { label: 'Vận hành', sections: OPERATIONS },
+  { label: 'Vận hành', sections: OPERATIONS, collapsible: true },
   {
     label: 'Bán hàng',
     sections: [
@@ -51,6 +57,16 @@ export const sectionUrl = (path: string) => (path ? `/admin/${path}` : '/admin')
 
 const ROLE_NAMES = { staff: 'Nhân viên', admin: 'Quản trị viên', member: '' };
 
+const COLLAPSED_KEY = 'fitmate_admin_operations_collapsed';
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function CountBubble({ count, className = '' }: { count?: number; className?: string }) {
   if (!count) return null;
   return (
@@ -71,39 +87,65 @@ export function AdminShell({ user, counts, onLogout, children }: {
   const groups = isAdmin ? ADMIN_GROUPS : STAFF_GROUPS;
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const content = useRef<HTMLElement>(null);
   useDismiss(menuOpen, () => setMenuOpen(false));
   useEffect(() => setMenuOpen(false), [pathname]);
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0');
+    } catch {
+      // Storage blocked: the choice lasts until the page is reloaded.
+    }
+  };
 
   // Phones: the five daily screens at the bottom. For an admin the rest sits behind "Thêm".
   const bottom = isAdmin ? [HOME, ...OPERATIONS.slice(0, 3)] : [HOME, ...OPERATIONS];
 
   const links = (
     <nav aria-label="Khu vực làm việc" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-      {groups.map((group, index) => (
-        <div key={group.label || index}>
-          {group.label && <p className="mb-1 px-3 text-[13px] font-semibold text-[#5C6274]">{group.label}</p>}
-          <ul className="space-y-0.5">
-            {group.sections.map((section) => (
-              <li key={section.path}>
-                <NavLink
-                  to={sectionUrl(section.path)}
-                  end={!section.path}
-                  className={({ isActive }) =>
-                    `flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-semibold transition-colors lg:min-h-10 ${
-                      isActive ? 'bg-[#E8ECFB] text-[#2336A3]' : 'text-[#414757] hover:bg-[#F1F3F7] hover:text-[#141722]'
-                    }`
-                  }
-                >
-                  <section.icon className="h-5 w-5 shrink-0" />
-                  <span className="flex-1">{section.label}</span>
-                  <CountBubble count={counts[section.path]} />
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      {groups.map((group, index) => {
+        const closed = Boolean(group.collapsible && collapsed);
+        // A closed group still shows how much work waits inside and whether the open page is one of its own.
+        const waiting = group.sections.reduce((sum, section) => sum + (counts[section.path] || 0), 0);
+        const holdsCurrent = group.sections.some((section) => `${pathname}/`.startsWith(`${sectionUrl(section.path)}/`));
+        return (
+          <div key={group.label || index}>
+            {group.collapsible ? (
+              <button type="button" onClick={toggleCollapsed} aria-expanded={!closed}
+                className={`mb-1 flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold transition-colors cursor-pointer lg:min-h-9 ${
+                  closed && holdsCurrent ? 'bg-[#E8ECFB] text-[#2336A3]' : 'text-[#5C6274] hover:bg-[#F1F3F7] hover:text-[#141722]'
+                }`}>
+                {group.label}
+                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none ${closed ? '-rotate-90' : ''}`} />
+                {closed && <CountBubble count={waiting} className="ml-auto" />}
+              </button>
+            ) : group.label && <p className="mb-1 px-3 text-[13px] font-semibold text-[#5C6274]">{group.label}</p>}
+            <ul className="space-y-0.5" hidden={closed}>
+              {group.sections.map((section) => (
+                <li key={section.path}>
+                  <NavLink
+                    to={sectionUrl(section.path)}
+                    end={!section.path}
+                    className={({ isActive }) =>
+                      `flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-semibold transition-colors lg:min-h-10 ${
+                        isActive ? 'bg-[#E8ECFB] text-[#2336A3]' : 'text-[#414757] hover:bg-[#F1F3F7] hover:text-[#141722]'
+                      }`
+                    }
+                  >
+                    <section.icon className="h-5 w-5 shrink-0" />
+                    <span className="flex-1">{section.label}</span>
+                    <CountBubble count={counts[section.path]} />
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
     </nav>
   );
 
