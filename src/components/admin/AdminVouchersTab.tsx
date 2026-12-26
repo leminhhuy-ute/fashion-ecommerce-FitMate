@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, Sparkles, X } from 'lucide-react';
 import { api, formatDateVi, formatVnd } from '../../lib/api';
-import type { FlashSaleConfig, Voucher } from '../../types';
+import type { FlashSaleConfig, Voucher, VoucherDraft } from '../../types';
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, PageHead, Panel, errorText, matchesSearch, searchWords, inputClass, type ConfirmRequest } from './adminUi';
 import { isSoldOut, type AdminData } from './adminData';
 
@@ -121,6 +121,25 @@ function CreateVoucher({ data, onClose }: { data: AdminData; onClose: () => void
   const [maxUses, setMaxUses] = useState('');
   const [expires, setExpires] = useState('');
   const [busy, setBusy] = useState(false);
+  const [goal, setGoal] = useState('');
+  const [draft, setDraft] = useState<VoucherDraft | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const askAssistant = async () => {
+    setDrafting(true);
+    try {
+      const next = await api.draftVoucher(goal.trim());
+      const { voucher } = next;
+      setDraft(next);
+      setCode(voucher.code);
+      setType(voucher.type);
+      setValue(voucher.type === 'freeship' ? '10' : String(voucher.value));
+      setMinimum(voucher.minSubtotal ? String(voucher.minSubtotal) : '');
+      setMemberOnly(voucher.memberOnly);
+      setMaxUses(voucher.maxUses ? String(voucher.maxUses) : '');
+      setExpires(voucher.expiresOn);
+    } catch (error) { notify(errorText(error, 'Chưa soạn được mã. Vui lòng thử lại.'), 'warning'); }
+    finally { setDrafting(false); }
+  };
   const digits = (set: (text: string) => void) => (event: React.ChangeEvent<HTMLInputElement>) => set(event.target.value.replace(/\D/g, '').slice(0, 8));
   const amount = Number(value) || 0;
   const reward = type === 'freeship' ? 'được miễn phí giao hàng' : type === 'percent' ? `được giảm ${amount}%` : `được giảm ${formatVnd(amount)}`;
@@ -145,8 +164,19 @@ function CreateVoucher({ data, onClose }: { data: AdminData; onClose: () => void
   return (
     <Modal title="Tạo mã giảm giá" locked onClose={onClose}
       footer={<><Button onClick={onClose}>Quay lại</Button><Button tone="primary" type="submit" form="voucher-form" busy={busy} disabled={code.length < 3}>Tạo mã</Button></>}>
+      <form className="mb-5 space-y-2 rounded-lg bg-[#F7F8FC] p-3" onSubmit={(event) => { event.preventDefault(); askAssistant(); }}>
+        <Field label="Nhờ trợ lý AI soạn" hint="Viết mục đích và con số bạn muốn, phần còn lại trợ lý điền giúp.">{(props) => (
+          <input {...props} value={goal} maxLength={300} placeholder="VD: khuyến mãi Tết, giảm 15% trong 10 ngày" onChange={(event) => setGoal(event.target.value)} className={inputClass} />
+        )}</Field>
+        <Button type="submit" busy={drafting} disabled={goal.trim().length < 3}>{!drafting && <Sparkles className="h-4 w-4" aria-hidden />} Điền giúp tôi</Button>
+        {draft && <div role="status" className="space-y-1 text-[14px]">
+          <p className="font-semibold">Đã điền bên dưới. Bạn kiểm tra rồi bấm Tạo mã.</p>
+          {draft.warning && <p className="font-semibold text-[#B42318]">{draft.warning}</p>}
+          {draft.notes.map((note) => <p key={note}>{note}</p>)}
+        </div>}
+      </form>
       <form id="voucher-form" onSubmit={submit} className="space-y-4">
-        <Field label="Mã khách nhập" hint="Ít nhất 3 ký tự, chỉ gồm chữ không dấu và số. VD: TET2027">{(props) => <input {...props} autoFocus value={code} maxLength={20} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} className={inputClass} />}</Field>
+        <Field label="Mã khách nhập" hint="Ít nhất 3 ký tự, chỉ gồm chữ không dấu và số. VD: TET2027">{(props) => <input {...props} value={code} maxLength={20} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} className={inputClass} />}</Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Kiểu giảm">{(props) => (
             <select {...props} value={type} onChange={(event) => { const next = event.target.value as Voucher['type']; setType(next); setValue(next === 'fixed' ? '30000' : '10'); }} className={inputClass}>

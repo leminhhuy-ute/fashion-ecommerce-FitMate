@@ -1,8 +1,32 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Copy, Sparkles } from 'lucide-react';
 import { api, formatDateVi } from '../../lib/api';
-import type { RmaRequest } from '../../types';
+import type { ReturnAdvice, RmaRequest } from '../../types';
 import { Badge, Button, ConfirmDialog, EmptyState, FilterTabs, PageHead, type ConfirmRequest } from './adminUi';
 import { stockGroups, type AdminData } from './adminData';
+
+const ADVICE = {
+  approve: { label: 'Nên đồng ý', tone: 'green' },
+  check: { label: 'Nên hỏi lại khách', tone: 'amber' },
+  reject: { label: 'Nên từ chối', tone: 'red' },
+} as const;
+
+function Advice({ advice, notify }: { advice: ReturnAdvice; notify: AdminData['notify'] }) {
+  const copy = () => navigator.clipboard.writeText(advice.message).then(() => notify('Đã chép tin nhắn cho khách.')).catch(() => notify('Trình duyệt không cho chép. Hãy bôi đen để chép.', 'warning'));
+  return (
+    <div className="mt-2 max-w-[70ch] rounded-lg bg-[#F7F8FC] px-3 py-2.5">
+      <p className="flex flex-wrap items-center gap-2 font-semibold"><Sparkles className="h-4 w-4 text-[#2F45C5]" aria-hidden /> Trợ lý gợi ý <Badge tone={ADVICE[advice.recommend].tone}>{ADVICE[advice.recommend].label}</Badge></p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">{advice.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+      {advice.message && (
+        <details className="mt-1">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-[#2F45C5] lg:min-h-9">Tin nhắn soạn sẵn cho khách</summary>
+          <p className="leading-relaxed">{advice.message}</p>
+          <Button className="mt-2" onClick={copy}><Copy className="h-4 w-4" aria-hidden /> Chép tin nhắn</Button>
+        </details>
+      )}
+    </div>
+  );
+}
 
 export function AdminRmaTab({ data }: { data: AdminData }) {
   const { analytics, products, notify, reload } = data;
@@ -10,6 +34,14 @@ export function AdminRmaTab({ data }: { data: AdminData }) {
   const pending = requests.filter((rma) => rma.status === 'pending');
   const [view, setView] = useState<'pending' | 'done'>('pending');
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [advice, setAdvice] = useState<Record<string, ReturnAdvice>>({});
+  // The page's data refreshes itself, and stock may change with it. Without advice the page works as before.
+  useEffect(() => {
+    if (!data.analytics.rmaRequests.some((rma) => rma.status === 'pending')) return;
+    let current = true;
+    api.getReturnAdvice().then((res) => { if (current) setAdvice(res.advice); }).catch(() => {});
+    return () => { current = false; };
+  }, [data.analytics]);
   const list = view === 'pending' ? pending : requests.filter((rma) => rma.status !== 'pending');
 
   const wanted = (rma: RmaRequest) => {
@@ -55,7 +87,8 @@ export function AdminRmaTab({ data }: { data: AdminData }) {
                       {rma.staffNote && <span>{rma.staffNote}</span>}
                     </p>
                   )}
-                  {rma.status === 'pending' && exchange && (
+                  {rma.status === 'pending' && advice[rma.id] && <Advice advice={advice[rma.id]} notify={notify} />}
+                  {rma.status === 'pending' && exchange && !advice[rma.id] && (
                     <p className={`font-semibold ${short ? 'text-[#B42318]' : 'text-[#0B5B33]'}`}>
                       {short ? `Kho không đủ size ${rma.targetSize} (còn ${stock}). Gọi khách chọn size khác hoặc nhập thêm hàng.` : `Kho còn ${stock} cái size ${rma.targetSize}.`}
                     </p>
@@ -66,7 +99,7 @@ export function AdminRmaTab({ data }: { data: AdminData }) {
                 <div className="flex gap-2">
                   <Button className="flex-1 lg:flex-none" onClick={() => setConfirm({
                     title: 'Từ chối yêu cầu này?', body: 'Khách sẽ nhận được lý do bạn ghi bên dưới.',
-                    reasonLabel: 'Lý do từ chối', confirmLabel: 'Từ chối', danger: true, action: resolve(rma, 'reject'),
+                    reasonLabel: 'Lý do từ chối', reasonDraft: advice[rma.id]?.rejectNote, confirmLabel: 'Từ chối', danger: true, action: resolve(rma, 'reject'),
                   })}>Từ chối</Button>
                   <Button tone="primary" disabled={short} className="flex-1 lg:flex-none" onClick={() => setConfirm({
                     title: exchange ? 'Đồng ý đổi size?' : 'Đồng ý nhận lại hàng?',

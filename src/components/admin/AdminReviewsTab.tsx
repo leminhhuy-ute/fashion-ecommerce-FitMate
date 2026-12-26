@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Star } from 'lucide-react';
+import { Sparkles, Star } from 'lucide-react';
 import { api, formatDateVi } from '../../lib/api';
 import { Badge, Button, EmptyState, FilterTabs, PageHead, Pager, errorText, inputClass, usePaged } from './adminUi';
 import type { AdminData, AdminReview } from './adminData';
@@ -20,6 +20,15 @@ function ReviewCard({ review, data }: { review: AdminReview; data: AdminData }) 
     } catch (error) {
       notify(errorText(error, 'Chưa lưu được. Vui lòng thử lại.'), 'warning');
     } finally { setBusy(''); }
+  };
+  const draft = async () => {
+    setBusy('draft');
+    try {
+      const { text: reply } = await api.draftReviewReply(review.productId, review.id);
+      setText(reply);
+      notify('Đã soạn xong. Bạn đọc và sửa lại trước khi đăng nhé.', 'info');
+    } catch (error) { notify(errorText(error, 'Chưa soạn được. Vui lòng thử lại.'), 'warning'); }
+    finally { setBusy(''); }
   };
   return (
     <li className="rounded-xl border border-[#E1E4EC] bg-white p-4 sm:p-5">
@@ -49,7 +58,7 @@ function ReviewCard({ review, data }: { review: AdminReview; data: AdminData }) 
       ) : (!review.hidden || editing) && (
         <label className="mt-4 block">
           <span className="mb-1 block text-[14px] font-semibold">Trả lời khách</span>
-          <textarea rows={2} maxLength={500} value={text} onChange={(event) => setText(event.target.value)} className={`${inputClass} h-auto py-2`} />
+          <textarea rows={text.length > 80 ? 5 : 2} maxLength={350} value={text} onChange={(event) => setText(event.target.value)} className={`${inputClass} h-auto py-2`} />
         </label>
       )}
       <div className="mt-3 flex flex-wrap justify-end gap-2">
@@ -57,6 +66,9 @@ function ReviewCard({ review, data }: { review: AdminReview; data: AdminData }) 
           const res = await api.toggleHideReview(review.productId, review.id);
           return res.hidden ? 'Đã ẩn đánh giá. Khách không còn thấy nữa.' : 'Đã hiện lại đánh giá.';
         })}>{review.hidden ? 'Hiện lại' : 'Ẩn đánh giá'}</Button>
+        {(!review.adminReply || editing) && (!review.hidden || editing) && (
+          <Button busy={busy === 'draft'} onClick={draft}>{busy !== 'draft' && <Sparkles className="h-4 w-4" aria-hidden />} Soạn giúp</Button>
+        )}
         {review.adminReply && !editing ? <Button onClick={() => setEditing(true)}>Sửa câu trả lời</Button>
           : (!review.hidden || editing) && (
             <Button tone="primary" busy={busy === 'reply'} disabled={text.trim().length < 3} onClick={() => run('reply', async () => {

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, ChevronRight } from 'lucide-react';
 import { formatVnd } from '../../lib/api';
 import type { AuthUser } from '../../types';
+import { AssistantCard } from './AdminAssistantTab';
 import { Panel, PageHead } from './adminUi';
 import { isLowStock, isSoldOut, orderCount, type AdminData } from './adminData';
 
@@ -67,6 +68,8 @@ export function AdminHome({ data, user }: { data: AdminData; user: AuthUser }) {
           ))}
         </ul>
       )}
+
+      <AssistantCard orders={orders} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Panel title="Đang theo dõi">

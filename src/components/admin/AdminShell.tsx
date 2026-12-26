@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, ClipboardList, ExternalLink, FileText, History, House, Link2, LogOut, Menu, MessageSquare, Package, RotateCcw, Shirt, Ticket, UserCog, Users, X,
+  BarChart3, ClipboardList, ExternalLink, FileText, History, House, Link2, LogOut, Menu, MessageSquare, Package, RotateCcw, Shirt, Sparkles, Ticket, UserCog, Users, X,
 } from 'lucide-react';
 import { FitMateLogo } from '../FitMateLogo';
 import { useDismiss } from '../../lib/useDismiss';
@@ -14,6 +14,7 @@ export interface AdminSection {
 }
 
 const HOME: AdminSection = { path: '', label: 'Việc hôm nay', icon: House };
+const ASSISTANT: AdminSection = { path: 'assistant', label: 'Trợ lý AI', icon: Sparkles };
 const OPERATIONS: AdminSection[] = [
   { path: 'orders', label: 'Đơn hàng', icon: ClipboardList },
   { path: 'inventory', label: 'Kho hàng', icon: Package },
@@ -21,10 +22,10 @@ const OPERATIONS: AdminSection[] = [
   { path: 'reviews', label: 'Đánh giá', icon: MessageSquare },
 ];
 
-export const STAFF_GROUPS: Array<{ label?: string; sections: AdminSection[] }> = [{ sections: [HOME, ...OPERATIONS] }];
+export const STAFF_GROUPS: Array<{ label?: string; sections: AdminSection[] }> = [{ sections: [HOME, ASSISTANT, ...OPERATIONS] }];
 
 export const ADMIN_GROUPS: Array<{ label?: string; sections: AdminSection[] }> = [
-  { sections: [HOME] },
+  { sections: [HOME, ASSISTANT] },
   { label: 'Vận hành', sections: OPERATIONS },
   {
     label: 'Bán hàng',

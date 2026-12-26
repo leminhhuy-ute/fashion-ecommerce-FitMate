@@ -12,7 +12,7 @@
     "dev:web": "vite",
     "build": "tsc -b && vite build",
     "start": "node -e \"process.env.SERVE_DIST='1'; import('./server/index.mjs').then(({ startServer }) => startServer())\"",
-    "test": "node --test server/tests/api.test.mjs server/tests/data-safety.test.mjs server/tests/affiliate.test.mjs server/tests/email.test.mjs server/tests/sample-accounts.test.mjs",
+    "test": "node --test server/tests/api.test.mjs server/tests/data-safety.test.mjs server/tests/affiliate.test.mjs server/tests/email.test.mjs server/tests/sample-accounts.test.mjs server/tests/back-office-ai.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

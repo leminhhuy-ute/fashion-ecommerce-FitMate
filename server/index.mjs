@@ -56,6 +56,10 @@ import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
 import { getActiveGeminiConfig, saveGeminiConfig, probeGeminiKeyLive } from './ai/geminiTryOn.mjs';
 import { runSmartSalesChatbot } from './ai/salesChatbot.mjs';
 import { generateProductCopy } from './ai/productCopy.mjs';
+import { hasGemini } from './ai/gemini.mjs';
+import {
+  adviseReturn, answerBackOffice, buildBriefing, draftPost, draftReviewReply, draftVoucher, suggestedQuestions,
+} from './ai/backOffice.mjs';
 import {
   computeOutfitValue,
   compareOutfitValue,
@@ -3121,6 +3125,49 @@ app.get('/api/admin/analytics', (req, res) => {
   });
 });
 
+// ASSISTANT FOR STAFF AND ADMINS: it reads and drafts, and never changes shop data. Staff get no sales figures.
+app.use(['/api/admin/assistant', '/api/admin/marketing/generate', '/api/affiliate/caption'], createRateLimiter({ max: 30, windowMs: 60_000, keyPrefix: 'assistant' }));
+
+app.get('/api/admin/assistant', (req, res) => {
+  const db = loadDb();
+  const actor = requireStaffOrAdmin(req, res, db);
+  if (!actor) return;
+  res.json({ aiReady: hasGemini(), briefing: buildBriefing(db, actor.role), questions: suggestedQuestions(actor.role) });
+});
+
+app.post('/api/admin/assistant/ask', async (req, res) => {
+  const db = loadDb();
+  const actor = requireStaffOrAdmin(req, res, db);
+  if (!actor) return;
+  const question = String(req.body?.question || '').trim();
+  if (question.length < 2) return res.status(400).json({ error: 'Vui lòng nhập câu hỏi.' });
+  res.json(await answerBackOffice(db, actor.role, question, Array.isArray(req.body?.history) ? req.body.history : []));
+});
+
+app.post('/api/admin/assistant/review-reply', async (req, res) => {
+  const db = loadDb();
+  if (!requireStaffOrAdmin(req, res, db)) return;
+  const { productId, reviewId } = req.body || {};
+  const review = (Object.hasOwn(db.productReviews || {}, productId) ? db.productReviews[productId] : []).find((entry) => entry.id === reviewId);
+  if (!review) return res.status(404).json({ error: 'Không tìm thấy đánh giá.' });
+  res.json(await draftReviewReply(review, db.products.find((product) => product.id === productId)));
+});
+
+app.get('/api/admin/assistant/returns', (req, res) => {
+  const db = loadDb();
+  if (!requireStaffOrAdmin(req, res, db)) return;
+  const pending = (db.rmaRequests || []).filter((rma) => rma.status === 'pending');
+  res.json({ advice: Object.fromEntries(pending.map((rma) => [rma.id, adviseReturn(db, rma)])) });
+});
+
+app.post('/api/admin/assistant/voucher', async (req, res) => {
+  const db = loadDb();
+  if (!requireAdmin(req, res, db)) return;
+  const goal = String(req.body?.goal || '').trim().slice(0, 300);
+  if (goal.length < 3) return res.status(400).json({ error: 'Hãy viết ngắn gọn bạn muốn khuyến mãi để làm gì.' });
+  res.json(await draftVoucher(db, goal));
+});
+
 // ADMIN/STAFF RMA 15-DAY SIZE EXCHANGE & RETURN WORKFLOW
 app.get('/api/admin/rma', (req, res) => {
   const db = loadDb();
@@ -3548,6 +3595,21 @@ for (const [method, route, action] of [
   });
 }
 
+// A partner's caption for one product. It is only text: the partner adds the link and posts it.
+app.post('/api/affiliate/caption', async (req, res) => {
+  const db = loadDb();
+  const user = requireAuth(req, res, db);
+  if (!user) return;
+  const partner = findPartner(db, user.id);
+  if (!partner || !activePartner(db, partner.code)) return res.status(403).json({ error: 'Chỉ cộng tác viên đang hoạt động dùng được chức năng này.' });
+  const product = db.products.find((entry) => entry.id === req.body?.productId && !entry.discontinued);
+  if (!product) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+  const channel = ['Facebook', 'TikTok', 'Instagram'].includes(req.body?.channel) ? req.body.channel : 'Facebook';
+  const details = [product.material && `Chất liệu ${product.material}`, product.fitLabel && `phom ${product.fitLabel}`].filter(Boolean).join(', ');
+  res.json(await draftPost(product, channel,
+    `Mình vừa chọn được ${product.name}, giá ${product.price.toLocaleString('vi-VN')}đ. ${details ? `${details}. ` : ''}FitMate cho đổi size trong 15 ngày. Link mình để bên dưới nhé.`));
+});
+
 function adminAffiliateView(db) {
   const program = affiliateProgram(db);
   const users = new Map((db.users || []).map((user) => [user.id, user]));
@@ -3647,26 +3709,35 @@ app.post('/api/admin/simulate-quota', (req, res) => {
   });
 });
 
-app.post('/api/admin/marketing/generate', (req, res) => {
+app.post('/api/admin/marketing/generate', async (req, res) => {
   const db = loadDb();
   if (!requireAdmin(req, res, db)) return;
   const { productId, channel } = req.body || {};
   const product = db.products.find((p) => p.id === productId) || db.products[0];
   const ov = computeOutfitValue(product, db.closet, db.profile);
 
+  const looks = Math.max(4, ov.newOutfitsCount);
+  const post = await draftPost(product, String(channel || 'Bài Facebook').slice(0, 40),
+    `"${product.name}" (${product.price.toLocaleString('vi-VN')}đ) kết hợp ngay với quần áo sẵn có tạo ${looks} outfit hợp gu. Chất liệu ${product.material} thoáng mát, đổi size 15 ngày tại FitMate.`);
   const draft = {
     id: `mkt-${Date.now().toString(36)}`,
-    title: `${channel || 'Video ngắn'}: 1 ${product.subCategory} – ${Math.max(4, ov.newOutfitsCount)} cách phối`,
+    title: post.source === 'ai' ? `${channel || 'Bài đăng'}: ${product.name}` : `${channel || 'Video ngắn'}: 1 ${product.subCategory} – ${looks} cách phối`,
     channel: channel || 'TikTok / Reels Organic',
     sku: product.sku,
     status: 'pending_approval',
-    content: `[Bản nháp chờ duyệt] "${product.name}" (${product.price.toLocaleString('vi-VN')}đ) kết hợp ngay với quần áo sẵn có tạo ${Math.max(4, ov.newOutfitsCount)} outfit hợp gu. Chất liệu ${product.material} thoáng mát, đổi size 15 ngày tại FitMate.`,
+    content: `[Bản nháp chờ duyệt] ${post.text}`,
+    source: post.source,
     createdAt: new Date().toISOString(),
   };
 
-  db.marketingDrafts = [draft, ...(db.marketingDrafts || [])];
-  saveDb(db);
-  res.status(201).json({ draft, marketingDrafts: db.marketingDrafts });
+  // Writing took a while, so the draft is added to the data as it is now
+  const marketingDrafts = runInTransaction(() => {
+    const fresh = loadDb();
+    fresh.marketingDrafts = [draft, ...(fresh.marketingDrafts || [])];
+    saveDb(fresh);
+    return fresh.marketingDrafts;
+  });
+  res.status(201).json({ draft, marketingDrafts });
 });
 
 app.patch('/api/admin/marketing/:id', (req, res) => {
