@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Copy } from 'lucide-react';
-import { formatVnd } from '../../lib/api';
+import { Copy, Sparkles } from 'lucide-react';
+import { api, formatVnd } from '../../lib/api';
 import { affiliateLink, CATEGORY_NAMES, estimateCommission, formatPct, productRate } from '../../lib/affiliate';
 import { useApp } from '../../context/AppContext';
-import { Badge, Button, Field, FilterTabs, inputClass, matchesSearch, Modal, Pager, SearchBox, searchWords, usePaged } from '../admin/adminUi';
+import { Badge, Button, errorText, Field, FilterTabs, inputClass, matchesSearch, Modal, Pager, SearchBox, searchWords, usePaged } from '../admin/adminUi';
 import { card } from './Payments';
 import type { AffiliateSettings, Product } from '../../types';
 
@@ -29,6 +29,36 @@ function LinkResult({ link }: { link: string }) {
     <div className="space-y-3">
       <p className="select-all break-all rounded-lg bg-[#F1F3F7] px-3 py-2.5 text-[14px]" aria-label="Link tiếp thị">{link}</p>
       <Button tone="primary" onClick={copy}><Copy className="h-4 w-4" /> Sao chép link</Button>
+    </div>
+  );
+}
+
+const CHANNELS = ['Facebook', 'TikTok', 'Instagram'];
+
+/** Drafts the text of a post. The partner edits it, and it is copied together with the link. */
+function CaptionWriter({ product, link }: { product: Product; link: string }) {
+  const { notify } = useApp();
+  const [channel, setChannel] = useState(CHANNELS[0]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const write = async () => {
+    setBusy(true);
+    try { setText((await api.draftAffiliateCaption(product.id, channel)).text); }
+    catch (error) { notify(errorText(error, 'Chưa viết được. Vui lòng thử lại.'), 'warning'); }
+    finally { setBusy(false); }
+  };
+  const copy = () => navigator.clipboard.writeText(`${text.trim()}\n${link}`).then(() => notify('Đã chép bài và link.')).catch(() => notify('Trình duyệt không cho chép tự động. Hãy bôi đen để chép.', 'warning'));
+  return (
+    <div className="space-y-3 border-t border-[#EAECF0] pt-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Viết bài giúp tôi cho">{(props) => <select {...props} value={channel} onChange={(event) => setChannel(event.target.value)} className={inputClass}>{CHANNELS.map((name) => <option key={name}>{name}</option>)}</select>}</Field>
+        <Button className="lg:min-h-11" busy={busy} onClick={write}>{!busy && <Sparkles className="h-4 w-4" aria-hidden />} {text ? 'Viết lại' : 'Viết bài'}</Button>
+      </div>
+      {text && <>
+        <textarea aria-label="Nội dung bài đăng" rows={6} maxLength={1500} value={text} onChange={(event) => setText(event.target.value)} className={`${inputClass} h-auto py-2`} />
+        <p className="text-[13.5px] text-[#596070]">Bạn đọc lại và sửa theo trải nghiệm thật của mình. Nhớ ghi rõ đây là link tiếp thị.</p>
+        <Button tone="primary" onClick={copy}><Copy className="h-4 w-4" /> Chép bài và link</Button>
+      </>}
     </div>
   );
 }
@@ -90,6 +120,7 @@ export function ProductOffers({ settings, code }: { settings: AffiliateSettings;
           <div className="space-y-4">
             <SubIdField value={subId} onChange={setSubId} />
             <LinkResult link={affiliateLink(`/product/${encodeURIComponent(picked.id)}`, code, subId)} />
+            <CaptionWriter key={picked.id} product={picked} link={affiliateLink(`/product/${encodeURIComponent(picked.id)}`, code, subId)} />
           </div>
         </Modal>
       )}

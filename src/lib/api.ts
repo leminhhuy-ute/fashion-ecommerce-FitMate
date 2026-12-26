@@ -1,6 +1,7 @@
 import { getStorefrontAttribution } from './attribution';
 import type {
-  AdminAffiliateView, AffiliateBank, AffiliatePartner, AffiliateSettings, AffiliateView, CartItem, Order, Product, StaffAccount, Voucher,
+  AdminAffiliateView, AffiliateBank, AffiliatePartner, AffiliateSettings, AffiliateView, AssistantAnswer, AssistantTask, CartItem, Order, Product,
+  ReturnAdvice, StaffAccount, Voucher, VoucherDraft,
 } from '../types';
 
 // FitMate 5.0 — Frontend API Client & On-Device Image Analyzer
@@ -391,6 +392,20 @@ export const api = {
       `/api/admin/products/${encodeURIComponent(id)}/ai-copy`,
       { method: 'POST' }
     ),
+  getAssistant: () => request<{ aiReady: boolean; briefing: AssistantTask[]; questions: string[] }>('/api/admin/assistant'),
+  askAssistant: (question: string, history: Array<{ role: 'user' | 'assistant'; text: string }>) =>
+    request<AssistantAnswer>('/api/admin/assistant/ask', { method: 'POST', body: JSON.stringify({ question, history }) }),
+  draftReviewReply: (productId: string, reviewId: string) =>
+    request<{ text: string; source: 'ai' | 'template' }>('/api/admin/assistant/review-reply', {
+      method: 'POST', body: JSON.stringify({ productId, reviewId }),
+    }),
+  getReturnAdvice: () => request<{ advice: Record<string, ReturnAdvice> }>('/api/admin/assistant/returns'),
+  draftVoucher: (goal: string) =>
+    request<VoucherDraft>('/api/admin/assistant/voucher', { method: 'POST', body: JSON.stringify({ goal }) }),
+  draftAffiliateCaption: (productId: string, channel: string) =>
+    request<{ text: string; source: 'ai' | 'template' }>('/api/affiliate/caption', {
+      method: 'POST', body: JSON.stringify({ productId, channel }),
+    }),
   getAdminRma: () => request<{ rmaRequests: any[] }>('/api/admin/rma'),
   resolveAdminRma: (id: string, payload: { decision: 'approve' | 'reject'; note?: string }) =>
     request<{ ok: boolean; rma: any; rmaRequests: any[]; inventoryLedger: any[] }>(`/api/admin/rma/${id}/resolve`, {

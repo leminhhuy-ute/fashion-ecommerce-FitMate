@@ -565,3 +565,42 @@ export interface FittingSelection {
   footwear: Product | ClosetItem | null;
   accessory: Product | ClosetItem | null;
 }
+
+/** One piece of work the assistant suggests doing, with the reason. */
+export interface AssistantTask {
+  urgent: boolean;
+  title: string;
+  detail: string;
+  to: string;
+}
+
+export interface AssistantAnswer {
+  /** ai: Gemini wrote the text. data: a lookup in the shop's own data. */
+  source: 'ai' | 'data';
+  text: string;
+  items: Array<{ label: string; value: string; note: string; to: string }>;
+  links: Array<{ label: string; to: string }>;
+}
+
+export interface ReturnAdvice {
+  recommend: 'approve' | 'check' | 'reject';
+  reasons: string[];
+  /** Ready to send when the wanted size is gone. */
+  message: string;
+  rejectNote: string;
+}
+
+export interface VoucherDraft {
+  source: 'ai' | 'template';
+  notes: string[];
+  warning: string;
+  voucher: {
+    code: string;
+    type: Voucher['type'];
+    value: number;
+    minSubtotal: number;
+    memberOnly: boolean;
+    maxUses: number | null;
+    expiresOn: string;
+  };
+}

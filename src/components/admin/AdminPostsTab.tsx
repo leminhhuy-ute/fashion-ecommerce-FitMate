@@ -21,7 +21,7 @@ export function AdminPostsTab({ data }: { data: AdminData }) {
   };
   return (
     <div className="space-y-5">
-      <PageHead title="Bài đăng" hint="Tạo nhanh bản nháp giới thiệu sản phẩm. Trang này không tự đăng lên mạng xã hội, bạn chép nội dung rồi tự đăng." />
+      <PageHead title="Bài đăng" hint="Trợ lý AI viết bản nháp giới thiệu sản phẩm. Trang này không tự đăng lên mạng xã hội, bạn chép nội dung rồi tự đăng." />
       <Panel title="Tạo bản nháp">
         <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_200px_auto]">
           <Field label="Sản phẩm">{(props) => <select {...props} value={productId} onChange={(event) => setProductId(event.target.value)} className={inputClass}>{options.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select>}</Field>
@@ -37,7 +37,7 @@ export function AdminPostsTab({ data }: { data: AdminData }) {
             <li key={draft.id} className="rounded-xl border border-[#E1E4EC] bg-white p-4 text-[14.5px] sm:p-5">
               <p className="flex flex-wrap items-center gap-2"><strong className="text-[15.5px]">{draft.title}</strong>
                 <Badge tone={draft.status === 'approved' ? 'green' : draft.status === 'rejected' ? 'neutral' : 'amber'}>{draft.status === 'approved' ? 'Dùng được' : draft.status === 'rejected' ? 'Không dùng' : 'Chưa xem'}</Badge></p>
-              <p className="mt-1.5 max-w-[75ch] leading-relaxed">{content}</p>
+              <p className="mt-1.5 max-w-[75ch] whitespace-pre-line leading-relaxed">{content}</p>
               <p className="mt-1 text-[13.5px] text-[#5C6274]">{formatDateVi(draft.createdAt)}</p>
               <div className="mt-3 flex flex-wrap justify-end gap-2">
                 {draft.status === 'pending_approval' && <>

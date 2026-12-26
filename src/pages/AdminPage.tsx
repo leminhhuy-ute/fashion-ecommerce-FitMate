@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { FitMateLogo } from '../components/FitMateLogo';
 import { ADMIN_GROUPS, AdminShell, STAFF_GROUPS } from '../components/admin/AdminShell';
 import { AdminHome, restockReady } from '../components/admin/AdminHome';
+import { AdminAssistantTab, type ChatTurn } from '../components/admin/AdminAssistantTab';
 import { AdminOrdersTab } from '../components/admin/AdminOrdersTab';
 import { AdminInventoryTab, EMPTY_DRAFT, type StockDraft } from '../components/admin/AdminInventoryTab';
 import { AdminRmaTab } from '../components/admin/AdminRmaTab';
@@ -152,11 +153,13 @@ export default function AdminPage() {
   const ready = Boolean(allowed && !user?.mustChangePassword);
   const { data, failed, reload } = useAdminData(ready, isAdmin, notify);
   const [stockDraft, setStockDraft] = useState<StockDraft>(EMPTY_DRAFT);
+  // Kept here so the conversation is still there after visiting another screen
+  const [chat, setChat] = useState<ChatTurn[]>([]);
   const unsaved = Object.keys(stockDraft.values).length > 0;
 
   // Prices and stock may have changed here: the storefront reads them again on the way out
   useEffect(() => () => { refreshProductsAndCloset(); }, [refreshProductsAndCloset]);
-  useEffect(() => { setStockDraft(EMPTY_DRAFT); }, [user?.id]);
+  useEffect(() => { setStockDraft(EMPTY_DRAFT); setChat([]); }, [user?.id]);
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -189,6 +192,7 @@ export default function AdminPage() {
     }
     const all: AdminData = { ...data, isAdmin, reload, notify };
     switch (section) {
+      case 'assistant': return <AdminAssistantTab data={all} chat={chat} setChat={setChat} />;
       case 'orders': return <AdminOrdersTab data={all} />;
       case 'inventory': return <AdminInventoryTab data={all} view={view} draft={stockDraft} setDraft={setStockDraft} />;
       case 'returns': return <AdminRmaTab data={all} />;

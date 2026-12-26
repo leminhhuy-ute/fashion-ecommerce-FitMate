@@ -272,13 +272,15 @@ export interface ConfirmRequest {
   danger?: boolean;
   /** Asks for a short written reason; the action receives it. */
   reasonLabel?: string;
+  /** Fills the reason in advance; the person can still change it. */
+  reasonDraft?: string;
   action: (reason: string) => Promise<void>;
 }
 
 /** One dialog for every step that is hard to take back. It says what will happen before it happens. */
 export function ConfirmDialog({ request, onClose, notify }: { request: ConfirmRequest; onClose: () => void; notify: Notify }) {
   const [busy, setBusy] = useState(false);
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(request.reasonDraft || '');
   const missingReason = Boolean(request.reasonLabel) && reason.trim().length < 5;
   const run = async () => {
     setBusy(true);
