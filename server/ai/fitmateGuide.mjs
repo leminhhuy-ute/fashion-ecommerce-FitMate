@@ -25,6 +25,33 @@ function range(products) {
 /** The opening of a milestone, short enough for a chat bubble. */
 const firstSentences = (milestone) => milestone.body.vi.match(/[^.!?]+(?:\.(?=\d)[^.!?]+)*[.!?]+/g).slice(0, 2).join('').trim();
 
+// General facts about the fabrics in the catalogue, for "linen với cotton khác nhau thế nào"
+const FABRICS = [
+  ['cotton', 'Cotton', 'mềm, thấm mồ hôi, dễ giặt, hợp mặc hằng ngày; vải dày thì lâu khô hơn'],
+  ['linen|vải lanh', 'Linen', 'thoáng và nhanh khô nhất, hợp ngày nóng; dễ nhăn và hơi thô tay lúc mới mặc'],
+  ['denim', 'Denim', 'dày, bền, đứng phom; nóng hơn vải mỏng khi mặc trời oi'],
+  ['kaki|twill', 'Kaki (twill)', 'dày dặn, giữ phom, trông lịch sự hơn denim; ít thoáng hơn linen'],
+  ['polyester', 'Polyester', 'nhẹ, ít nhăn, nhanh khô; thấm mồ hôi kém nên dễ bí khi trời nóng'],
+  ['bamboo|sợi tre', 'Bamboo', 'mềm, mịn, thoáng; thường được pha với sợi khác để bền và ít nhăn hơn'],
+  ['nỉ', 'Nỉ', 'dày, mềm, giữ ấm tốt, hợp ngày se lạnh; lâu khô'],
+  ['len', 'Len', 'giữ ấm tốt, co giãn; cần giặt nhẹ tay để không bai hoặc xù'],
+  ['tuyết mưa', 'Tuyết mưa', 'mặt vải mịn, rũ nhẹ, ít nhăn, hợp quần tây đi làm'],
+];
+const FABRIC = `(?<!\\p{L})(?:${FABRICS.map(([names]) => names).join('|')})(?!\\p{L})`;
+const COMPARES = '(?:khác|so sánh|hơn|nên chọn|(?:loại|cái|vải) nào)';
+// Two different fabrics in one sentence, with a comparing word before or after them
+const ASKS_FABRICS = new RegExp(
+  `${COMPARES}[^|]*(${FABRIC})[^|]{0,40}(?!\\1)${FABRIC}|(${FABRIC})[^|]{0,40}(?!\\2)${FABRIC}[^|]*${COMPARES}`, 'u');
+
+function describeFabrics(asked = '') {
+  const named = FABRICS.filter(([names]) => new RegExp(`(?<!\\p{L})(?:${names})(?!\\p{L})`, 'u').test(asked));
+  const lines = (named.length > 1 ? named : FABRICS).map(([, name, facts]) => `• **${name}**: ${facts}.`);
+  const has = (name) => named.some((fabric) => fabric[1] === name);
+  const pick = /nóng|hè|mát|oi/.test(asked) && has('Linen') ? '\nTrời nóng thì **linen** mát hơn. Ngại vải nhăn thì bạn chọn linen pha.'
+    : /lạnh|đông|ấm/.test(asked) && has('Len') && has('Nỉ') ? '\nCần giữ ấm thì cả hai đều hợp: **len** gọn và lịch sự hơn, **nỉ** thoải mái và dễ giặt hơn.' : '';
+  return `${lines.join('\n')}${pick}\nChất liệu cụ thể của từng mẫu ghi ở trang sản phẩm.`;
+}
+
 // `ask` is matched against what the shopper typed and its normalised form.
 // `instead` lists the intents this answer takes the place of, so "hủy đơn hàng thế nào" is not met with a request to sign in.
 const TOPICS = [
@@ -110,6 +137,14 @@ const TOPICS = [
     chips: ['Tìm áo polo nam dưới 400k', 'So sánh sản phẩm ở đâu?'],
     answer: () =>
       'Bạn bấm biểu tượng tìm kiếm trên đầu trang và gõ như đang nói chuyện, ví dụ "áo polo nam dưới 400k" hoặc "quần jeans nữ màu đen". Ở trang cửa hàng, bạn lọc thêm theo loại đồ, màu, size và giá. Nhanh nhất là nói cho mình loại đồ, size và ngân sách, mình lọc đúng mẫu còn hàng.',
+  },
+  {
+    key: 'fabrics',
+    ask: ASKS_FABRICS,
+    instead: ['compare_products', 'material_info', 'product_search', 'outfit_styling'],
+    links: [['Mở cửa hàng', '/shop']],
+    chips: ['Tìm áo sơ mi nam dưới 400k', 'Cách giặt và bảo quản đồ?'],
+    answer: ({ asked }) => describeFabrics(asked),
   },
   {
     key: 'compare',
@@ -379,7 +414,9 @@ export function guideTopics(rawText, normText) {
   const found = TOPICS.filter((t) => t.ask.test(text) || (unaccented && t.askPlain.test(typed)));
   // "Chức năng phối đồ AI" is about that tool, not a request for the whole list
   const specific = found.filter((t) => !t.general);
-  return (specific.length ? specific : found).slice(0, 2);
+  // "So sánh linen với cotton thế nào" asks about the fabrics, not the compare button
+  const wanted = specific.some((t) => t.key === 'fabrics') ? specific.filter((t) => t.key !== 'compare') : specific;
+  return (wanted.length ? wanted : found).slice(0, 2);
 }
 
 /** Everything above as plain facts, for a question no single topic covers. */

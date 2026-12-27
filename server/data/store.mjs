@@ -460,15 +460,32 @@ export function createOutfitPoll({
   return getOutfitPollById(id);
 }
 
-export function voteOutfitPoll(pollId, { choice, voterKey, voterName = 'Bạn ẩn danh', comment = '' }) {
+// A vote without an account is only tied to a browser, so new ones are limited per network. The limit is high enough
+// for a whole class on one Wi-Fi.
+const GUEST_VOTERS_PER_IP = 40;
+
+/**
+ * One vote per account, or per browser for guests; voting again changes it.
+ * Returns the poll, null when it does not exist, or 'limit' when this network has added too many guest votes today.
+ */
+export function voteOutfitPoll(pollId, { choice, voterKey, userId = null, ip = 'local', voterName = 'Bạn ẩn danh', comment = '' }) {
   const conn = getSqlite();
   const poll = conn.prepare('SELECT id FROM outfit_polls WHERE id = ?').get(String(pollId || '').trim());
   if (!poll) return null;
   const normalizedChoice = String(choice || '').toUpperCase() === 'B' ? 'B' : 'A';
-  const cleanKey = String(voterKey || `anon-${crypto.randomBytes(4).toString('hex')}`).trim().slice(0, 80);
+  const guestKey = `guest:${String(voterKey || '').trim().slice(0, 74) || ip}`;
+  const cleanKey = userId ? `user:${userId}` : guestKey;
   const cleanName = String(voterName || 'Bạn ẩn danh').trim().slice(0, 50) || 'Bạn ẩn danh';
   const cleanComment = String(comment || '').trim().slice(0, 220);
   const now = new Date().toISOString();
+
+  if (userId) {
+    // The vote this browser cast before signing in is the same person's
+    conn.prepare('DELETE FROM poll_votes WHERE poll_id = ? AND voter_key = ?').run(poll.id, guestKey);
+  } else {
+    const known = conn.prepare('SELECT 1 FROM poll_votes WHERE poll_id = ? AND voter_key = ?').get(poll.id, cleanKey);
+    if (!known && !checkSqliteRateLimit(`poll-guest:${poll.id}:${ip}`, GUEST_VOTERS_PER_IP, 24 * 60 * 60_000).allowed) return 'limit';
+  }
 
   conn
     .prepare(

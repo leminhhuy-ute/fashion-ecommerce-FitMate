@@ -3951,15 +3951,18 @@ app.post('/api/polls/:id/vote', (req, res) => {
     return res.status(400).json({ error: 'Lựa chọn bình chọn không hợp lệ (chọn A hoặc B).' });
   }
 
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
-  const effectiveKey = String(voterKey || (authUser ? `user:${authUser.id}` : `ip:${ip}`));
   const updated = voteOutfitPoll(req.params.id, {
     choice: String(choice).toUpperCase(),
-    voterKey: effectiveKey,
+    voterKey,
+    userId: authUser?.id,
+    ip: String(req.ip || req.socket?.remoteAddress || 'local'),
     voterName: voterName || authUser?.name || 'Bạn ẩn danh',
     comment: comment || '',
   });
   if (!updated) return res.status(404).json({ error: 'Không tìm thấy cuộc bình chọn này.' });
+  if (updated === 'limit') {
+    return res.status(429).json({ error: 'Mạng này đã có quá nhiều lượt bình chọn hôm nay. Bạn đăng nhập để bình chọn nhé.', code: 'POLL_VOTE_LIMIT' });
+  }
 
   const hydrated = hydratePoll(updated, db.products);
   broadcastPollUpdate(updated.id, hydrated);

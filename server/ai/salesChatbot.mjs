@@ -945,7 +945,8 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   }
 
   const referencedProducts = resolveReferencedProducts(normText, sanitizedCatalog, memory);
-  const topics = guideTopics(rawMessage, normText);
+  // Two products named by the shopper are compared as products, even when their names hold a fabric
+  const topics = guideTopics(rawMessage, normText).filter((t) => t.key !== 'fabrics' || referencedProducts.length < 2);
   const { intents, brand } = detectIntents(rawMessage, normText, turn, memory, referencedProducts, topics);
   request.brand = brand;
 
@@ -959,7 +960,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   const discountNote = topDiscount > 0 ? `nhiều mẫu đang giảm giá trực tiếp, cao nhất **${topDiscount}%**` : '';
 
   // --- HOW FITMATE WORKS: the brand, its tools and how to use them ---
-  const guideContext = { db, products: sanitizedCatalog, vouchers: getEligiblePublicVouchers(db, null), payments: FITMATE_SHOP_KB.paymentMethods };
+  const guideContext = { asked: rawMessage.toLowerCase().normalize('NFC'), db, products: sanitizedCatalog, vouchers: getEligiblePublicVouchers(db, null), payments: FITMATE_SHOP_KB.paymentMethods };
   const pageLinks = [];
   const guideSections = [];
   for (const topic of topics) {

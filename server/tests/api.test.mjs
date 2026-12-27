@@ -2003,3 +2003,37 @@ test('A rewritten chatbot answer is refused when it quotes a price or restock th
   assert.equal(figuresAreGrounded('Áo này đang giảm còn 299.000đ', facts), false);
   assert.equal(figuresAreGrounded('Size L sắp về thêm bạn nhé', facts), false);
 });
+
+test('Chatbot explains fabrics when asked to compare them, not the compare button', async () => {
+  const chat = async (message) => (await req('/api/ai/hybrid-chat', { method: 'POST', body: JSON.stringify({ message }) })).json;
+  for (const message of ['Vải linen với cotton khác nhau thế nào?', 'so sánh linen và cotton thế nào', 'Linen hay cotton mát hơn khi trời nóng?', 'vai linen voi cotton khac nhau the nao']) {
+    const { reply } = await chat(message);
+    assert.match(reply, /\*\*Linen\*\*/, message);
+    assert.match(reply, /\*\*Cotton\*\*/, message);
+    assert.doesNotMatch(reply, /bấm nút so sánh|\*\*Denim\*\*/, message);
+  }
+  assert.match((await chat('nút so sánh ở đâu')).reply, /bấm nút so sánh/);
+  assert.doesNotMatch((await chat('Tìm áo cotton nam dưới 400k')).reply, /\*\*Linen\*\*/);
+});
+
+test('A poll counts one vote per account and limits guest votes from one network', async () => {
+  const { json: { poll } } = await req('/api/polls', {
+    method: 'POST', body: JSON.stringify({ mode: 'compare', optionAItemIds: ['prod-01'], optionBItemIds: ['prod-02'] }),
+  });
+  const vote = (body, headers = {}) => req(`/api/polls/${poll.id}/vote`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const { json: { token } } = await req('/api/auth/login', {
+    method: 'POST', body: JSON.stringify({ identifier: 'minhkhoi@fitmate.vn', password: '123456' }),
+  });
+  const signedIn = { Authorization: `Bearer ${token}` };
+
+  await vote({ choice: 'A', voterKey: 'my-phone' });
+  assert.equal((await vote({ choice: 'B', voterKey: 'my-phone' }, signedIn)).json.poll.totalVotes, 1, 'signing in keeps one vote');
+  assert.equal((await vote({ choice: 'B', voterKey: 'my-laptop' }, signedIn)).json.poll.totalVotes, 1, 'another device, same account');
+
+  let last;
+  for (let i = 0; i < 45; i += 1) last = await vote({ choice: 'A', voterKey: `made-up-${i}` });
+  assert.equal(last.status, 429);
+  assert.equal((await vote({ choice: 'B', voterKey: 'made-up-0' })).status, 200, 'an earlier voter can still change their mind');
+  const { json: after } = await vote({ choice: 'A', voterKey: 'my-phone' }, signedIn);
+  assert.equal(after.poll.totalVotes, 40);
+});

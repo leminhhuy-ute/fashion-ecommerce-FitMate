@@ -1,8 +1,8 @@
 // FitMate — Google Gemini Native Image Editing ("Nano Banana") Photorealistic Virtual Try-On
 // Supports:
 //  - gemini-2.5-flash-image           (Nano Banana · Nhanh & tiết kiệm ~$0.039/ảnh)
-//  - gemini-3.1-flash-image-preview   (Nano Banana 2 · Độ nét & giữ phom vải cao)
-//  - gemini-3-pro-image-preview       (Nano Banana Pro · Chất lượng Lookbook Studio)
+//  - gemini-nano-banana-2.1           (Nano Banana 2.1 · Độ nét & giữ phom vải cao)
+//  - gemini-3-pro-image               (Nano Banana Pro · Chất lượng Lookbook Studio)
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,12 +25,12 @@ export const GEMINI_IMAGE_MODELS = [
     badge: 'Nhanh · ~950đ/ảnh',
   },
   {
-    id: 'gemini-3.1-flash-image-preview',
-    label: 'Nano Banana 2 (Gemini 3.1 Flash Image)',
+    id: 'gemini-nano-banana-2.1',
+    label: 'Nano Banana 2.1',
     badge: 'Cân bằng · Giữ phom tốt',
   },
   {
-    id: 'gemini-3-pro-image-preview',
+    id: 'gemini-3-pro-image',
     label: 'Nano Banana Pro (Gemini 3 Pro Image)',
     badge: 'Lookbook Studio HD',
   },
@@ -304,7 +304,8 @@ export async function runGeminiBananaTryOn({ personPath, garments, preferredMode
   // Build ordered cascade starting with user's chosen Nano Banana model
   const cascade = [
     primaryModel,
-    ...GEMINI_IMAGE_MODELS.map((m) => m.id).filter((id) => id !== primaryModel),
+    // Pro costs about four times as much per photo, so it only runs when it was chosen
+    ...GEMINI_IMAGE_MODELS.map((m) => m.id).filter((id) => id !== primaryModel && id !== 'gemini-3-pro-image'),
   ];
 
   const parts = buildTryOnParts(personPath, garments);
