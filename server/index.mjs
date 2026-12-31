@@ -37,7 +37,7 @@ import {
   verifyPassword,
 } from './data/store.mjs';
 import {
-  canSendEmail, findResetUser, orderConfirmationEmail, orderUpdateEmail, passwordResetEmail, reportEmailStatus, sendInBackground,
+  canSendEmail, findResetUser, accountEmail, orderConfirmationEmail, orderUpdateEmail, passwordChangedEmail, passwordResetEmail, welcomeEmail, reportEmailStatus, sendInBackground,
 } from './services/mailer.mjs';
 import { resolveDelivery, innerWardFromText, findWard, HCM_PROVINCE_CODE } from './services/deliveryZones.mjs';
 import { parseVnPhone } from './services/phone.mjs';
@@ -384,10 +384,28 @@ function pushNotification(db, { userId = 'all', type = 'promo', title, body, lin
 // The account that placed the order sees it under the bell. News about an order also goes to the email on that order,
 // which is the only way to reach a guest.
 function notifyBuyer(db, record, message) {
+  if (message.type !== 'order') {
+    if (record?.userId) notifyMember(db, { ...message, userId: record.userId });
+    return;
+  }
   if (record?.userId) pushNotification(db, { ...message, userId: record.userId });
-  if (message.type !== 'order') return;
   const order = record.orderId ? db.orders.find((entry) => entry.id === record.orderId) : record;
-  if (order?.customer?.email) outgoingEmails.push(orderUpdateEmail(order, message, emailSiteUrl));
+  const to = order && buyerEmail(db, order);
+  if (to) outgoingEmails.push({ ...orderUpdateEmail(order, message, emailSiteUrl), to });
+}
+
+// Email is optional at checkout, so a member who left it empty still hears from us at the account's address
+function buyerEmail(db, order) {
+  return order.customer?.email || (order.userId && (db.users || []).find((user) => user.id === order.userId)?.email) || '';
+}
+
+// News for one member that is not about an order: under the bell, and by email
+function notifyMember(db, { button, ...message }) {
+  pushNotification(db, message);
+  const user = (db.users || []).find((entry) => entry.id === message.userId);
+  if (user?.email && !user.locked) {
+    outgoingEmails.push(accountEmail(user, { title: message.title, paragraphs: [message.body].filter(Boolean), link: message.link, button }, emailSiteUrl));
+  }
 }
 
 function normalizePhone(p) {
@@ -482,6 +500,7 @@ app.post('/api/auth/register', (req, res) => {
   const userState = getUserState(db, newUser);
   userState.profile.name = cleanName;
   const token = issueSession(db, newUser);
+  outgoingEmails.push(welcomeEmail(newUser, emailSiteUrl));
   saveDb(db);
 
   return res.status(201).json({
@@ -559,6 +578,7 @@ app.post('/api/auth/reset-password', (req, res) => {
   user.passwordHash = hashPassword(newPassword);
   user.mustChangePassword = false;
   endSessions(db, user.id);
+  outgoingEmails.push(passwordChangedEmail(user, emailSiteUrl));
   saveDb(db);
   return res.json({ ok: true, message: 'Đã đổi mật khẩu. Bạn hãy đăng nhập bằng mật khẩu mới.' });
 });
@@ -590,6 +610,7 @@ app.post('/api/auth/change-password', (req, res) => {
   }
   authUser.passwordHash = hashPassword(String(newPassword));
   authUser.mustChangePassword = false;
+  outgoingEmails.push(passwordChangedEmail(authUser, emailSiteUrl));
   saveDb(db);
   return res.json({ ok: true, message: 'Đổi mật khẩu tài khoản thành công!' });
 });
@@ -1922,8 +1943,8 @@ function grantDeliveredRewards(db, order) {
       const refState = getUserState(db, referrer);
       refState.credits.loyaltyPoints = (Number(refState.credits.loyaltyPoints) || 0) + order.referral.points;
       addPointsHistory(refState, order.referral.points, `Thưởng giới thiệu bạn bè (${order.promoCode || 'REF'})`);
-      pushNotification(db, {
-        userId: referrer.id, type: 'points', title: `+${order.referral.points} FitPoint thưởng giới thiệu bạn bè!`,
+      notifyMember(db, {
+        userId: referrer.id, type: 'points', button: 'Xem điểm của bạn', title: `+${order.referral.points} FitPoint thưởng giới thiệu bạn bè!`,
         body: `Đơn hàng của bạn bè dùng mã ${order.promoCode || ''} đã giao thành công.`, link: '/account',
       });
     }
@@ -2269,6 +2290,7 @@ function placeOrder(req) {
 
 app.post('/api/orders', async (req, res, next) => {
   let placed;
+  outgoingEmails = [];
   try {
     placed = runInTransaction(() => placeOrder(req));
   } catch (error) {
@@ -2278,7 +2300,9 @@ app.post('/api/orders', async (req, res, next) => {
   const { order, credits, repeated } = placed;
   if (repeated) return res.json({ order, credits, repeated });
 
-  if (order.customer.email) sendInBackground([orderConfirmationEmail(order)]);
+  // Placing an order can also bring a partner news of a commission
+  const to = buyerEmail(loadDb(), order);
+  sendInBackground([...(to ? [{ ...orderConfirmationEmail(order), to }] : []), ...outgoingEmails]);
   res.status(201).json({ order, credits });
 });
 
@@ -2530,6 +2554,12 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
       releaseOrderBenefits(db, order);
       closePendingExchange(db, order, 'Đơn đã hủy nên yêu cầu đổi trả tự đóng.');
     }
+    notifyBuyer(db, order, {
+      type: 'order',
+      title: `Đơn ${order.id}: ${ORDER_STATUS_LABELS.cancelled}`,
+      body: 'Bạn đã hủy đơn này trên website. Điểm và mã giảm giá đã dùng cho đơn được hoàn lại.',
+      link: '/orders',
+    });
   } else if (body.action === 'update_address') {
     if (order.status !== 'confirmed') {
       return res.status(400).json({
@@ -2547,6 +2577,12 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
       order.customer.address = newAddress;
       // The old map pin no longer matches the new address
       order.delivery = innerWard ? { provinceCode: HCM_PROVINCE_CODE, wardCode: innerWard.code, location: null } : null;
+      notifyBuyer(db, order, {
+        type: 'order',
+        title: `Đơn ${order.id}: đã đổi địa chỉ nhận`,
+        body: `Đơn sẽ được giao tới: ${newAddress}`,
+        link: '/orders',
+      });
     }
     if (body.reason) {
       order.customerNote = String(body.reason).trim();
@@ -2735,9 +2771,10 @@ app.post('/api/rewards/redeem', (req, res) => {
     },
     ...(udb.pointsHistory || []),
   ];
-  pushNotification(db, {
+  notifyMember(db, {
     userId: authUser.id,
     type: 'points',
+    button: 'Dùng mã ngay',
     title: `Đổi thưởng thành công: Mã ${newCode}`,
     body: `Bạn vừa đổi ${rw.cost} FitPoint lấy ${rw.title}. Mã đã sẵn sàng ở trang Thanh toán!`,
     link: '/checkout',
@@ -2843,9 +2880,10 @@ app.post('/api/admin/customers/:id/grant-points', (req, res) => {
     { id: `ph-${Date.now().toString(36)}`, delta: pts, reason, createdAt: new Date().toISOString() },
     ...(uState.pointsHistory || []),
   ];
-  pushNotification(db, {
+  notifyMember(db, {
     userId: targetUser.id,
     type: 'points',
+    button: 'Xem điểm của bạn',
     title: `Bạn vừa được tặng +${pts} FitPoint!`,
     body: reason,
     link: '/account',
@@ -2871,8 +2909,8 @@ app.post('/api/admin/restock-alerts/:id/fulfill', (req, res) => {
   }
   const colorSlug = selected.option?.slug;
   const link = '/product/' + encodeURIComponent(product.id) + (colorSlug ? '?color=' + encodeURIComponent(colorSlug) : '');
-  pushNotification(db, {
-    userId: alert.userId, type: 'restock', link,
+  notifyMember(db, {
+    userId: alert.userId, type: 'restock', link, button: 'Xem sản phẩm',
     title: 'Sản phẩm đã có hàng',
     body: alert.productName + ' · ' + alert.color + ' · Size ' + alert.size,
   });
@@ -2919,6 +2957,7 @@ app.post('/api/admin/reviews/:productId/:reviewId/reply', (req, res) => {
   const review = (db.productReviews?.[req.params.productId] || []).find((entry) => entry.id === req.params.reviewId);
   notifyBuyer(db, review, {
     type: 'review',
+    button: 'Xem phản hồi',
     title: 'FitMate vừa phản hồi đánh giá của bạn',
     body: text.slice(0, 120),
     link: `/product/${req.params.productId}#reviews`,
@@ -3542,7 +3581,7 @@ app.get('/api/admin/export/inventory.csv', (req, res) => {
 // AFFILIATE MARKETING: members share links, the admin approves partners and pays commissions
 // =========================================================================
 function notifyPartner(db, partner, message) {
-  pushNotification(db, { userId: partner.userId, type: 'promo', link: '/affiliate', ...message });
+  notifyMember(db, { userId: partner.userId, type: 'promo', link: '/affiliate', button: 'Mở trang tiếp thị liên kết', ...message });
 }
 
 function sendAffiliateError(res, error) {

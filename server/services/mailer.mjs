@@ -8,7 +8,7 @@ import { isCashOnDelivery, paymentMethodLabel } from './payments.mjs';
 const HOUR_MS = 60 * 60_000;
 // Gmail stops a free account at 500 emails a day. Stay under it, and never let one address be flooded.
 const DAILY_LIMIT = 400;
-const HOURLY_LIMIT_PER_ADDRESS = { order: 20, reset: 3 };
+const HOURLY_LIMIT_PER_ADDRESS = { order: 20, account: 20, reset: 3 };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function gmailAccount() {
@@ -172,6 +172,45 @@ export function orderUpdateEmail(order, { title, body }, siteUrl) {
       footer: 'Cần hỗ trợ, bạn trả lời email này hoặc gọi 1900 27 27 37.',
     }),
   };
+}
+
+/** News for a member that is not about an order: points, restock, commission, review reply, account changes. */
+export function accountEmail(user, { title, paragraphs, button = 'Mở FitMate', link = '/account', footer }, siteUrl) {
+  return {
+    kind: 'account',
+    to: user.email,
+    subject: `[FITMATE] ${title}`,
+    html: simpleEmail({
+      heading: title,
+      paragraphs: [`Xin chào ${user.name || 'bạn'},`, ...paragraphs],
+      button,
+      url: siteUrl + link,
+      footer: footer || 'Bạn nhận thư này vì có tài khoản FitClub tại FitMate.',
+    }),
+  };
+}
+
+export function welcomeEmail(user, siteUrl) {
+  return accountEmail(user, {
+    title: 'Chào mừng bạn đến với FitMate',
+    paragraphs: [
+      'Tài khoản FitClub của bạn đã sẵn sàng.',
+      'Tặng bạn mã FITCLUB50K giảm 50.000đ và 10 lượt thử đồ AI. Mã đã có sẵn ở trang thanh toán.',
+      `Mã giới thiệu của bạn là ${user.referralCode}. Bạn bè nhập mã này khi mua sẽ được giảm giá, còn bạn được cộng điểm.`,
+    ],
+    button: 'Bắt đầu mua sắm',
+    link: '/shop',
+    footer: 'Nếu bạn không đăng ký tài khoản này, hãy trả lời thư để shop kiểm tra.',
+  }, siteUrl);
+}
+
+export function passwordChangedEmail(user, siteUrl) {
+  return accountEmail(user, {
+    title: 'Mật khẩu FitMate vừa được đổi',
+    paragraphs: ['Mật khẩu tài khoản của bạn vừa được đổi. Nếu chính bạn đổi thì bạn không cần làm gì thêm.'],
+    button: 'Mở tài khoản',
+    footer: 'Nếu bạn không đổi mật khẩu, hãy bấm "Quên mật khẩu" trên web để đặt lại ngay.',
+  }, siteUrl);
 }
 
 export const RESET_MINUTES = 30;

@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -55,7 +56,7 @@ const turnOff = () => { delete process.env.GMAIL_USER; delete process.env.GMAIL_
 turnOff();
 
 const { app } = await import('../index.mjs');
-const { getEmailsFromOutbox, getRawSqliteConnection } = await import('../data/store.mjs');
+const { getEmailsFromOutbox, getRawSqliteConnection, loadDb, saveDb } = await import('../data/store.mjs');
 const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
 
 after(async () => {
@@ -147,13 +148,15 @@ test('demo addresses are never emailed, and a refused Gmail login does not stop 
 test('forgot password: the emailed link sets a new password once and signs every device out', async () => {
   const person = { name: 'Trần Hoa', phone: '0912345678', email: 'hoa.tran@example.com', password: 'matkhau-cu' };
   const { token: session } = (await call(null, 'POST', '/api/auth/register', person)).body;
+  await outbox(9);
+  assert.match(inbox.at(-1).html, /FITCLUB50K/);
   const sent = inbox.length;
 
   const unknown = await forgot('khong-co@example.com');
   const known = await forgot(person.phone);
   assert.deepEqual([unknown.status, known.status], [200, 200]);
   assert.equal(unknown.body.message.replace('khong-co@example.com', ''), known.body.message.replace(person.phone, ''));
-  const emails = await outbox(9);
+  const emails = await outbox(10);
   assert.equal(inbox.length, sent + 1);
   assert.equal(inbox.at(-1).to, person.email);
   const token = inbox.at(-1).html.match(/reset-password#token=([\w.-]+)/)[1];
@@ -172,4 +175,71 @@ test('forgot password: the emailed link sets a new password once and signs every
   assert.equal((await login(person.email, person.password)).status, 401);
   assert.equal((await login(person.email, 'matkhau-moi')).status, 200);
   assert.equal((await call(session, 'GET', '/api/auth/me')).body.user, null);
+  await outbox(11);
+  assert.match(inbox.at(-1).html, /vừa được đổi/);
+});
+
+test('members are emailed about their account, points, restock, commission, review replies and their own order changes', async () => {
+  const count = () => getEmailsFromOutbox({ limit: 100 }).length;
+  /** Runs one action and returns the emails it caused. */
+  const emailsOf = async (action, expected = 1) => {
+    const [before, seen] = [count(), inbox.length];
+    const res = await action();
+    assert.ok(res.status < 300, JSON.stringify(res.body));
+    await outbox(before + expected);
+    return { res, mails: inbox.slice(seen) };
+  };
+  const join = (name, phone, email) => call(null, 'POST', '/api/auth/register', { name, phone, email, password: 'matkhau-123' });
+  const admin = (await login('admin@fitmate.vn', 'admin123')).body.token;
+
+  const { res: { body: { token, user } } } = await emailsOf(() => join('Mai An', '0912345001', 'mai@example.com'));
+  const only = async (action, pattern, to = 'mai@example.com') => {
+    const { res, mails } = await emailsOf(action);
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0].to, to);
+    assert.match(mails[0].html, pattern);
+    return res.body;
+  };
+
+  await only(() => call(token, 'POST', '/api/auth/change-password', { currentPassword: 'matkhau-123', newPassword: 'matkhau-456' }), /vừa được đổi/);
+  await only(() => call(admin, 'POST', `/api/admin/customers/${user.id}/grant-points`, { points: 200, reason: 'Quà sinh nhật' }), /Quà sinh nhật/);
+
+  // No email typed at checkout: the account's own address is used
+  const { order } = await only(() => call(token, 'POST', '/api/orders', {
+    customer: { name: 'Mai An', phone: '0912345001', address: '12 Lê Lợi, Quận 1, TP. Hồ Chí Minh' },
+    paymentMethod: 'COD', items: [{ productId: 'prod-01', size: 'M', quantity: 1 }],
+  }), /ghi nhận/);
+  const act = (body) => call(token, 'POST', `/api/orders/${order.id}/customer-action`, body);
+  await only(() => act({ action: 'update_address', newAddress: '99 Nguyễn Huệ, Hà Nội' }), /99 Nguyễn Huệ/);
+  await only(() => act({ action: 'cancel' }), /Bạn đã hủy đơn này/);
+
+  const { review } = (await call(token, 'POST', '/api/products/prod-05/reviews', { rating: 5, comment: 'Vải mát' })).body;
+  await only(() => call(admin, 'POST', `/api/admin/reviews/prod-05/${review.id}/reply`, { text: 'Cảm ơn Mai An' }), /Cảm ơn Mai An/);
+
+  // A partner hears about approval, then about an order through their link, next to the buyer's own confirmation
+  await call(token, 'POST', '/api/affiliate/join', { channel: 'tiktok.com/@mai', bank: { bankName: 'VCB', accountNo: '0123456789', accountName: 'MAI AN' }, acceptTerms: true });
+  const { partners } = (await call(admin, 'GET', '/api/admin/affiliate')).body;
+  const partner = partners.find((entry) => entry.userId === user.id);
+  await only(() => call(admin, 'PATCH', `/api/admin/affiliate/partners/${partner.id}`, { status: 'active' }), new RegExp(partner.code));
+  const { clickId } = (await call(null, 'POST', '/api/affiliate/click', { code: partner.code, sessionId: crypto.randomUUID(), productId: 'prod-01' })).body;
+  const sale = await emailsOf(() => call(null, 'POST', '/api/orders', {
+    customer: { name: 'Khách Mua', phone: '0912345002', address: '12 Lê Lợi, Quận 1, TP. Hồ Chí Minh', email: 'khach@example.com' },
+    paymentMethod: 'COD', items: [{ productId: 'prod-01', size: 'M', quantity: 1 }], affiliateClickId: clickId,
+  }), 2);
+  assert.deepEqual(sale.mails.map((mail) => mail.to).sort(), ['khach@example.com', 'mai@example.com']);
+  assert.ok(sale.mails.some((mail) => mail.html.includes('Có đơn mới qua link của bạn')));
+
+  const setStock = (stock) => {
+    const db = loadDb();
+    const product = db.products.find((entry) => entry.id === 'prod-05');
+    const variants = product.colorOptions?.find((entry) => !entry.linkedProductId || entry.linkedProductId === product.id)?.variants || product.variants;
+    variants[0].stock = stock;
+    saveDb(db);
+    const option = product.colorOptions?.find((entry) => entry.variants === variants);
+    return { size: variants[0].size, color: option?.label || product.colorLabel, colorSlug: option?.slug };
+  };
+  assert.ok((await call(token, 'POST', '/api/products/prod-05/restock-alert', setStock(0))).status < 300);
+  setStock(5);
+  const alert = loadDb().restockAlerts.find((entry) => entry.userId === user.id);
+  await only(() => call(admin, 'POST', `/api/admin/restock-alerts/${alert.id}/fulfill`), /Sản phẩm đã có hàng/);
 });

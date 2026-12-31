@@ -59,13 +59,13 @@ const PRIVACY: Policy = {
     },
     {
       title: 'Thông tin dùng để làm gì',
-      text: 'FitMate dùng thông tin để giao hàng, xử lý đổi trả, gửi email về đơn hàng, đặt lại mật khẩu và gợi ý size. FitMate không bán thông tin của bạn cho bên khác.',
+      text: 'FitMate dùng thông tin để giao hàng, xử lý đổi trả, gửi email về đơn hàng và tài khoản, và gợi ý size. FitMate không bán thông tin của bạn cho bên khác.',
     },
     {
       title: 'Dịch vụ bên ngoài',
       items: [
         'Google Gemini nhận nội dung bạn hỏi trợ lý AI và ảnh bạn dùng để thử đồ. FitMate không đăng ảnh thử đồ của bạn lên web.',
-        'Gmail gửi email đơn hàng và email đặt lại mật khẩu.',
+        'Gmail gửi email về đơn hàng, tài khoản, điểm thưởng và mật khẩu.',
         'OpenStreetMap và OpenFreeMap tìm địa chỉ và hiển thị bản đồ khi bạn chọn nơi nhận hàng.',
         'Vercel là nơi đặt máy chủ của website.',
       ],

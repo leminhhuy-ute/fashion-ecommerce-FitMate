@@ -33,7 +33,7 @@ Khi có biến `FITMATE_BACKUP_DIR` (đã đặt sẵn trong `render.yaml`), má
 
 ## Gửi email cho khách qua Gmail
 
-Web gửi email khi khách đặt đơn, khi đơn được cập nhật (đang giao, có mã vận đơn, đã giao, hủy, đổi trả, đã nhận tiền) và khi khách quên mật khẩu. Cần hai biến môi trường:
+Web gửi email khi khách đặt đơn, khi đơn được cập nhật (đang giao, có mã vận đơn, đã giao, hủy, đổi địa chỉ, đổi trả, đã nhận tiền), khi khách đăng ký tài khoản, quên hoặc đổi mật khẩu. Thành viên còn nhận email khi hàng về lại, được tặng điểm, đổi quà, có hoa hồng hoặc shop phản hồi đánh giá. Khách có tài khoản mà bỏ trống email lúc đặt hàng thì thư về đơn gửi tới email của tài khoản. Cần hai biến môi trường:
 
 - `GMAIL_USER`: địa chỉ Gmail của shop.
 - `GMAIL_APP_PASSWORD`: mật khẩu ứng dụng 16 ký tự, tạo tại https://myaccount.google.com/apppasswords (tài khoản phải bật Xác minh 2 bước). Đây không phải mật khẩu Gmail. Đổi mật khẩu Google thì phải tạo lại mật khẩu ứng dụng.
