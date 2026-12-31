@@ -79,6 +79,8 @@ export function readDemoQr(env = process.env) {
 
 const demoQr = readDemoQr();
 export const demoWalletQr = demoQr.MOMO || null;
+/** The same code for every order, so the screen can show it without looking the order up. */
+export const demoTransferQr = bankTransfer === 'demo' ? demoQr.VIETQR || null : null;
 
 /** What the shopper needs to pay a bank-transfer order. Banks drop punctuation, so the memo is letters and digits only. */
 export function transferDetails(order) {

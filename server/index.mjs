@@ -43,7 +43,7 @@ import { resolveDelivery, innerWardFromText, findWard, HCM_PROVINCE_CODE } from 
 import { parseVnPhone } from './services/phone.mjs';
 import { DEMO_MODE } from './services/runtime.mjs';
 import { readSignedToken, revokeSignedToken, signedToken } from './services/signedSession.mjs';
-import { bankTransfer, demoPayments, demoWalletQr, isCashOnDelivery, transferDetails } from './services/payments.mjs';
+import { bankTransfer, demoPayments, demoTransferQr, demoWalletQr, isCashOnDelivery, transferDetails } from './services/payments.mjs';
 import { startBackups } from './services/backup.mjs';
 import {
   CLICK_DAYS, activePartner, affiliateProgram, affiliateTodo, cleanSubId, commissionStatus, findPartner, joinProgram, orderCommission,
@@ -2551,6 +2551,8 @@ function findTransferOrder(req, res, db, phone) {
   }
   return order;
 }
+
+app.get('/api/payments/demo-transfer', (_req, res) => res.json({ receiver: demoTransferQr }));
 
 app.get('/api/orders/:id/transfer', (req, res) => {
   const order = findTransferOrder(req, res, loadDb(), req.query.phone);

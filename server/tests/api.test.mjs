@@ -1711,6 +1711,7 @@ test('Bank transfer order waits for payment, stays private, and only staff or th
   assert.deepEqual([transfer.mode, transfer.amount, transfer.accountNo], ['demo', order.total, null]);
   assert.match(transfer.memo, /^[A-Z0-9]+$/);
   assert.match(transfer.qrText, /KHONG CHUYEN TIEN/);
+  assert.deepEqual((await req('/api/payments/demo-transfer')).json, { receiver: null }, 'no real code set here');
   assert.equal((await post(`${url}/simulate`, { phone: '0909999999' })).status, 404);
   const paid = await post(`${url}/simulate`, { phone: customer.phone });
   assert.equal(paid.json.order.paymentStatus, 'paid');

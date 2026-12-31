@@ -79,6 +79,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   if (!res.ok) {
     const err: any = new Error(data.error || `Lỗi máy chủ (${res.status})`);
     if (data.code) err.code = data.code;
+    err.status = res.status;
     throw err;
   }
   return data as T;
@@ -366,6 +367,9 @@ export const api = {
         createdAt: string;
       };
     }>(`/api/orders/${orderId}/confirmation-email${phone ? `?phone=${encodeURIComponent(phone)}` : ''}`),
+  /** The shop's one receiving code on the demo screens; null when a code is made for each order instead. */
+  getDemoTransferReceiver: () =>
+    request<{ receiver: Pick<TransferDetails, 'bankName' | 'accountNo' | 'accountName' | 'qrText'> | null }>('/api/payments/demo-transfer'),
   getTransferDetails: (orderId: string, phone: string) =>
     request<{ transfer: TransferDetails }>(`/api/orders/${encodeURIComponent(orderId)}/transfer?phone=${encodeURIComponent(phone)}`),
   simulateTransfer: (orderId: string, phone: string) =>
