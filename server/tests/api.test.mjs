@@ -28,7 +28,7 @@ process.env.FITMATE_GEOCODER_URL = `http://127.0.0.1:${geocoder.address().port}`
 
 const { app } = await import('../index.mjs');
 const { buildVietQr, crc16, readBankAccount } = await import('../services/payments.mjs');
-const { getRawSqliteConnection, invalidateDbCache } = await import('../data/store.mjs');
+const { getRawSqliteConnection, invalidateDbCache, loadDb, saveDb } = await import('../data/store.mjs');
 const { buildTryOnParts } = await import('../ai/geminiTryOn.mjs');
 const { figuresAreGrounded } = await import('../ai/salesChatbot.mjs');
 const { emptyRequest, photoRequest } = await import('../ai/chatRequest.mjs');
@@ -427,6 +427,7 @@ test('13. 15-day RMA policy rejects exchange requests on orders older than 15 da
   });
   assert.equal(ordRes.status, 201);
   const oldOrderId = ordRes.json.order.id;
+  await deliver(oldOrderId);
 
   const sqlite = getRawSqliteConnection();
   const twentyDaysAgo = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
@@ -441,6 +442,10 @@ test('13. 15-day RMA policy rejects exchange requests on orders older than 15 da
   assert.equal(exRes.status, 400);
   assert.equal(exRes.json.code, 'RMA_EXPIRED');
 });
+
+const deliver = async (orderId) => assert.equal((await req(`/api/orders/${orderId}`, {
+  method: 'PATCH', headers: { Authorization: `Bearer ${staffToken}` }, body: JSON.stringify({ status: 'delivered' }),
+})).status, 200);
 
 // 14
 test('14. Order -> Customer 15-day size exchange -> Admin RMA atomic SQLite stock swap', async () => {
@@ -460,11 +465,14 @@ test('14. Order -> Customer 15-day size exchange -> Admin RMA atomic SQLite stoc
   assert.equal(ordRes.status, 201);
   const orderId = ordRes.json.order.id;
 
-  const exRes = await req(`/api/orders/${orderId}/customer-action`, {
+  const askExchange = () => req(`/api/orders/${orderId}/customer-action`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${memberToken}` },
     body: JSON.stringify({ action: 'exchange', targetSize: 'L', reason: 'Muốn mặc rộng hơn' }),
   });
+  assert.equal((await askExchange()).json.code, 'RMA_NOT_DELIVERED');
+  await deliver(orderId);
+  const exRes = await askExchange();
   assert.equal(exRes.status, 200);
   const rmaId = exRes.json.order.exchangeRequest.id;
   assert.ok(rmaId.startsWith('RMA-'));
@@ -1502,6 +1510,7 @@ test('33. Exchange request targets the chosen order line; a member can review a 
   });
   assert.equal(ord.status, 201);
   const second = ord.json.order.items[1];
+  await deliver(ord.json.order.id);
   const ex = await req(`/api/orders/${ord.json.order.id}/customer-action`, {
     method: 'POST', headers: buyer.auth, body: JSON.stringify({ action: 'exchange', targetSize: 'L', itemIndex: 1 }),
   });
@@ -2036,4 +2045,45 @@ test('A poll counts one vote per account and limits guest votes from one network
   assert.equal((await vote({ choice: 'B', voterKey: 'made-up-0' })).status, 200, 'an earlier voter can still change their mind');
   const { json: after } = await vote({ choice: 'A', voterKey: 'my-phone' }, signedIn);
   assert.equal(after.poll.totalVotes, 40);
+});
+
+test('An exchange request cannot reopen a cancelled or returned order or add its items to stock twice', async () => {
+  const { json: { token: staff } } = await req('/api/auth/login', {
+    method: 'POST', body: JSON.stringify({ identifier: 'staff@fitmate.vn', password: 'staff123' }),
+  });
+  const asStaff = { Authorization: `Bearer ${staff}` };
+  const buyer = await registerShopper('rma-closed', '0912000077');
+  const stock = async () => (await req('/api/products/prod-01')).json.product.variants.map((v) => v.stock);
+  const act = (id, body) => req(`/api/orders/${id}/customer-action`, { method: 'POST', headers: buyer.auth, body: JSON.stringify(body) });
+  const order = async () => (await req('/api/orders', {
+    method: 'POST', headers: buyer.auth, body: orderBody('0912000077', { items: [{ productId: 'prod-01', size: 'M', quantity: 1 }] }),
+  })).json.order;
+  const patch = (id, status) => req(`/api/orders/${id}`, { method: 'PATCH', headers: asStaff, body: JSON.stringify({ status }) });
+  const requestsOf = async (id) => (await req('/api/admin/rma', { headers: asStaff })).json.rmaRequests.filter((r) => r.orderId === id);
+  const approve = (id) => req(`/api/admin/rma/${id}/resolve`, { method: 'POST', headers: asStaff, body: JSON.stringify({ decision: 'approve' }) });
+  const before = await stock();
+
+  // A request saved by the previous version, when an order did not have to be delivered yet
+  const old = await order();
+  const db = loadDb();
+  db.orders.find((o) => o.id === old.id).exchangeRequest = { id: 'RMA-OLD', status: 'pending', targetSize: 'L' };
+  db.rmaRequests.unshift({ id: 'RMA-OLD', orderId: old.id, productId: 'prod-01', oldSize: 'M', targetSize: 'L', quantity: 1, status: 'pending', createdAt: new Date().toISOString() });
+  saveDb(db);
+  assert.equal((await approve('RMA-OLD')).status, 409, 'not delivered yet');
+  assert.equal((await act(old.id, { action: 'cancel' })).json.order.exchangeRequest.status, 'rejected');
+  assert.equal((await approve('RMA-OLD')).status, 400, 'closed together with the order');
+  assert.deepEqual(await stock(), before);
+
+  const returned = await order();
+  await patch(returned.id, 'delivered');
+  assert.equal((await act(returned.id, { action: 'exchange', targetSize: 'L' })).status, 200);
+  await patch(returned.id, 'returned');
+  const [rma] = await requestsOf(returned.id);
+  assert.equal(rma.status, 'rejected');
+  assert.equal((await approve(rma.id)).status, 400);
+  assert.deepEqual(await stock(), before);
+});
+
+test('The fake Google and Facebook sign-in is gone', async () => {
+  assert.equal((await req('/api/auth/oauth-demo', { method: 'POST', body: JSON.stringify({ provider: 'google' }) })).status, 404);
 });

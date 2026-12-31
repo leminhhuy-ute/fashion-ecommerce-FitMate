@@ -527,27 +527,6 @@ app.post('/api/auth/login', (req, res) => {
   });
 });
 
-app.post('/api/auth/oauth-demo', (req, res) => {
-  // Fake social login signs in as a shared demo account without a password: never allowed outside demo mode.
-  if (!DEMO_MODE) {
-    return res.status(404).json({ error: 'Đăng nhập qua mạng xã hội chưa được kích hoạt. Vui lòng đăng nhập bằng Email/SĐT.' });
-  }
-  const db = loadDb();
-  const { provider } = req.body || {};
-  const label = provider === 'facebook' ? 'Facebook' : 'Google';
-  const user = (db.users || []).find((u) => u.id === 'usr-demo-01' && u.role === 'member');
-  if (!user) return res.status(500).json({ error: 'Không tìm thấy tài khoản demo' });
-  const userState = getUserState(db, user);
-  const token = issueSession(db, user);
-  saveDb(db);
-  return res.json({
-    token,
-    user: sanitizeUser(user),
-    credits: userState.credits,
-    message: `Đã đăng nhập nhanh qua ${label} (${user.name} · ${user.tier}).`,
-  });
-});
-
 app.post('/api/auth/forgot-password', (req, res) => {
   const identifier = String(req.body?.identifier || '').trim();
   if (!identifier) {
@@ -2438,6 +2417,8 @@ app.patch('/api/orders/:id', (req, res) => {
   if (!wasRestocked && willBeRestocked) {
     for (const it of db.orders[idx].items || []) adjustOrderItemStockInDb(db, it, 1);
     releaseOrderBenefits(db, db.orders[idx]);
+    closePendingExchange(db, db.orders[idx], nextStatus === 'cancelled'
+      ? 'Đơn đã hủy nên yêu cầu đổi trả tự đóng.' : 'Cả đơn đã hoàn trả nên yêu cầu này tự đóng.');
   }
 
   // Loyalty points + referral reward only once, when the order first reaches 'delivered'
@@ -2508,6 +2489,16 @@ app.post('/api/orders/:id/transfer/simulate', (req, res) => {
   res.json({ order });
 });
 
+// An order that is cancelled or fully returned has nothing left to exchange. Its open request closes with it, because
+// approving that request later would add the same item to stock a second time.
+function closePendingExchange(db, order, note) {
+  const pending = (db.rmaRequests || []).filter((entry) => entry.orderId === order.id && entry.status === 'pending');
+  for (const rma of pending) {
+    Object.assign(rma, { status: 'rejected', resolvedBy: 'Hệ thống', resolvedAt: new Date().toISOString(), staffNote: note });
+  }
+  if (order.exchangeRequest?.status === 'pending') Object.assign(order.exchangeRequest, { status: 'rejected', staffNote: note });
+}
+
 app.post('/api/orders/:id/customer-action', (req, res) => {
   const db = loadDb();
   const idx = db.orders.findIndex((o) => o.id === req.params.id);
@@ -2537,6 +2528,7 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
     if (prevStatus !== 'cancelled' && prevStatus !== 'returned') {
       for (const it of order.items || []) adjustOrderItemStockInDb(db, it, 1);
       releaseOrderBenefits(db, order);
+      closePendingExchange(db, order, 'Đơn đã hủy nên yêu cầu đổi trả tự đóng.');
     }
   } else if (body.action === 'update_address') {
     if (order.status !== 'confirmed') {
@@ -2562,6 +2554,12 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
   } else if (body.action === 'exchange') {
     if (order.status === 'cancelled') {
       return res.status(400).json({ error: 'Đơn hàng đã hủy không thể đăng ký đổi trả.' });
+    }
+    if (order.status !== 'delivered') {
+      return res.status(400).json({
+        error: order.status === 'returned' ? 'Đơn này đã hoàn trả xong.' : 'Bạn đăng ký đổi trả được sau khi đã nhận hàng.',
+        code: 'RMA_NOT_DELIVERED',
+      });
     }
     const orderAgeMs = Date.now() - new Date(order.createdAt).getTime();
     if (Number.isFinite(orderAgeMs) && orderAgeMs > 15 * 24 * 60 * 60 * 1000) {
@@ -3203,6 +3201,11 @@ app.post('/api/admin/rma/:id/resolve', (req, res) => {
       const isSizeExchange = rma.targetSize && rma.targetSize !== 'Hoàn trả' && rma.targetSize !== rma.oldSize;
 
       if (decision === 'approve') {
+        if (order && order.status !== 'delivered') {
+          const err = new Error('Chỉ duyệt đổi trả được cho đơn đã giao. Đơn này chưa giao, đã hủy hoặc đã hoàn trả, bạn hãy từ chối yêu cầu.');
+          err.status = 409;
+          throw err;
+        }
         // Atomic stock reconciliation: restock old size (+qty) and deduct new size (-qty) if exchanging size!
         if (rma.productId) {
           if (isSizeExchange) {
@@ -4003,7 +4006,7 @@ function escapeHtml(value) {
 }
 
 app.get('/sitemap.xml', (_req, res) => {
-  const paths = ['/', '/shop', ...Object.keys(collections),
+  const paths = ['/', '/shop', '/returns', '/privacy', '/terms', ...Object.keys(collections),
     ...onSale(loadDb()).map((product) => '/product/' + encodeURIComponent(product.id))];
   const urls = paths.map((pathname) => '<url><loc>' + escapeHtml(new URL(pathname, siteOrigin).href) + '</loc></url>');
   res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?>' +

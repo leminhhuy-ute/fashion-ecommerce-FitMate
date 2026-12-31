@@ -389,6 +389,7 @@ export interface Order {
   status: 'confirmed' | 'packing' | 'shipping' | 'delivered' | 'returned' | 'cancelled';
   customerNote?: string;
   exchangeRequest?: {
+    status?: 'pending' | 'approved' | 'rejected';
     reason: string;
     targetSize?: string;
     createdAt: string;

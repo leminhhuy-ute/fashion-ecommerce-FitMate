@@ -17,7 +17,6 @@ import { useDismiss } from '../lib/useDismiss';
 /**
  * FitMate FitClub Auth Modal — inspired by Coolmate's clean CoolClub Login/Register Modal
  * - Single combined Email/SĐT login input + password eye toggle
- * - Quick social login (Google / Facebook, demo mode only)
  * - In-place switch between Login, Register (with FitClub perks + privacy consent), and Forgot Password
  * - Keeps FitMate 5.0 rule: Guest checkout is always allowed; sign-in unlocks FitClub voucher & sync!
  */
@@ -28,10 +27,9 @@ export function AuthModal() {
     closeAuthModal,
     loginWithCredentials,
     registerAccount,
-    loginWithSocialDemo,
     meta,
   } = useApp();
-  // Demo shortcuts (shared demo accounts, fake social login) only exist when the server runs in demo mode
+  // Demo shortcuts (shared demo accounts) only exist when the server runs in demo mode
   const demoMode = meta?.demoMode === true;
 
   const [view, setView] = useState<'login' | 'register' | 'forgot'>('login');
@@ -172,44 +170,7 @@ export function AuthModal() {
           </div>
         </div>
 
-        {/* Social Quick Login Row (shown for Login & Register) */}
-        {view !== 'forgot' && demoMode && (
-          <div className="mt-5">
-            <p className="text-center text-[12.5px] font-semibold text-[#596070]">
-              Tiếp tục nhanh với tài khoản mạng xã hội
-            </p>
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => loginWithSocialDemo('google')}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-[#D5DCF0] bg-white text-[13px] font-bold text-[#222637] hover:border-[#4658CF] hover:bg-[#F7F9FF] transition cursor-pointer"
-              >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#EA4335] text-[11px] font-extrabold text-white">
-                  G
-                </span>
-                Google
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => loginWithSocialDemo('facebook')}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-[#D5DCF0] bg-white text-[13px] font-bold text-[#222637] hover:border-[#1877F2] hover:bg-[#EEF5FF] transition cursor-pointer"
-              >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#1877F2] text-[11px] font-extrabold text-white">
-                  f
-                </span>
-                Facebook
-              </button>
-            </div>
-
-            <div className="my-4 flex items-center gap-3 text-[12px] text-[#8A90A6]">
-              <span className="h-px flex-1 bg-[#E4E7F1]" />
-              <span>Hoặc dùng Email / SĐT</span>
-              <span className="h-px flex-1 bg-[#E4E7F1]" />
-            </div>
-          </div>
-        )}
+        <div className="mt-5" />
 
         {error && (
           <div className="mb-3.5 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-[13px] font-medium text-red-700">
@@ -429,7 +390,11 @@ export function AuthModal() {
                 className="mt-0.5 h-4 w-4 accent-[#4658CF]"
               />
               <span>
-                Tôi đã đọc và đồng ý với chính sách bảo mật &amp; điều khoản thành viên FitClub (không spam quảng cáo).
+                Tôi đã đọc và đồng ý với{' '}
+                <a href="/privacy" target="_blank" rel="noreferrer" className="font-semibold text-[#4658CF] underline">chính sách bảo mật</a>
+                {' '}và{' '}
+                <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold text-[#4658CF] underline">điều khoản sử dụng</a>
+                {' '}của FitMate.
               </span>
             </label>
 

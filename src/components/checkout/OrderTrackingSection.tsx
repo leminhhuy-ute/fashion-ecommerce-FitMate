@@ -27,6 +27,14 @@ const STATUS_MAP: Record<string, { label: string; color: string }> = {
   cancelled: { label: 'Đã hủy đơn', color: 'text-red-700 bg-red-50 border-red-200' },
 };
 
+const EXCHANGE_WINDOW_MS = 15 * 24 * 60 * 60 * 1000;
+
+/** Same rule as the server: only a delivered order, within 15 days of ordering, with no request still open. */
+function canExchange(order: Order) {
+  return order.status === 'delivered' && order.exchangeRequest?.status !== 'pending' &&
+    Date.now() - new Date(order.createdAt).getTime() <= EXCHANGE_WINDOW_MS;
+}
+
 function OrderTrackingStepper({ status }: { status: string; deliveryMethod?: string }) {
   if (status === 'cancelled') {
     return (
@@ -402,7 +410,7 @@ export function OrderTrackingSection({
                 )}
 
                 {/* Self-Service Customer Order Actions (Cancel / Address Change / 15-Day Size Exchange) */}
-                {ord.status !== 'cancelled' && ord.status !== 'returned' && (
+                {(ord.status === 'confirmed' || canExchange(ord)) && (
                   <div className="space-y-3 border-t border-[#EAECF0] pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[12px] font-semibold text-[#596070]">
@@ -445,6 +453,7 @@ export function OrderTrackingSection({
                           </>
                         )}
 
+                        {canExchange(ord) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -461,6 +470,7 @@ export function OrderTrackingSection({
                           <RotateCcw className="h-3.5 w-3.5" />
                           <span>Đổi size / Trả hàng 15 ngày</span>
                         </button>
+                        )}
                       </div>
                     </div>
 
@@ -768,7 +778,7 @@ export function OrderTrackingSection({
               <div>
                 <p className="font-heading text-[20px] font-extrabold text-[#141722]">HÓA ĐƠN BÁN LẺ ĐIỆN TỬ</p>
                 <p className="mt-1 text-[12.5px] font-semibold text-[#596070]">
-                  CÔNG TY TNHH THỜI TRANG FITMATE VIỆT NAM · MST: 0318294012
+                  FitMate · Đồ án môn học, hóa đơn chỉ để minh họa
                 </p>
                 <p className="text-[12px] text-[#6B7280]">
                   TMĐT 100% Trực Tuyến · Kho vận Online TP. Hồ Chí Minh · Hotline: 1900 2727 37

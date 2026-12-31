@@ -29,7 +29,7 @@ import { STUDIO_PRIMARY_TABS, isStudioRoute } from './StudioHubShell';
 import { formatVnd } from '../lib/api';
 import { MegaMenuDrawer, MegaMenuPanel, preloadMenuPhotos } from './category/MegaMenu';
 import { getMegaMenus, type MegaKey } from './category/menuData';
-import type { AppLang } from '../lib/i18n';
+import { ENGLISH_READY, type AppLang } from '../lib/i18n';
 
 /** Crisp circular Vietnam flag SVG (never falls back to "VN" text on Windows) */
 function VietnamFlagIcon({ className = 'h-[18px] w-[18px]' }: { className?: string }) {
@@ -274,6 +274,7 @@ export function Navbar() {
               {vi ? 'Tra cứu đơn' : 'Track order'}
             </Link>
 
+            {ENGLISH_READY && (
             <div ref={langRef} className="relative">
               <button
                 type="button"
@@ -318,6 +319,7 @@ export function Navbar() {
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       </div>
@@ -785,13 +787,14 @@ export function Navbar() {
               <Link to="/orders" onClick={() => setMobileOpen(false)} className="hover:underline">
                 {vi ? 'Tra cứu đơn' : 'Track order'}
               </Link>
-              <Link to="/stores" onClick={() => setMobileOpen(false)} className="hover:underline">
+              <Link to="/returns" onClick={() => setMobileOpen(false)} className="hover:underline">
                 {vi ? 'Đổi trả 15 ngày' : '15-day swap'}
               </Link>
               <Link to="/about" onClick={() => setMobileOpen(false)} className="hover:underline">
                 {vi ? 'Giới thiệu' : 'About'}
               </Link>
             </div>
+            {ENGLISH_READY && (
             <button
               type="button"
               onClick={() => handleSelectLang(vi ? 'en' : 'vi')}
@@ -800,6 +803,7 @@ export function Navbar() {
               {vi ? <VietnamFlagIcon className="h-4 w-4" /> : <EnglishFlagIcon className="h-4 w-4" />}
               <span>{vi ? 'VN' : 'EN'}</span>
             </button>
+            )}
           </div>
           {isSnowSeason() && (
             <button

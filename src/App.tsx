@@ -31,6 +31,7 @@ const ProductDetailPage = React.lazy(() =>
 );
 const AboutPage = React.lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 const StoresPage = React.lazy(() => import('./pages/StoresPage').then((m) => ({ default: m.StoresPage })));
+const PolicyPage = React.lazy(() => import('./pages/PolicyPage').then((m) => ({ default: m.PolicyPage })));
 const AiStylistPage = React.lazy(() => import('./pages/AiStylistPage').then((m) => ({ default: m.AiStylistPage })));
 const VirtualFittingPage = React.lazy(() =>
   import('./pages/VirtualFittingPage').then((m) => ({ default: m.VirtualFittingPage }))
@@ -70,6 +71,9 @@ function ScrollToTop() {
 const PAGE_TITLES: Record<string, string> = {
   '/about': 'Câu chuyện FitMate 101',
   '/stores': 'Giao nhận và đổi trả 15 ngày',
+  '/returns': 'Chính sách đổi trả',
+  '/privacy': 'Chính sách bảo mật',
+  '/terms': 'Điều khoản sử dụng',
   '/studio': 'Phối đồ AI',
   '/stylist': 'Phối đồ AI',
   '/fitting-room': 'Phòng thử đồ trực tuyến',
@@ -187,6 +191,8 @@ function StorefrontLayout() {
                 <Route path="/product/:id" element={<ProductDetailPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/stores" element={<StoresPage />} />
+                {(['returns', 'privacy', 'terms'] as const).map((page) =>
+                  <Route key={page} path={`/${page}`} element={<PolicyPage page={page} />} />)}
                 {/* Unified FitMate Studio Workspace (AI stylist, virtual try-on, 3D product view & QR poll) */}
                 <Route path="/studio" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />
                 <Route path="/stylist" element={<StudioHubShell><AiStylistPage /></StudioHubShell>} />

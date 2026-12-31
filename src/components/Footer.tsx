@@ -41,7 +41,10 @@ export function Footer() {
       title: vi ? 'Hỗ trợ và về FitMate' : 'Support and about',
       links: [
         { to: '/orders', label: vi ? 'Tra cứu đơn và đổi size 15 ngày' : 'Track orders and 15-day swap' },
-        { to: '/stores', label: vi ? 'Chính sách giao nhận toàn quốc' : 'Nationwide shipping policy' },
+        { to: '/stores', label: vi ? 'Giao nhận toàn quốc' : 'Nationwide shipping' },
+        { to: '/returns', label: vi ? 'Chính sách đổi trả' : 'Returns policy' },
+        { to: '/privacy', label: vi ? 'Chính sách bảo mật' : 'Privacy policy' },
+        { to: '/terms', label: vi ? 'Điều khoản sử dụng' : 'Terms of use' },
         { to: '/about', label: vi ? 'Câu chuyện FitMate 101' : 'FitMate 101 story' },
         { to: '/affiliate', label: vi ? 'Tiếp thị liên kết' : 'Affiliate program' },
       ],
@@ -173,8 +176,12 @@ export function Footer() {
             ))}
           </ul>
           <p>
-            <span className="font-semibold text-white">© 2026 Công ty TNHH Thời trang FitMate Việt Nam</span>
-            <span className="block">Mã số doanh nghiệp: 0318294012. Kho vận online TP. Hồ Chí Minh, 100% bán hàng trực tuyến.</span>
+            <span className="font-semibold text-white">{vi ? '© 2026 FitMate · Đồ án môn học' : '© 2026 FitMate · Course project'}</span>
+            <span className="block">
+              {vi
+                ? 'Website làm để học tập, không bán hàng thật. Tên shop, hotline và email cskh@fitmate.vn chỉ để minh họa.'
+                : 'Built for study, nothing here is really sold. The shop name, hotlines and cskh@fitmate.vn are made up.'}
+            </span>
           </p>
           {user?.role === 'admin' && (
             <Link to="/admin" className="rounded-full bg-white px-4 py-2 font-bold text-[#141722] transition-colors hover:bg-[#FFD95C]">

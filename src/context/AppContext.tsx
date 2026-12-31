@@ -43,7 +43,6 @@ interface AppContextValue {
   closeAuthModal: () => void;
   loginWithCredentials: (identifier: string, password: string) => Promise<void>;
   registerAccount: (payload: { name: string; phone: string; email: string; password: string; acceptPrivacy: boolean }) => Promise<void>;
-  loginWithSocialDemo: (provider: 'google' | 'facebook') => Promise<void>;
   logoutAccount: () => Promise<void>;
   cartOpen: boolean;
   setCartOpen: (open: boolean) => void;
@@ -550,19 +549,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [notify, refreshProductsAndCloset]
   );
 
-  const loginWithSocialDemo = useCallback(
-    async (provider: 'google' | 'facebook') => {
-      const res = await api.oauthDemoLogin(provider);
-      setStoredAuthToken(res.token);
-      setUser(res.user);
-      if (res.credits) setCredits(res.credits);
-      setAuthModalOpen(false);
-      await refreshProductsAndCloset();
-      notify(res.message || `Đã đăng nhập thành công (${res.user.name}).`);
-    },
-    [notify, refreshProductsAndCloset]
-  );
-
   const logoutAccount = useCallback(async () => {
     try {
       await api.logout();
@@ -605,7 +591,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         closeAuthModal,
         loginWithCredentials,
         registerAccount,
-        loginWithSocialDemo,
         logoutAccount,
         cartOpen,
         setCartOpen,

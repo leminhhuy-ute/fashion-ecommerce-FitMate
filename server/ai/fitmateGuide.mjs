@@ -186,10 +186,10 @@ const TOPICS = [
     key: 'exchange',
     ask: /(cách|làm sao|hướng dẫn|thủ tục|quy trình|các bước|muốn|đăng ký|yêu cầu).{0,14}(đổi (size|trả|hàng|màu)|trả hàng)|(đổi (size|trả|hàng)|trả hàng) (thế nào|như thế nào|ra sao|kiểu gì|ở đâu|làm sao)|(không|chưa) vừa.{0,12}(sao|thế nào|đổi)/,
     instead: ['return_policy', 'size_advice', 'product_search', 'order_lookup', 'store_info'],
-    links: [['Đăng ký đổi size', '/orders']],
+    links: [['Đăng ký đổi size', '/orders'], ['Chính sách đổi trả', '/returns']],
     chips: ['Theo dõi đơn hàng ở đâu?', 'Tư vấn size giúp mình'],
     answer: () =>
-      'Bạn đổi size tận nhà trong **15 ngày kể từ ngày đặt**, không cần tới cửa hàng:\n1. Mở trang Đơn hàng, chọn đơn và bấm **Đổi size / Trả hàng 15 ngày**.\n2. Chọn món cần đổi, lý do và size mới, rồi gửi yêu cầu.\n3. FitMate kiểm tra kho và xác nhận, shipper tới lấy món cũ và giao size mới.\nMón đổi cần còn tem mác và chưa giặt. Lỗi do sản xuất thì FitMate chịu phí vận chuyển hai chiều hoặc hoàn tiền trong 24–48 giờ làm việc sau khi nhận lại hàng.',
+      'Bạn đổi size tận nhà trong **15 ngày kể từ ngày đặt**, không cần tới cửa hàng:\n1. Khi đã nhận hàng, mở trang Đơn hàng, chọn đơn và bấm **Đổi size / Trả hàng 15 ngày**.\n2. Chọn món cần đổi, lý do và size mới, rồi gửi yêu cầu.\n3. FitMate kiểm tra kho và xác nhận, shipper tới lấy món cũ và giao size mới.\nMón đổi cần còn tem mác và chưa giặt. Lỗi do sản xuất thì FitMate chịu phí vận chuyển hai chiều hoặc hoàn tiền trong 24–48 giờ làm việc sau khi nhận lại hàng.',
   },
   {
     key: 'fitclub',
@@ -389,13 +389,13 @@ const TOPICS = [
     instead: ['product_search'],
     links: [],
     chips: ['FitMate có những chức năng gì?'],
-    answer: () => 'Web FitMate có **tiếng Việt và tiếng Anh**. Bạn bấm nút chọn ngôn ngữ trên đầu trang để đổi.',
+    answer: () => 'Hiện web FitMate chỉ có **tiếng Việt**. Bản tiếng Anh chưa dịch xong nên shop chưa mở.',
   },
   {
     key: 'privacy',
     ask: /(ảnh|hình|thông tin|dữ liệu|số đo|số điện thoại).{0,25}(bị (lộ|đăng|lưu|dùng)|an toàn|bảo mật|riêng tư|xóa|xoá)|(bảo mật|quyền riêng tư|an toàn).{0,15}(thông tin|dữ liệu|ảnh|cá nhân)/,
     instead: ['outfit_styling', 'product_search', 'store_info'],
-    links: [['Mở tài khoản', '/account']],
+    links: [['Chính sách bảo mật', '/privacy'], ['Mở tài khoản', '/account']],
     chips: ['Thử đồ lên ảnh thế nào?'],
     answer: () =>
       `Ảnh bạn tải lên chỉ dùng để ghép đồ: ảnh được gửi tới dịch vụ AI của Google để xử lý, và FitMate không đăng ảnh lên web. Người khác chỉ thấy khi bạn tự gửi link chia sẻ. Đơn hàng chỉ xem được bằng tài khoản đã đặt, hoặc mã đơn kèm đúng số điện thoại. Số đo và địa chỉ đã lưu thì bạn tự sửa hoặc xóa trong tài khoản. Cần xóa thêm dữ liệu, bạn gọi **${HOTLINE}**.`,

@@ -103,8 +103,6 @@ export const api = {
     request<any>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) }),
   register: (payload: { name: string; phone: string; email: string; password: string; acceptPrivacy: boolean }) =>
     request<any>('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
-  oauthDemoLogin: (provider: 'google' | 'facebook') =>
-    request<any>('/api/auth/oauth-demo', { method: 'POST', body: JSON.stringify({ provider }) }),
   forgotPassword: (identifier: string) =>
     request<any>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier }) }),
   resetPassword: (token: string, newPassword: string) =>
