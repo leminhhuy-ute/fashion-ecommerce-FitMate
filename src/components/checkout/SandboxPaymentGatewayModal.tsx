@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock, Copy, CreditCard, QrCode, ShieldCheck, X } from 'lucide-react';
 import { api, formatVnd } from '../../lib/api';
-import { PaymentQr } from './PaymentQr';
+import { DemoPaymentNote, PaymentQr, PaymentQrCard } from './PaymentQr';
 
 interface SandboxPaymentGatewayModalProps {
   open: boolean;
@@ -36,6 +36,7 @@ export function SandboxPaymentGatewayModal({
   const [cardNo, setCardNo] = useState('9704198526191432198');
   const [otpInput, setOtpInput] = useState('123456');
   const [secondsLeft, setSecondsLeft] = useState(300);
+  const [receiver, setReceiver] = useState<{ bankName: string; accountNo: string; accountName: string; qrText: string } | null>(null);
   const [initBusy, setInitBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export function SandboxPaymentGatewayModal({
     setGatewayError(null);
     setOtpInput('123456');
     setInitBusy(true);
+    setReceiver(null);
     api
       .initSandboxPayment({
         provider,
@@ -56,6 +58,7 @@ export function SandboxPaymentGatewayModal({
       .then((res) => {
         if (!active) return;
         setSessionId(res.sessionId);
+        setReceiver(res.receiver);
         if (res.testCredentials) {
           setTestCreds(res.testCredentials);
           setCardNo(res.testCredentials.cardNo);
@@ -94,7 +97,8 @@ export function SandboxPaymentGatewayModal({
     try {
       const verifyRes = await api.verifySandboxPayment({
         sessionId,
-        otp: otpInput.trim(),
+        // Paying by QR has no OTP step, so the demo code goes along by itself
+        otp: gatewayMode === 'card' ? otpInput.trim() : testCreds.otp,
         cardNo: gatewayMode === 'card' ? cardNo.trim() : undefined,
       });
       await onSuccess(verifyRes.transactionRef);
@@ -110,7 +114,7 @@ export function SandboxPaymentGatewayModal({
       <div className="relative w-full max-w-md rounded-3xl border border-[#E5E7EB] bg-white p-5 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
           <div className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-center text-[10.5px] font-extrabold uppercase tracking-wider text-amber-900">
-            Bản mô phỏng, không chuyển tiền thật
+            Thanh toán demo, không cần chuyển tiền
           </div>
           <button
             type="button"
@@ -167,7 +171,13 @@ export function SandboxPaymentGatewayModal({
         </div>
 
         <div className="flex flex-col items-center rounded-2xl bg-[#F8FAFF] border border-[#DCE5FF] p-4 space-y-3">
-          {gatewayMode === 'qr' ? (
+          {gatewayMode === 'qr' && receiver ? (
+            <>
+              <PaymentQrCard brand="MOMO" text={receiver.qrText} label="Mã QR nhận tiền MoMo" bankName={receiver.bankName}
+                accountName={receiver.accountName} accountNo={receiver.accountNo} />
+              <DemoPaymentNote />
+            </>
+          ) : gatewayMode === 'qr' ? (
             <div className="flex flex-col items-center gap-1.5">
               <PaymentQr text={`FITMATE - MO PHONG ${provider}, KHONG CHUYEN TIEN. ${amount} VND`} label={`Mã QR mô phỏng ${provider}`} />
               <span className="text-[12px] font-semibold text-[#4658CF]">Mã mẫu, không nối tới tài khoản thật</span>
@@ -205,7 +215,7 @@ export function SandboxPaymentGatewayModal({
           )}
 
           {/* OTP Verification Input (123456 succeeds, 000000 simulates failure) */}
-          <div className="w-full space-y-1.5 border-t border-[#E4E7F1] pt-3 text-[12.5px]">
+          {gatewayMode === 'card' && <div className="w-full space-y-1.5 border-t border-[#E4E7F1] pt-3 text-[12.5px]">
             <div className="flex items-center justify-between">
               <label className="font-bold text-[#141722]">Mã OTP</label>
               <span className="text-[11px] text-[#596070]">
@@ -219,12 +229,12 @@ export function SandboxPaymentGatewayModal({
               placeholder="Nhập 123456"
               className="h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-center font-mono text-[15px] font-extrabold tracking-[0.25em] text-[#141722] focus:border-[#2F45C5] focus:outline-none"
             />
-          </div>
+          </div>}
 
           <div className="w-full space-y-1.5 text-[13px] pt-2 border-t border-[#E4E7F1]">
             <div className="flex justify-between">
               <span className="text-[#5A6075]">Đơn vị thụ hưởng:</span>
-              <strong className="text-[#222637]">FITMATE (mô phỏng)</strong>
+              <strong className="text-[#222637]">{gatewayMode === 'qr' && receiver ? receiver.accountName : 'FITMATE (mô phỏng)'}</strong>
             </div>
             <div className="flex justify-between">
               <span className="text-[#5A6075]">Số tiền thanh toán:</span>
@@ -277,7 +287,7 @@ export function SandboxPaymentGatewayModal({
 
         <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#6B7280]">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-          <span>Đơn hàng được tạo sau khi xác nhận mã OTP</span>
+          <span>{gatewayMode === 'card' ? 'Đơn hàng được tạo sau khi xác nhận mã OTP' : 'Đơn hàng được tạo sau khi bạn bấm xác nhận'}</span>
         </p>
       </div>
     </div>

@@ -474,7 +474,7 @@ export function CheckoutPage() {
                   { id: 'COD', label: 'Thanh toán khi nhận hàng', sub: 'Trả tiền khi nhận đơn', logo: null, logoClass: '' },
                   ...(bankTransfer ? [
                     { id: 'VIETQR', label: 'Chuyển khoản VietQR', logo: '/images/payments/vietqr.svg', logoClass: 'h-6',
-                      sub: bankTransfer === 'demo' ? 'Mã mẫu, không chuyển tiền thật' : 'Quét mã bằng ứng dụng ngân hàng' },
+                      sub: bankTransfer === 'demo' ? 'Bản demo, không cần chuyển tiền' : 'Quét mã bằng ứng dụng ngân hàng' },
                   ] : []),
                   ...(sandboxPayments ? [
                     { id: 'SANDBOX_VNPAY', label: 'VNPAY', sub: 'Mô phỏng thẻ và QR, không trừ tiền', logo: '/images/payments/vnpay.svg', logoClass: 'h-7' },

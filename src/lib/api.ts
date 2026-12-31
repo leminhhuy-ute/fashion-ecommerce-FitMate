@@ -345,6 +345,7 @@ export const api = {
       amount: number;
       orderMemo: string;
       expiresAt: number;
+      receiver: { bankName: string; accountNo: string; accountName: string; qrText: string } | null;
       testCredentials: { bank: string; cardNo: string; holder: string; otp: string };
     }>('/api/payments/sandbox/init', { method: 'POST', body: JSON.stringify(payload) }),
   verifySandboxPayment: (payload: { sessionId: string; otp: string; cardNo?: string }) =>

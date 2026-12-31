@@ -4,7 +4,7 @@ Tài liệu cho người cài đặt và chạy FitMate trên máy chủ. Phần
 
 ## Bản đang chạy trên Vercel
 
-Giao diện và API cùng chạy trên **Vercel** (`api/index.mjs` bọc server Express). SQLite nằm trong `/tmp` của Vercel nên dữ liệu có thể bị đặt lại khi Vercel khởi động lại máy chủ. Biến `FITMATE_DEMO_MODE=1` đang bật trên Vercel để giữ tài khoản demo và nút đăng nhập nhanh cho buổi báo cáo; đặt `0` hoặc xóa biến này trước khi bán thật. Biến `FITMATE_SESSION_SECRET` (chuỗi ngẫu nhiên từ 32 ký tự) ký phiên đăng nhập, để mọi máy chủ Vercel đều nhận ra người đã đăng nhập; đổi chuỗi này thì mọi người phải đăng nhập lại.
+Giao diện và API cùng chạy trên **Vercel** (`api/index.mjs` bọc server Express). Khi có hai biến `TURSO_DATABASE_URL` và `TURSO_AUTH_TOKEN`, mọi máy chủ dùng chung một cơ sở dữ liệu trên Turso (SQLite trên mạng), nên tài khoản và đơn hàng không mất. Thiếu hai biến này thì mỗi máy chủ giữ SQLite riêng trong `/tmp` và dữ liệu có thể bị đặt lại. Biến `FITMATE_DEMO_MODE=1` đang bật trên Vercel để giữ tài khoản demo và nút đăng nhập nhanh cho buổi báo cáo; đặt `0` hoặc xóa biến này trước khi bán thật. Biến `FITMATE_SESSION_SECRET` (chuỗi ngẫu nhiên từ 32 ký tự) ký phiên đăng nhập, để mọi máy chủ Vercel đều nhận ra người đã đăng nhập; đổi chuỗi này thì mọi người phải đăng nhập lại.
 
 ## Chuyển backend sang Render
 
@@ -28,6 +28,8 @@ Khi có biến `FITMATE_BACKUP_DIR` (đã đặt sẵn trong `render.yaml`), má
 | VNPAY, ví MoMo | Chỉ ở chế độ demo | Không, chỉ mô phỏng (OTP `123456`) |
 
 **Nhận chuyển khoản thật:** đặt ba biến môi trường trên máy chủ rồi deploy lại. `FITMATE_BANK` là mã ngân hàng (`VCB`, `BIDV`, `CTG`, `AGRIBANK`, `MB`, `TCB`, `ACB`, `VPB`, `TPB`, `STB`) hoặc mã BIN 6 số; `FITMATE_BANK_ACCOUNT_NO` là số tài khoản; `FITMATE_BANK_ACCOUNT_NAME` là tên chủ tài khoản. Đơn chuyển khoản ở trạng thái "Chờ chuyển khoản" cho tới khi nhân viên bấm **Đã nhận được tiền** trong trang làm việc → Đơn hàng.
+
+**Mã QR nhận tiền trên màn demo:** biến `FITMATE_DEMO_QR` chứa mã thật để hiện ở màn chuyển khoản (`VIETQR`) và ví MoMo (`MOMO`), dạng JSON `{"VIETQR":{"bankName":"","accountNo":"","accountName":"","qrText":""},"MOMO":{...}}`, với `qrText` là chuỗi đọc được khi quét mã. Website không kiểm tra tiền về: khách bấm nút là đơn hoàn tất. Không ghi số tài khoản vào mã nguồn vì kho GitHub công khai.
 
 Đặt `FITMATE_DEMO_PAYMENTS=0` để tắt riêng phần mô phỏng khi vẫn giữ chế độ demo.
 

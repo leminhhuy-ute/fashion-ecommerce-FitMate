@@ -56,6 +56,30 @@ export function buildVietQr({ bin, accountNo, amount, memo }) {
   return body + crc16(body);
 }
 
+/**
+ * Real receiving QR codes for the demo screens, from FITMATE_DEMO_QR. They stay out of the public code repository.
+ * JSON: {"VIETQR": {"bankName", "accountNo", "accountName", "qrText"}, "MOMO": {...}}. A bad entry is left out.
+ */
+export function readDemoQr(env = process.env) {
+  if (!env.FITMATE_DEMO_QR) return {};
+  let given = null;
+  try { given = JSON.parse(env.FITMATE_DEMO_QR); } catch {}
+  const usable = {};
+  for (const key of ['VIETQR', 'MOMO']) {
+    const { bankName, accountNo, accountName, qrText } = given?.[key] || {};
+    const text = String(qrText || '');
+    if (!bankName || !accountNo || !accountName || text.length < 20 || crc16(text.slice(0, -4)) !== text.slice(-4)) {
+      if (!given || given[key]) console.warn(`FITMATE_DEMO_QR: mã ${key} không đúng nên dùng mã mẫu.`);
+      continue;
+    }
+    usable[key] = { bankName: String(bankName), accountNo: String(accountNo), accountName: String(accountName), qrText: text };
+  }
+  return usable;
+}
+
+const demoQr = readDemoQr();
+export const demoWalletQr = demoQr.MOMO || null;
+
 /** What the shopper needs to pay a bank-transfer order. Banks drop punctuation, so the memo is letters and digits only. */
 export function transferDetails(order) {
   const memo = String(order.id).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
@@ -66,6 +90,7 @@ export function transferDetails(order) {
       accountName: bankAccount.accountName, qrText: buildVietQr({ ...bankAccount, amount, memo }),
     };
   }
+  if (demoQr.VIETQR) return { mode: 'demo', amount, memo, ...demoQr.VIETQR };
   return {
     mode: 'demo', amount, memo, bankName: null, accountNo: null, accountName: null,
     qrText: `FITMATE - MA QR MAU, KHONG CHUYEN TIEN. Don ${order.id}: ${amount} VND`,

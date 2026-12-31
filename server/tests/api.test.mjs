@@ -27,7 +27,7 @@ await new Promise((resolve) => geocoder.listen(0, '127.0.0.1', resolve));
 process.env.FITMATE_GEOCODER_URL = `http://127.0.0.1:${geocoder.address().port}`;
 
 const { app } = await import('../index.mjs');
-const { buildVietQr, crc16, readBankAccount } = await import('../services/payments.mjs');
+const { buildVietQr, crc16, readBankAccount, readDemoQr } = await import('../services/payments.mjs');
 const { getRawSqliteConnection, invalidateDbCache, loadDb, saveDb } = await import('../data/store.mjs');
 const { buildTryOnParts } = await import('../ai/geminiTryOn.mjs');
 const { figuresAreGrounded } = await import('../ai/salesChatbot.mjs');
@@ -1676,6 +1676,14 @@ test('VietQR text follows the Napas layout, ends with a valid checksum, and bad 
   assert.equal(readBankAccount({}), null);
   assert.equal(readBankAccount({ ...env, FITMATE_BANK: 'khong-co' }), null);
   assert.equal(readBankAccount({ ...env, FITMATE_BANK_ACCOUNT_NO: '' }), null);
+});
+
+test('A demo QR is used only when it is complete and its checksum is right', () => {
+  const qrText = buildVietQr({ bin: '970436', accountNo: '0123456789', amount: 1000, memo: 'THU' });
+  const entry = { bankName: 'Vietcombank', accountNo: '0123456789', accountName: 'NGUYEN VAN A', qrText };
+  assert.deepEqual(readDemoQr({}), {});
+  assert.deepEqual(readDemoQr({ FITMATE_DEMO_QR: '{sai' }), {});
+  assert.deepEqual(readDemoQr({ FITMATE_DEMO_QR: JSON.stringify({ VIETQR: entry, MOMO: { ...entry, qrText: qrText + '0' } }) }), { VIETQR: entry });
 });
 
 test('Bank transfer order waits for payment, stays private, and only staff or the demo button can mark it paid', async () => {

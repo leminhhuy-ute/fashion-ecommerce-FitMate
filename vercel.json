@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "server/**",
+      "includeFiles": "{server/**,node_modules/libsql/**,node_modules/@libsql/linux-x64-gnu/**,node_modules/@neon-rs/load/**,node_modules/detect-libc/**}",
       "excludeFiles": "{public/**,dist/**,server/data/fitmate.db*,server/tests/**}",
       "maxDuration": 60
     }

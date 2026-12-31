@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { RemoteSqlite } from './remoteSqlite.mjs';
 import { fileURLToPath } from 'node:url';
 import {
   INITIAL_PRODUCTS,
@@ -21,16 +22,23 @@ const SQLITE_PATH = process.env.FITMATE_DB_PATH
   ? path.join(os.tmpdir(), 'fitmate.db')
   : path.join(__dirname, 'fitmate.db');
 
+// One database for every server. On Vercel each running copy has its own /tmp, so without this a new account or order
+// is unknown to the other copies.
+const SHARED_URL = process.env.FITMATE_DB_PATH ? '' : String(process.env.TURSO_DATABASE_URL || '').trim();
+const STORAGE_NAME = SHARED_URL ? 'Turso' : SQLITE_PATH;
+
 let sqliteConn = null;
 
 function getSqlite() {
   if (sqliteConn) return sqliteConn;
-  const conn = new DatabaseSync(SQLITE_PATH);
+  const conn = SHARED_URL ? new RemoteSqlite(SHARED_URL, process.env.TURSO_AUTH_TOKEN) : new DatabaseSync(SQLITE_PATH);
   try {
-    // First, so that a second process starting at the same moment waits instead of failing
-    conn.exec('PRAGMA busy_timeout = 5000;');
-    conn.exec('PRAGMA journal_mode = WAL;');
-    conn.exec('PRAGMA synchronous = NORMAL;');
+    if (!SHARED_URL) {
+      // First, so that a second process starting at the same moment waits instead of failing
+      conn.exec('PRAGMA busy_timeout = 5000;');
+      conn.exec('PRAGMA journal_mode = WAL;');
+      conn.exec('PRAGMA synchronous = NORMAL;');
+    }
     conn.exec('BEGIN IMMEDIATE;');
     prepareSchema(conn);
     conn.exec('COMMIT;');
@@ -552,14 +560,14 @@ export function getStorageInfo() {
   const conn = getSqlite();
   let sizeKb = 0;
   try {
-    if (fs.existsSync(SQLITE_PATH)) {
+    if (!SHARED_URL && fs.existsSync(SQLITE_PATH)) {
       sizeKb = Math.round((fs.statSync(SQLITE_PATH).size / 1024) * 10) / 10;
     }
   } catch {}
   const cnt = (tbl) => Number(conn.prepare(`SELECT COUNT(*) AS cnt FROM ${tbl}`).get()?.cnt || 0);
   return {
-    engine: 'SQLite 3 (Normalized · WAL · ACID)',
-    file: path.basename(SQLITE_PATH),
+    engine: SHARED_URL ? 'SQLite trên Turso (dùng chung)' : 'SQLite 3 (Normalized · WAL · ACID)',
+    file: SHARED_URL ? 'Turso' : path.basename(SQLITE_PATH),
     sizeKb,
     ledgerEntries: cnt('inventory_ledger'),
     tables: {
@@ -1641,7 +1649,7 @@ function hydrateFromRelationalTables(conn) {
 /** The stored data exists but cannot be read. Nothing may be written until it is repaired or restored. */
 export class StorageUnavailableError extends Error {
   constructor(cause) {
-    super(`FitMate cannot read its database (${SQLITE_PATH}). Nothing was overwritten; repair the row or restore a backup. ${cause.message}`, { cause });
+    super(`FitMate cannot read its database (${STORAGE_NAME}). Nothing was overwritten; repair the row or restore a backup. ${cause.message}`, { cause });
     this.name = 'StorageUnavailableError';
     this.status = 503;
     this.code = 'STORAGE_UNAVAILABLE';
@@ -2021,27 +2029,31 @@ export function saveDb(db, storefrontEvent) {
 
     const rows = serializeRows(db);
     let changed = false;
-    for (const [group, { put, remove }] of Object.entries(writers)) {
-      const before = baseline.rows[group];
-      const after = rows[group];
-      for (const key of before.keys()) {
-        if (after.has(key)) continue;
-        remove(conn, key);
-        changed = true;
+    const writeChanges = () => {
+      for (const [group, { put, remove }] of Object.entries(writers)) {
+        const before = baseline.rows[group];
+        const after = rows[group];
+        for (const key of before.keys()) {
+          if (after.has(key)) continue;
+          remove(conn, key);
+          changed = true;
+        }
+        for (const [key, text] of after) {
+          const beforeText = before.get(key);
+          if (text === beforeText) continue;
+          const latestText = latestRows ? latestRows[group].get(key) : beforeText;
+          // Someone else deleted this row meanwhile: keep it deleted
+          if (beforeText !== undefined && latestText === undefined) continue;
+          const latest = latestText === undefined ? undefined : JSON.parse(latestText);
+          const value = latestText === beforeText ? JSON.parse(text)
+            : mergeChange(beforeText === undefined ? undefined : JSON.parse(beforeText), JSON.parse(text), latest);
+          put(conn, key, value, latest, now);
+          changed = true;
+        }
       }
-      for (const [key, text] of after) {
-        const beforeText = before.get(key);
-        if (text === beforeText) continue;
-        const latestText = latestRows ? latestRows[group].get(key) : beforeText;
-        // Someone else deleted this row meanwhile: keep it deleted
-        if (beforeText !== undefined && latestText === undefined) continue;
-        const latest = latestText === undefined ? undefined : JSON.parse(latestText);
-        const value = latestText === beforeText ? JSON.parse(text)
-          : mergeChange(beforeText === undefined ? undefined : JSON.parse(beforeText), JSON.parse(text), latest);
-        put(conn, key, value, latest, now);
-        changed = true;
-      }
-    }
+    };
+    if (conn.batchWrites) conn.batchWrites(writeChanges);
+    else writeChanges();
     if (changed) conn.exec('UPDATE db_revision SET rev = rev + 1 WHERE id = 1;');
     if (storefrontEvent) recordStorefrontEvent(storefrontEvent);
 

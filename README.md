@@ -102,6 +102,8 @@ Các biến dành cho máy chủ:
 | `FITMATE_ADMIN_PASSWORD`, `FITMATE_STAFF_PASSWORD` | Mật khẩu quản trị và nhân viên khi tạo cơ sở dữ liệu lần đầu |
 | `FITMATE_SITE_URL` | Địa chỉ website, dùng cho link trong email |
 | `FITMATE_DB_PATH`, `FITMATE_BACKUP_DIR` | Nơi lưu cơ sở dữ liệu và bản sao lưu |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Cơ sở dữ liệu dùng chung trên Turso. Để trống thì dùng tệp SQLite trên máy |
+| `FITMATE_DEMO_QR` | Mã QR nhận tiền hiện trên màn thanh toán demo, xem `docs/VAN-HANH.md` |
 | `FITMATE_BANK`, `FITMATE_BANK_ACCOUNT_NO`, `FITMATE_BANK_ACCOUNT_NAME` | Tài khoản nhận chuyển khoản VietQR |
 
 Hướng dẫn chi tiết về Vercel, Render, thanh toán, email và sao lưu nằm trong [docs/VAN-HANH.md](docs/VAN-HANH.md).

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { api, formatVnd, type TransferDetails } from '../../lib/api';
 import type { Order } from '../../types';
-import { PaymentQr } from './PaymentQr';
+import { DemoPaymentNote, PaymentQr, PaymentQrCard } from './PaymentQr';
 
 export { isAwaitingTransfer } from '../../lib/payments';
 
@@ -42,10 +42,10 @@ export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelPr
     setBusy(true);
     try {
       const res = await api.simulateTransfer(order.id, phone);
-      notify('Đã mô phỏng nhận tiền cho đơn này.');
+      notify('Đã hoàn tất thanh toán cho đơn này.');
       await onPaid(res.order);
     } catch (err: any) {
-      notify(err.message || 'Không mô phỏng được giao dịch.', 'warning');
+      notify(err.message || 'Không hoàn tất được thanh toán.', 'warning');
     } finally {
       setBusy(false);
     }
@@ -55,8 +55,9 @@ export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelPr
   if (!transfer) return <p role="status" className="rounded-xl border border-[#C5D5FF] bg-white p-4 text-sm">Đang tạo mã QR…</p>;
 
   const demo = transfer.mode === 'demo';
+  const realAccount = Boolean(transfer.accountNo);
   const rows: Array<{ label: string; value: string; copyValue?: string }> = [
-    ...(demo ? [] : [
+    ...(!realAccount ? [] : [
       { label: 'Ngân hàng', value: transfer.bankName || '' },
       { label: 'Số tài khoản', value: transfer.accountNo || '', copyValue: transfer.accountNo || '' },
       { label: 'Chủ tài khoản', value: transfer.accountName || '' },
@@ -68,14 +69,19 @@ export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelPr
   return (
     <section aria-label={`Chuyển khoản cho đơn ${order.id}`}
       className="flex flex-col items-center gap-5 rounded-xl border border-[#C5D5FF] bg-white p-4 sm:flex-row sm:items-start sm:p-5">
-      <PaymentQr text={transfer.qrText} label={demo ? 'Mã QR mẫu, không chuyển tiền' : `Mã VietQR cho đơn ${order.id}`} />
+      {realAccount
+        ? <PaymentQrCard brand="VIETCOMBANK" text={transfer.qrText} label={`Mã VietQR cho đơn ${order.id}`}
+            bankName={transfer.bankName!} accountName={transfer.accountName!} accountNo={transfer.accountNo!} />
+        : <PaymentQr text={transfer.qrText} label={demo ? 'Mã QR mẫu, không chuyển tiền' : `Mã VietQR cho đơn ${order.id}`} />}
       <div className="w-full min-w-0 flex-1 space-y-3">
         <div>
           <h3 className="font-heading text-[17px] font-extrabold text-[#222637]">
-            {demo ? 'Mã QR mẫu cho bản demo' : 'Quét mã để chuyển khoản'}
+            {demo && !realAccount ? 'Mã QR mẫu cho bản demo' : 'Quét mã để chuyển khoản'}
           </h3>
           <p className="mt-0.5 text-[13.5px] text-[#596070]">
-            {demo
+            {demo && realAccount
+              ? 'Mở ứng dụng ngân hàng, quét mã rồi nhập số tiền và nội dung bên dưới. Xong thì bấm nút để hoàn tất đơn.'
+              : demo
               ? 'Mã này không nối tới tài khoản ngân hàng nào. Bấm nút bên dưới để mô phỏng việc cửa hàng nhận được tiền.'
               : 'Mở ứng dụng ngân hàng và quét mã, số tiền và nội dung đã được điền sẵn. FitMate xác nhận sau khi kiểm tra tài khoản, rồi mới đóng gói.'}
           </p>
@@ -97,9 +103,10 @@ export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelPr
             </div>
           ))}
         </dl>
+        {demo && realAccount && <DemoPaymentNote />}
         {demo && (
           <button type="button" onClick={simulate} disabled={busy} className="btn-primary cursor-pointer px-5 text-[14px]">
-            {busy ? 'Đang xử lý…' : 'Mô phỏng đã nhận tiền'}
+            {busy ? 'Đang xử lý…' : realAccount ? 'Tôi đã chuyển khoản' : 'Mô phỏng đã nhận tiền'}
           </button>
         )}
       </div>

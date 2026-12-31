@@ -43,7 +43,7 @@ import { resolveDelivery, innerWardFromText, findWard, HCM_PROVINCE_CODE } from 
 import { parseVnPhone } from './services/phone.mjs';
 import { DEMO_MODE } from './services/runtime.mjs';
 import { readSignedToken, revokeSignedToken, signedToken } from './services/signedSession.mjs';
-import { bankTransfer, demoPayments, isCashOnDelivery, transferDetails } from './services/payments.mjs';
+import { bankTransfer, demoPayments, demoWalletQr, isCashOnDelivery, transferDetails } from './services/payments.mjs';
 import { startBackups } from './services/backup.mjs';
 import {
   CLICK_DAYS, activePartner, affiliateProgram, affiliateTodo, cleanSubId, commissionStatus, findPartner, joinProgram, orderCommission,
@@ -1809,6 +1809,7 @@ app.post('/api/payments/sandbox/init', (req, res) => {
     amount: db.sandboxPayments[sessionId].amount,
     orderMemo: db.sandboxPayments[sessionId].orderMemo,
     expiresAt,
+    receiver: cleanProvider === 'MOMO' ? demoWalletQr : null,
     testCredentials: {
       bank: cleanProvider === 'MOMO' ? 'Ví MoMo Test Sandbox' : 'NCB Sandbox Bank',
       cardNo: cleanProvider === 'MOMO' ? '0908662418' : '9704198526191432198',
