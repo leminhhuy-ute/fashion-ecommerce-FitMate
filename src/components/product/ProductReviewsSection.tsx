@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { CheckCircle2, ImagePlus, MessageSquarePlus, Star, X } from 'lucide-react';
 import { api, formatDateVi } from '../../lib/api';
 import type { Product, ProductReview, User, UserProfile } from '../../types';
@@ -48,7 +49,15 @@ export function ProductReviewsSection({
 }: ProductReviewsSectionProps) {
   const [reviewFilter, setReviewFilter] = useState<'all' | '5' | '4' | 'perfect' | 'loose' | 'tight' | 'photos' | 'similar'>('all');
   const [reviewSizeFilter, setReviewSizeFilter] = useState<string>('all');
+  // The "Viết đánh giá" link on a delivered order opens the form straight away
+  const { hash } = useLocation();
+  const section = useRef<HTMLElement>(null);
   const [showReviewForm, setShowReviewForm] = useState(false);
+  useEffect(() => {
+    if (hash !== '#viet-danh-gia' || !user) return;
+    setShowReviewForm(true);
+    section.current?.scrollIntoView();
+  }, [hash, user?.id, product.id]);
   // "Similar to me" only means something once we know the shopper's own height and weight
   const knowsMySize = Boolean(heightCm && weightKg);
   const isFitTwin = (r: ProductReview) =>
@@ -75,7 +84,7 @@ export function ProductReviewsSection({
   );
 
   return (
-    <section id="reviews" className="mt-12 rounded-3xl border border-[#E5E7EB] bg-white p-6 sm:p-8 space-y-6">
+    <section ref={section} id="reviews" className="mt-12 rounded-3xl border border-[#E5E7EB] bg-white p-6 sm:p-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div>
           <h2 className="font-heading text-[22px] font-extrabold text-[#141722] sm:text-[26px]">
@@ -238,8 +247,8 @@ export function ProductReviewsSection({
               />
             </div>
             <div>
-              <label className="text-[12.5px] font-semibold text-[#222637]">{vi ? 'Mức hài lòng' : 'Rating'}</label>
-              <select
+              <label htmlFor="rev-rating" className="text-[12.5px] font-semibold text-[#222637]">{vi ? 'Mức hài lòng' : 'Rating'}</label>
+              <select id="rev-rating"
                 value={revRating}
                 onChange={(e) => setRevRating(Number(e.target.value))}
                 className="mt-1 h-10 w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[14px]"
@@ -252,8 +261,8 @@ export function ProductReviewsSection({
               </select>
             </div>
             <div>
-              <label className="text-[12.5px] font-semibold text-[#222637]">{vi ? 'Cảm nhận độ vừa' : 'Fit feel'}</label>
-              <select
+              <label htmlFor="rev-fit" className="text-[12.5px] font-semibold text-[#222637]">{vi ? 'Cảm nhận độ vừa' : 'Fit feel'}</label>
+              <select id="rev-fit"
                 value={revFit}
                 onChange={(e) => setRevFit(e.target.value as any)}
                 className="mt-1 h-10 w-full rounded-xl border border-[#D5DCF0] bg-white px-3 text-[14px]"

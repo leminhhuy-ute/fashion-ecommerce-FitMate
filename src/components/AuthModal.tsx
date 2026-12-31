@@ -47,7 +47,7 @@ export function AuthModal() {
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPass, setRegPass] = useState('');
-  const [acceptPrivacy, setAcceptPrivacy] = useState(true);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
 
   useEffect(() => {
     if (authModalOpen) {
@@ -78,6 +78,10 @@ export function AuthModal() {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!acceptPrivacy) {
+      setError('Bạn hãy đọc và đánh dấu đồng ý với chính sách bảo mật và điều khoản để tạo tài khoản.');
+      return;
+    }
     setInfoMsg(null);
     setSubmitting(true);
     try {

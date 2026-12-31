@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Printer } from 'lucide-react';
 import { formatDateVi, formatVnd } from '../../lib/api';
+import { linesToShip } from '../../lib/payments';
 import type { Order } from '../../types';
 import { Button, Modal } from './adminUi';
 
@@ -35,7 +36,7 @@ function Slip({ order }: { order: Order }) {
       <table className="w-full text-left">
         <thead><tr className="border-b border-[#141722]"><th className="py-1.5 pr-2">Sản phẩm</th><th className="px-2">Size, màu</th><th className="px-2 text-right">SL</th></tr></thead>
         <tbody>
-          {order.items.map((item, index) => (
+          {linesToShip(order).map(({ item }, index) => (
             <tr key={index} className="border-b border-[#D9DDE6]">
               <td className="py-2 pr-2">{item.name}<span className="block text-[13px] text-[#414757]">{item.sku}</span></td>
               <td className="px-2 font-semibold">{item.size}, {item.color}</td>

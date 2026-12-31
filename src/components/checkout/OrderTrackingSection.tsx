@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Check,
   CheckCircle2,
@@ -14,16 +15,17 @@ import {
 } from 'lucide-react';
 import { api, formatDateVi, formatVnd } from '../../lib/api';
 import { printFitMateInvoice } from '../../lib/invoicePrint';
-import { paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
+import { isExchangeShipment, paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
+import { useApp } from '../../context/AppContext';
 import { BankTransferPanel, isAwaitingTransfer } from './BankTransferPanel';
-import type { Order, User } from '../../types';
+import type { Order, Product, User } from '../../types';
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
   confirmed: { label: 'Đã xác nhận', color: 'text-amber-800 bg-amber-50 border-amber-200' },
   packing: { label: 'Đang đóng gói', color: 'text-[#141722] bg-[#F3F4F6] border-[#D1D5DB]' },
   shipping: { label: 'Đang giao hàng', color: 'text-sky-800 bg-sky-50 border-sky-200' },
   delivered: { label: 'Đã giao hoàn tất', color: 'text-emerald-800 bg-emerald-50 border-emerald-200' },
-  returned: { label: 'Đổi / Trả 15 ngày', color: 'text-amber-900 bg-amber-50 border-amber-300' },
+  returned: { label: 'Đã trả hàng', color: 'text-amber-900 bg-amber-50 border-amber-300' },
   cancelled: { label: 'Đã hủy đơn', color: 'text-red-700 bg-red-50 border-red-200' },
 };
 
@@ -32,7 +34,124 @@ const EXCHANGE_WINDOW_MS = 15 * 24 * 60 * 60 * 1000;
 /** Same rule as the server: only a delivered order, within 15 days of ordering, with no request still open. */
 function canExchange(order: Order) {
   return order.status === 'delivered' && order.exchangeRequest?.status !== 'pending' &&
-    Date.now() - new Date(order.createdAt).getTime() <= EXCHANGE_WINDOW_MS;
+    Date.now() - new Date(order.createdAt).getTime() <= EXCHANGE_WINDOW_MS && order.items.some((item) => !item.returned);
+}
+
+/** Before packing the shopper can still cancel or change the address. An exchange parcel was already delivered once. */
+const canChange = (order: Order) => order.status === 'confirmed' && !isExchangeShipment(order);
+
+const TOO_SMALL = 'Mặc hơi chật';
+const TOO_BIG = 'Mặc hơi rộng';
+const EXCHANGE_REASONS = [TOO_SMALL, TOO_BIG, 'Shop giao nhầm size'];
+const RETURN_REASONS = ['Không còn nhu cầu, hàng còn nguyên tem mác', 'Hàng lỗi hoặc rách', 'Shop giao nhầm mẫu', 'Màu hoặc chất vải khác hình'];
+
+function exchangeSizes(item: Order['items'][number], products: Product[]) {
+  const product = products.find((entry) => entry.id === item.productId);
+  const option = product?.colorOptions?.find((entry) => (item.colorSlug ? entry.slug === item.colorSlug : entry.label === item.color));
+  return (option?.variants?.length ? option.variants : product?.variants) || [];
+}
+
+/** The next size up or down from the one bought, skipping sizes that are sold out. */
+function suggestedSize(item: Order['items'][number], products: Product[], reason: string) {
+  const sizes = exchangeSizes(item, products);
+  const at = sizes.findIndex((variant) => variant.size === item.size);
+  const up = sizes.slice(at + 1).find((variant) => variant.stock >= item.quantity)?.size;
+  const down = sizes.slice(0, Math.max(0, at)).reverse().find((variant) => variant.stock >= item.quantity)?.size;
+  return (reason === TOO_BIG ? down || up : up || down) || '';
+}
+
+function ExchangeForm({ order, products, busy, onSend, onClose }: {
+  order: Order;
+  products: Product[];
+  busy: boolean;
+  onSend: (payload: { reason: string; targetSize: string; itemIndex: number; refundAccount?: string }) => void;
+  onClose: () => void;
+}) {
+  const lines = order.items.map((item, index) => ({ item, index })).filter(({ item }) => !item.returned);
+  const [itemIndex, setItemIndex] = useState(lines[0]?.index ?? 0);
+  const [kind, setKind] = useState<'exchange' | 'return'>('exchange');
+  const [reason, setReason] = useState(EXCHANGE_REASONS[0]);
+  const [picked, setPicked] = useState('');
+  const [refundAccount, setRefundAccount] = useState('');
+  const [error, setError] = useState('');
+  const item = order.items[itemIndex];
+  const sizes = exchangeSizes(item, products).filter((variant) => variant.size !== item.size);
+  const targetSize = picked || suggestedSize(item, products, reason);
+  const chooseKind = (next: 'exchange' | 'return') => {
+    setKind(next);
+    setReason(next === 'exchange' ? EXCHANGE_REASONS[0] : RETURN_REASONS[0]);
+    setError('');
+  };
+  const field = 'mt-1 h-11 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[14px]';
+  return (
+    <form className="space-y-3" onSubmit={(event) => {
+      event.preventDefault();
+      if (kind === 'exchange' && !targetSize) { setError('Các size khác đang hết hàng. Bạn có thể chọn trả hàng.'); return; }
+      if (kind === 'return' && refundAccount.trim().length < 8) { setError('Hãy nhập ngân hàng, số tài khoản và tên chủ tài khoản để shop hoàn tiền.'); return; }
+      onSend({ reason, itemIndex, targetSize: kind === 'exchange' ? targetSize : '', ...(kind === 'return' ? { refundAccount: refundAccount.trim() } : {}) });
+    }}>
+      <div role="group" aria-label="Bạn muốn" className="flex gap-2">
+        {([['exchange', 'Đổi size'], ['return', 'Trả hàng, hoàn tiền']] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={kind === key} onClick={() => chooseKind(key)}
+            className="min-h-11 rounded-xl border border-[#D1D5DB] bg-white px-4 text-[14px] font-semibold text-[#141722] cursor-pointer aria-pressed:border-[#2F45C5] aria-pressed:bg-[#EEF3FF] aria-pressed:text-[#2F45C5]">{label}</button>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {lines.length > 1 && (
+          <label className="text-[13px] font-bold text-[#141722] sm:col-span-2">Sản phẩm
+            <select value={itemIndex} onChange={(event) => { setItemIndex(Number(event.target.value)); setPicked(''); }} className={field}>
+              {lines.map(({ item: line, index }) => (
+                <option key={index} value={index}>{line.name} · {line.color ? `${line.color} · ` : ''}Size {line.size} × {line.quantity}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="text-[13px] font-bold text-[#141722]">Lý do
+          <select value={reason} onChange={(event) => { setReason(event.target.value); setPicked(''); }} className={field}>
+            {(kind === 'exchange' ? EXCHANGE_REASONS : RETURN_REASONS).map((entry) => <option key={entry}>{entry}</option>)}
+          </select>
+        </label>
+        {kind === 'exchange' ? (
+          <label className="text-[13px] font-bold text-[#141722]">Đổi từ size {item.size} sang
+            <select value={targetSize} onChange={(event) => setPicked(event.target.value)} className={field}>
+              {!targetSize && <option value="">Không còn size khác</option>}
+              {sizes.map((variant) => (
+                <option key={variant.size} value={variant.size} disabled={variant.stock < item.quantity}>Size {variant.size}{variant.stock < item.quantity ? ' (hết hàng)' : ''}</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label className="text-[13px] font-bold text-[#141722]">Tài khoản nhận tiền hoàn
+            <input value={refundAccount} onChange={(event) => { setRefundAccount(event.target.value); setError(''); }} maxLength={120} autoComplete="off"
+              placeholder="Ngân hàng, số tài khoản, tên chủ" className={field} />
+          </label>
+        )}
+      </div>
+      {error && <p role="alert" className="text-[13.5px] font-medium text-red-700">{error}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy} className="btn-primary h-11 px-5 text-[13.5px] cursor-pointer">{busy ? 'Đang gửi...' : 'Gửi yêu cầu'}</button>
+        <button type="button" onClick={onClose} className="h-11 rounded-xl border border-[#D1D5DB] bg-white px-4 text-[13.5px] font-semibold text-[#596070] cursor-pointer">Đóng</button>
+      </div>
+    </form>
+  );
+}
+
+function ExchangeNote({ order }: { order: Order }) {
+  const request = order.exchangeRequest!;
+  const wish = request.targetSize ? `đổi sang size ${request.targetSize}` : 'trả hàng';
+  const look = request.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+    : request.status === 'rejected' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50/70 text-amber-950';
+  return (
+    <div className={`rounded-xl border px-3.5 py-2.5 text-[13.5px] ${look}`}>
+      <strong>
+        {request.status === 'approved' ? `Shop đã đồng ý cho bạn ${wish}.` : request.status === 'rejected' ? `Yêu cầu ${wish} không được duyệt.` : `Đang chờ shop duyệt yêu cầu ${wish}.`}
+      </strong>{' '}
+      {request.status === 'approved' && isExchangeShipment(order) ? 'Shop đang gửi size mới, bạn đưa lại size cũ cho shipper khi nhận hàng.'
+        : request.status === 'approved' || request.status === 'rejected' ? request.staffNote : `Lý do: ${request.reason}.`}
+      {Boolean(order.refundDue) && ` Bạn sẽ được hoàn ${formatVnd(order.refundDue!)}.`}
+      {!order.refundDue && Boolean(order.refundedAmount) && ` Đã hoàn ${formatVnd(order.refundedAmount!)}.`}
+    </div>
+  );
 }
 
 function OrderTrackingStepper({ status }: { status: string; deliveryMethod?: string }) {
@@ -40,7 +159,7 @@ function OrderTrackingStepper({ status }: { status: string; deliveryMethod?: str
     return (
       <div className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-[12.5px] font-medium text-red-800">
         <X className="h-4 w-4 shrink-0 text-red-600" />
-        <span>Đơn hàng <strong>đã được hủy theo yêu cầu</strong> — Tồn kho sản phẩm đã được hoàn lại tự động.</span>
+        <span>Đơn hàng <strong>đã được hủy</strong>. Điểm và mã giảm giá đã dùng được hoàn lại.</span>
       </div>
     );
   }
@@ -49,7 +168,7 @@ function OrderTrackingStepper({ status }: { status: string; deliveryMethod?: str
     return (
       <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[12.5px] font-medium text-amber-950">
         <RotateCcw className="h-4 w-4 shrink-0 text-amber-700" />
-        <span>Đơn hàng đang trong quy trình <strong>Đổi size / Trả hàng tận nơi 15 ngày</strong> — Shipper sẽ thu hồi &amp; giao size mới tận nhà.</span>
+        <span>Đơn hàng <strong>đã được trả lại</strong> cho shop.</span>
       </div>
     );
   }
@@ -136,6 +255,8 @@ interface OrderTrackingSectionProps {
     createdAt: string;
   } | null;
   onClearExternalEmailPreview?: () => void;
+  /** Right after ordering: show that order alone, without the lookup form */
+  onlyPlacedOrder?: boolean;
 }
 
 export function OrderTrackingSection({
@@ -150,7 +271,9 @@ export function OrderTrackingSection({
   notify,
   externalEmailPreview,
   onClearExternalEmailPreview,
+  onlyPlacedOrder = false,
 }: OrderTrackingSectionProps) {
+  const { products } = useApp();
   const [orderLookup, setOrderLookup] = useState('');
   const [lookupPhone, setLookupPhone] = useState('');
   const [guestLookupOrders, setGuestLookupOrders] = useState<Order[]>([]);
@@ -175,8 +298,6 @@ export function OrderTrackingSection({
     mode: 'cancel' | 'exchange' | 'update_address';
   } | null>(null);
   const [actionReason, setActionReason] = useState<string>('Đặt nhầm size, muốn đặt lại');
-  const [actionTargetSize, setActionTargetSize] = useState<string>('L');
-  const [actionItemIndex, setActionItemIndex] = useState<number>(0);
   const [actionNewAddr, setActionNewAddr] = useState<string>('');
   const [actionBusy, setActionBusy] = useState(false);
 
@@ -220,7 +341,7 @@ export function OrderTrackingSection({
   return (
     <>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {!onlyPlacedOrder && <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 font-heading text-[22px] font-extrabold text-[#222637]">
               <Package className="h-5 w-5 text-[#4658CF]" />
@@ -285,7 +406,7 @@ export function OrderTrackingSection({
               </button>
             </form>
           )}
-        </div>
+        </div>}
 
         {lookupError && !user && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] font-medium text-amber-950">
@@ -294,7 +415,7 @@ export function OrderTrackingSection({
         )}
 
         <div className="space-y-4">
-          {(user
+          {(onlyPlacedOrder ? (placedOrder ? [placedOrder] : []) : user
             ? orders.filter((ord) => {
                 const q = orderLookup.trim().toLowerCase();
                 if (!q) return true;
@@ -313,7 +434,7 @@ export function OrderTrackingSection({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-heading text-[15.5px] font-extrabold text-[#222637]">{ord.id}</span>
                       <span className={`rounded-lg border px-2.5 py-0.5 text-[12px] font-semibold ${st.color}`}>
-                        {st.label}
+                        {isExchangeShipment(ord) ? 'Đang gửi size đổi' : st.label}
                       </span>
                       {ord.shippingSpeed === 'express_2h' && (
                         <span className="rounded-lg bg-[#EEF3FF] px-2.5 py-0.5 text-[11.5px] font-bold text-[#4658CF]">
@@ -386,39 +507,33 @@ export function OrderTrackingSection({
                       <div>
                         <p className="font-semibold text-[#222637]">{it.name}</p>
                         <p className="text-[12px] text-[#5A6075]">
-                          Size {it.size} × {it.quantity} · {formatVnd(it.price)}
+                          Size {it.size} × {it.quantity} · {formatVnd(it.price)}{it.returned ? ' · Đã trả lại' : ''}
                         </p>
+                        {ord.status === 'delivered' && user?.id && ord.userId === user.id && !it.returned && (
+                          <Link to={`/product/${it.productId}#viet-danh-gia`} className="inline-flex min-h-8 items-center text-[13px] font-semibold text-[#2F45C5] hover:underline">Viết đánh giá</Link>
+                        )}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                {/* Customer Note / Exchange Request Display */}
-                {(ord.exchangeRequest || ord.customerNote) && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[12.5px] text-amber-950">
-                    {ord.exchangeRequest ? (
-                      <span>
-                        <strong>Đã ghi nhận yêu cầu Đổi/Trả 15 ngày:</strong> {ord.exchangeRequest.reason}
-                        {ord.exchangeRequest.targetSize ? ` · Đổi sang Size ${ord.exchangeRequest.targetSize}` : ''}
-                      </span>
-                    ) : (
-                      <span>
-                        <strong>Ghi chú đơn hàng:</strong> {ord.customerNote}
-                      </span>
-                    )}
+                {ord.exchangeRequest && <ExchangeNote order={ord} />}
+                {ord.customerNote && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[13.5px] text-amber-950">
+                    <strong>{ord.status === 'cancelled' ? 'Lý do hủy:' : 'Ghi chú đơn hàng:'}</strong> {ord.customerNote}
                   </div>
                 )}
 
                 {/* Self-Service Customer Order Actions (Cancel / Address Change / 15-Day Size Exchange) */}
-                {(ord.status === 'confirmed' || canExchange(ord)) && (
+                {(canChange(ord) || canExchange(ord)) && (
                   <div className="space-y-3 border-t border-[#EAECF0] pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[12px] font-semibold text-[#596070]">
-                        Thao tác nhanh cho khách hàng:
+                        Bạn có thể:
                       </span>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {ord.status === 'confirmed' && (
+                        {canChange(ord) && (
                           <>
                             <button
                               type="button"
@@ -433,7 +548,7 @@ export function OrderTrackingSection({
                               }}
                               className="rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-[12px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
                             >
-                              Đổi địa chỉ / Ghi chú
+                              Đổi địa chỉ
                             </button>
 
                             <button
@@ -462,13 +577,11 @@ export function OrderTrackingSection({
                                 ? null
                                 : { id: ord.id, mode: 'exchange' }
                             );
-                            setActionReason('Mặc hơi chật, đăng ký đổi lên 1 size');
-                            setActionTargetSize('L');
                           }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-[#FAFAFB] px-3 py-1.5 text-[12px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          <span>Đổi size / Trả hàng 15 ngày</span>
+                          <span>Đổi size hoặc trả hàng</span>
                         </button>
                         )}
                       </div>
@@ -582,97 +695,29 @@ export function OrderTrackingSection({
                         )}
 
                         {activeActionOrder.mode === 'exchange' && (
-                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4 items-end">
-                            {(ord.items || []).length > 1 && (
-                              <div className="sm:col-span-4">
-                                <label className="text-[12px] font-bold text-[#141722]">Sản phẩm cần đổi / trả</label>
-                                <select
-                                  value={actionItemIndex}
-                                  onChange={(e) => setActionItemIndex(Number(e.target.value))}
-                                  className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                                >
-                                  {ord.items.map((it, i) => (
-                                    <option key={`${it.productId}-${it.size}-${i}`} value={i}>
-                                      {it.name} · {it.color ? `${it.color} · ` : ''}Size {it.size} × {it.quantity}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            )}
-                            <div className="sm:col-span-2">
-                              <label className="text-[12px] font-bold text-[#141722]">Lý do đổi / trả 15 ngày</label>
-                              <select
-                                value={actionReason}
-                                onChange={(e) => setActionReason(e.target.value)}
-                                className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                              >
-                                <option value="Mặc hơi chật, đăng ký đổi lên 1 size">Mặc hơi chật — Đổi lên 1 size</option>
-                                <option value="Mặc hơi rộng, đăng ký đổi xuống 1 size">Mặc hơi rộng — Đổi xuống 1 size</option>
-                                <option value="Đổi màu sắc khác (giao tận nơi 15 ngày)">Đổi màu khác (giao tận nơi)</option>
-                                <option value="Hoàn trả sản phẩm nguyên tem mác (15 ngày)">Hoàn trả sản phẩm nguyên tem mác</option>
-                              </select>
-                            </div>
-                            <div>
-                              <label className="text-[12px] font-bold text-[#141722]">Size muốn đổi</label>
-                              <select
-                                value={actionTargetSize}
-                                onChange={(e) => setActionTargetSize(e.target.value)}
-                                className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                              >
-                                <option value="S">Size S</option>
-                                <option value="M">Size M</option>
-                                <option value="L">Size L</option>
-                                <option value="XL">Size XL</option>
-                                <option value="">Hoàn tiền (Không đổi)</option>
-                              </select>
-                            </div>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={async () => {
-                                  setActionBusy(true);
-                                  try {
-                                    const res = await api.customerOrderAction(ord.id, {
-                                      action: 'exchange',
-                                      reason: actionReason,
-                                      targetSize: actionTargetSize,
-                                      itemIndex: Math.min(actionItemIndex, Math.max(0, (ord.items || []).length - 1)),
-                                      phone: ord.customer.phone,
-                                    });
-                                    if (placedOrder?.id === ord.id) setPlacedOrder(res.order);
-                                    setGuestLookupOrders((prev) =>
-                                      prev.map((x) => (x.id === ord.id ? res.order : x))
-                                    );
-                                    await refreshAll();
-                                    setActiveActionOrder(null);
-                                    notify(`Đã gửi yêu cầu Đổi/Trả 15 ngày cho đơn ${ord.id}!`);
-                                  } catch (err: any) {
-                                    notify(err.message || 'Không thể gửi yêu cầu đổi trả.', 'warning');
-                                  } finally {
-                                    setActionBusy(false);
-                                  }
-                                }}
-                                className="btn-primary h-10 flex-1 px-3 text-[12.5px] cursor-pointer"
-                              >
-                                {actionBusy ? 'Đang gửi...' : 'Gửi yêu cầu'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveActionOrder(null)}
-                                className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-2.5 text-[12px] font-semibold text-[#596070] cursor-pointer"
-                              >
-                                Đóng
-                              </button>
-                            </div>
-                          </div>
+                          <ExchangeForm order={ord} products={products} busy={actionBusy} onClose={() => setActiveActionOrder(null)}
+                            onSend={async (payload) => {
+                              setActionBusy(true);
+                              try {
+                                const res = await api.customerOrderAction(ord.id, { action: 'exchange', phone: ord.customer.phone, ...payload });
+                                if (placedOrder?.id === ord.id) setPlacedOrder(res.order);
+                                setGuestLookupOrders((prev) => prev.map((x) => (x.id === ord.id ? res.order : x)));
+                                await refreshAll();
+                                setActiveActionOrder(null);
+                                notify(payload.targetSize ? 'Đã gửi yêu cầu đổi size.' : 'Đã gửi yêu cầu trả hàng.');
+                              } catch (err: any) {
+                                notify(err.message || 'Không thể gửi yêu cầu đổi trả.', 'warning');
+                              } finally {
+                                setActionBusy(false);
+                              }
+                            }} />
                         )}
                       </div>
                     )}
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E7F1] pt-3 text-[13px]">
+                {ord.status === 'delivered' && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E7F1] pt-3 text-[13px]">
                   {ord.addedToCloset ? (
                     <span className="font-semibold text-[#15803D]">✓ Đã lưu vào Tủ đồ</span>
                   ) : (
@@ -711,7 +756,7 @@ export function OrderTrackingSection({
                       ))}
                     </div>
                   )}
-                </div>
+                </div>}
               </div>
             );
           })}

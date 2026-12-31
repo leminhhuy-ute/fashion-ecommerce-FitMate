@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api';
+import { isExchangeShipment, linesToShip } from '../../lib/payments';
 import type { Order } from '../../types';
 import { Button, Field, Modal, errorText, inputClass, type Notify } from './adminUi';
 
@@ -18,7 +19,7 @@ export function AdminPickPackModal({ order, risk, onClose, onCompleted, notify }
   onCompleted: () => Promise<void>;
   notify: Notify;
 }) {
-  const keys = order.items.map((item, index) => `${index}:${item.productId}:${item.size}`);
+  const keys = linesToShip(order).map(({ item, index }) => `${index}:${item.productId}:${item.size}`);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [carrier, setCarrier] = useState(order.shippingSpeed === 'express_2h' ? 'Ahamove 2H' : 'GHN');
   const [trackingCode, setTrackingCode] = useState('');
@@ -65,10 +66,13 @@ export function AdminPickPackModal({ order, risk, onClose, onCompleted, notify }
             <span><strong>Nên gọi khách trước khi gửi.</strong> {warning.reason}</span>
           </p>
         )}
+        {isExchangeShipment(order) && (
+          <p className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-[14.5px]"><strong>Đơn đổi size.</strong> Chỉ gửi size mới bên dưới. Nhờ shipper thu lại size cũ khi giao.</p>
+        )}
         <fieldset>
           <legend className="mb-2 text-[15px] font-semibold">Cầm từng món, so đúng màu và size rồi bấm chọn</legend>
           <div className="space-y-2">
-            {order.items.map((item, index) => {
+            {linesToShip(order).map(({ item }, index) => {
               const on = checked.has(keys[index]);
               return (
                 <label key={keys[index]} className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 p-2.5 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-[#2F45C5]/40 ${on ? 'border-[#0B7A43] bg-[#F0FAF4]' : 'border-[#E1E4EC] hover:border-[#9AA1B2]'}`}>

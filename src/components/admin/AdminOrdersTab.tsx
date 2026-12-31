@@ -4,7 +4,7 @@ import { Download, MapPin, MoreHorizontal, Phone, TriangleAlert, Zap } from 'luc
 import { api, formatDateVi, formatVnd } from '../../lib/api';
 import { googleMapsLink } from '../../lib/deliveryAreas';
 import { printFitMateInvoice } from '../../lib/invoicePrint';
-import { paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
+import { amountToRefund, isExchangeShipment, linesToShip, paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
 import type { Order } from '../../types';
 import { AdminPackingSlipModal } from './AdminPackingSlipModal';
 import { AdminPickPackModal } from './AdminPickPackModal';
@@ -128,7 +128,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
     });
   const { page, pages, setPage, visible } = usePaged(list, 20, `${queue}|${search}`);
 
-  const patchOrder = async (order: Order, patch: Record<string, string>, message: string) => {
+  const patchOrder = async (order: Order, patch: Record<string, string | boolean>, message: string) => {
     await api.updateOrder(order.id, patch);
     await reload();
     notify(message);
@@ -149,15 +149,15 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
         title: 'Khách đã nhận hàng?',
         body: order.paymentStatus === 'pending'
           ? <>Đơn {order.id} sẽ thành “Đã giao xong” và ghi nhận đã thu <strong>{formatVnd(order.total)}</strong> tiền mặt. Bước này không quay lại được.</>
-          : <>Đơn {order.id} sẽ thành “Đã giao xong” và khách được cộng điểm. Bước này không quay lại được.</>,
+          : <>Đơn {order.id} sẽ thành “Đã giao xong”{isExchangeShipment(order) ? '' : ' và khách được cộng điểm'}. Bước này không quay lại được.</>,
         confirmLabel: 'Khách đã nhận hàng',
         action: () => patchOrder(order, { status: 'delivered' }, `Đơn ${order.id} đã giao xong.`),
       }) },
       refund: { label: 'Đã hoàn tiền', run: () => setConfirm({
         title: 'Đã chuyển trả tiền cho khách?',
-        body: <>Chỉ xác nhận sau khi đã chuyển lại <strong>{formatVnd(order.total)}</strong> cho {order.customer.name}. Trang này không tự chuyển tiền.</>,
+        body: <>Chỉ xác nhận sau khi đã chuyển lại <strong>{formatVnd(amountToRefund(order))}</strong> cho {order.customer.name}{order.exchangeRequest?.refundAccount ? <>, tài khoản <strong>{order.exchangeRequest.refundAccount}</strong></> : ''}. Trang này không tự chuyển tiền.</>,
         confirmLabel: 'Đã hoàn tiền',
-        action: () => patchOrder(order, { paymentStatus: 'refunded' }, `Đã ghi nhận hoàn tiền đơn ${order.id}.`),
+        action: () => patchOrder(order, order.refundDue ? { refundDone: true } : { paymentStatus: 'refunded' }, `Đã ghi nhận hoàn tiền đơn ${order.id}.`),
       }) },
       done: null,
       closed: null,
@@ -169,11 +169,11 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
     if (stage === 'shipping' && order.fulfillment) menu.unshift({ label: order.fulfillment.trackingCode ? 'Sửa mã vận đơn' : 'Nhập mã vận đơn', onSelect: () => setTracking(order) });
     if (stage === 'shipping') menu.push({ label: 'Giao không thành công', danger: true, onSelect: () => setConfirm({
       title: 'Hàng bị trả về kho?',
-      body: <>Đơn {order.id} sẽ thành “Đã hoàn hàng” và {order.items.reduce((sum, item) => sum + item.quantity, 0)} món được cộng lại vào kho. Chỉ xác nhận khi hàng đã về tới kho. Bước này không quay lại được.{prepaid && ' Khách đã trả tiền trước, hãy liên hệ để hoàn tiền.'}</>,
+      body: <>{isExchangeShipment(order) ? 'Khách không nhận size đổi.' : `Đơn ${order.id} sẽ thành “Đã hoàn hàng”.`} {linesToShip(order).reduce((sum, { item }) => sum + item.quantity, 0)} món được cộng lại vào kho. Chỉ xác nhận khi hàng đã về tới kho. Bước này không quay lại được.{prepaid && ' Khách đã trả tiền trước, hãy liên hệ để hoàn tiền.'}</>,
       confirmLabel: 'Hàng đã về kho', danger: true,
       action: () => patchOrder(order, { status: 'returned' }, `Đơn ${order.id} đã hoàn hàng, kho đã cộng lại.`),
     }) });
-    if (stage === 'awaiting' || stage === 'pack') menu.push({ label: 'Hủy đơn', danger: true, onSelect: () => setConfirm({
+    if (stage === 'awaiting' || (stage === 'pack' && !isExchangeShipment(order))) menu.push({ label: 'Hủy đơn', danger: true, onSelect: () => setConfirm({
       title: `Hủy đơn ${order.id}?`,
       body: <>Hàng được cộng lại vào kho và khách nhận thông báo hủy. Đơn đã hủy không mở lại được.{prepaid && <> Khách đã trả <strong>{formatVnd(order.total)}</strong>, nên đơn sẽ chuyển sang “Cần hoàn tiền”.</>}</>,
       confirmLabel: 'Hủy đơn', danger: true,
@@ -228,7 +228,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
                       <img src={item.image} alt="" className="h-16 w-12 shrink-0 rounded-md bg-[#F1F3F7] object-cover" />
                       <div className="min-w-0 text-[14.5px]">
                         <p className="font-medium leading-snug">{item.name}</p>
-                        <p className="mt-0.5 font-semibold">Size {item.size} · {item.color} · <span className={item.quantity > 1 ? 'rounded bg-[#FEF0C7] px-1' : ''}>{item.quantity} cái</span></p>
+                        <p className="mt-0.5 font-semibold">Size {item.size} · {item.color} · <span className={item.quantity > 1 ? 'rounded bg-[#FEF0C7] px-1' : ''}>{item.quantity} cái</span>{item.returned ? ' · Khách đã trả' : ''}</p>
                       </div>
                     </li>
                   ))}
@@ -246,7 +246,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
                       <MapPin className="h-4 w-4" aria-hidden /> Xem vị trí khách ghim
                     </a>
                   )}
-                  <p className="pt-1"><strong className="price-num font-heading text-[17px] text-[#141722]">{formatVnd(order.total)}</strong> · {paymentStatusLabel(order)}</p>
+                  <p className="pt-1"><strong className="price-num font-heading text-[17px] text-[#141722]">{formatVnd(order.total)}</strong> · {amountToRefund(order) ? <strong className="text-[#B42318]">cần hoàn {formatVnd(amountToRefund(order))}</strong> : paymentStatusLabel(order)}</p>
                   <p>{paymentMethodLabel(order.paymentMethod)}</p>
                   {stage === 'awaiting' && <p>Nội dung chuyển khoản: <strong className="text-[#141722]">{transferMemo(order)}</strong></p>}
                   {order.fulfillment && <p>{order.fulfillment.carrier}{order.fulfillment.trackingCode ? `: ${order.fulfillment.trackingCode}` : ', chưa có mã vận đơn'}</p>}
@@ -258,7 +258,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
                   {risk && risk.level !== 'low' && beforeShipping && <li className="flex gap-2"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span><strong>Nên gọi khách trước khi gửi.</strong> {risk.reason}</span></li>}
                   {order.customerNote && <li><strong>Khách dặn:</strong> {order.customerNote}</li>}
                   {order.giftWrap && <li><strong>Gói quà.</strong> {order.giftMessage ? `Lời nhắn: “${order.giftMessage}”` : 'Không có lời nhắn.'}</li>}
-                  {order.exchangeRequest && <li><strong>Khách xin đổi trả:</strong> {order.exchangeRequest.reason}{order.exchangeRequest.targetSize ? `, đổi sang size ${order.exchangeRequest.targetSize}` : ''}. Duyệt ở mục Đổi trả.</li>}
+                  {order.exchangeRequest && <li><strong>Khách xin {order.exchangeRequest.targetSize ? `đổi sang size ${order.exchangeRequest.targetSize}` : 'trả hàng'}:</strong> {order.exchangeRequest.reason}. {order.exchangeRequest.status === 'approved' ? 'Đã đồng ý.' : order.exchangeRequest.status === 'rejected' ? 'Đã từ chối.' : 'Duyệt ở mục Đổi trả.'}</li>}
                 </ul>
               )}
 

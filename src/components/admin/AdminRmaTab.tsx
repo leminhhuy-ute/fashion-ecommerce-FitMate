@@ -79,6 +79,7 @@ export function AdminRmaTab({ data }: { data: AdminData }) {
                   </p>
                   <p>{rma.productName}{rma.color ? `, ${rma.color}` : ''}</p>
                   <p>Lý do: {rma.reason}</p>
+                  {rma.refundAccount && <p>Nhận tiền hoàn: <strong>{rma.refundAccount}</strong></p>}
                   <p className="text-[#5C6274]">{rma.customerName}, <a className="font-semibold text-[#2F45C5] hover:underline" href={`tel:${rma.customerPhone}`}>{rma.customerPhone}</a> · Đơn {rma.orderId} · {formatDateVi(rma.createdAt)}</p>
                   {rma.status !== 'pending' && (
                     <p className="flex flex-wrap items-center gap-2 pt-1">
@@ -105,7 +106,7 @@ export function AdminRmaTab({ data }: { data: AdminData }) {
                     title: exchange ? 'Đồng ý đổi size?' : 'Đồng ý nhận lại hàng?',
                     body: exchange
                       ? <>Kho cộng {rma.quantity} cái size {rma.oldSize} và trừ {rma.quantity} cái size {rma.targetSize}. Nhớ gửi size mới cho khách.</>
-                      : <>Kho cộng lại {rma.quantity} cái size {rma.oldSize}. Nhớ chuyển lại tiền cho khách.</>,
+                      : <>Kho cộng lại {rma.quantity} cái size {rma.oldSize}. Số tiền cần chuyển lại cho khách sẽ hiện ở mục Đơn hàng, phần “Cần hoàn tiền”.</>,
                     confirmLabel: 'Đồng ý', action: resolve(rma, 'approve'),
                   })}>Đồng ý</Button>
                 </div>

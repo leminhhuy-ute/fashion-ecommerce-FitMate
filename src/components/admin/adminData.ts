@@ -1,5 +1,5 @@
 import type { ColorOption, InventoryLedgerEntry, Order, Product, ProductVariant, RestockAlert, RmaRequest } from '../../types';
-import { isAwaitingTransfer, needsRefund } from '../../lib/payments';
+import { isAwaitingTransfer, isExchangeShipment, needsRefund } from '../../lib/payments';
 import type { BadgeTone, Notify } from './adminUi';
 
 export interface AdminReview {
@@ -79,10 +79,10 @@ export const needsAction = (order: Order) => ['awaiting', 'pack', 'refund'].incl
 
 export function orderStatus(order: Order): { label: string; tone: BadgeTone } {
   switch (orderQueue(order)) {
-    case 'refund': return { label: 'Đã hủy, cần hoàn tiền', tone: 'red' };
+    case 'refund': return { label: order.status === 'cancelled' ? 'Đã hủy, cần hoàn tiền' : 'Khách trả hàng, cần hoàn tiền', tone: 'red' };
     case 'awaiting': return { label: 'Chờ khách chuyển khoản', tone: 'amber' };
-    case 'pack': return { label: 'Cần đóng gói', tone: 'blue' };
-    case 'shipping': return { label: 'Đang giao', tone: 'neutral' };
+    case 'pack': return { label: isExchangeShipment(order) ? 'Cần gửi size đổi' : 'Cần đóng gói', tone: 'blue' };
+    case 'shipping': return { label: isExchangeShipment(order) ? 'Đang giao size đổi' : 'Đang giao', tone: 'neutral' };
     case 'done': return { label: 'Đã giao xong', tone: 'green' };
     default: return order.status === 'returned' ? { label: 'Đã hoàn hàng', tone: 'neutral' } : { label: 'Đã hủy', tone: 'neutral' };
   }

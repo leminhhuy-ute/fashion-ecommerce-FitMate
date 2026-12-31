@@ -107,11 +107,13 @@ export function CheckoutPage() {
     setAddressKey((key) => key + 1);
   };
 
+  const defaultAddress = profile?.savedAddresses?.find((saved) => saved.isDefault) || profile?.savedAddresses?.[0];
   useEffect(() => {
     if (!provinces.length) return;
-    if (user?.address) fillAddress(user.address);
+    if (user && defaultAddress) applySavedAddress(defaultAddress);
+    else if (user?.address) fillAddress(user.address);
     else setAddress(EMPTY_ADDRESS);
-  }, [user?.id, provinces.length]);
+  }, [user?.id, provinces.length, defaultAddress?.id]);
 
   const applySavedAddress = (saved: SavedAddress) => {
     setCustomerName(saved.recipientName || customerName);
@@ -640,18 +642,18 @@ export function CheckoutPage() {
                   </p>
                 )}
                 {quote?.voucherError && <p role="alert" className="text-sm text-red-700">{quote.voucherError}</p>}
-                <details>
-                  <summary className="cursor-pointer text-sm font-semibold">Nhập mã ưu đãi</summary>
-                  <div className="mt-2 flex gap-2">
-                    <input id="co-promo" aria-label="Mã ưu đãi" value={draftPromo}
+                <div>
+                  <label htmlFor="co-promo" className="text-sm font-semibold">Mã ưu đãi</label>
+                  <div className="mt-1 flex gap-2">
+                    <input id="co-promo" value={draftPromo} placeholder="Nhập mã nếu có"
                       onChange={(event) => setDraftPromo(event.target.value)}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') { event.preventDefault(); setPromoCode(draftPromo); }
                       }}
-                      className="min-w-0 flex-1 rounded-lg border border-[#D5DCF0] px-3 py-2 uppercase" />
+                      className="min-w-0 flex-1 rounded-lg border border-[#D5DCF0] px-3 py-2 text-[16px] uppercase placeholder:normal-case" />
                     <button type="button" onClick={() => setPromoCode(draftPromo)} className="btn-secondary">Áp dụng</button>
                   </div>
-                </details>
+                </div>
               </div>
 
               {/* FitPoint Cashback Redemption Switch */}
@@ -774,6 +776,7 @@ export function CheckoutPage() {
         notify={notify}
         externalEmailPreview={bannerEmailPreview}
         onClearExternalEmailPreview={() => setBannerEmailPreview(null)}
+        onlyPlacedOrder
       />}
     </div>
   );

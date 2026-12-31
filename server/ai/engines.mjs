@@ -1,6 +1,7 @@
 // FitMate 5.0 — Hybrid AI Engines, Balanced Ranking (S = 0.4P + 0.3V + 0.2M + 0.1I),
 // Outfit Value, Capsule Wardrobe, Look Finder, Size Advisor & Unit Economics v5.0
 
+import { netOrder } from '../services/returns.mjs';
 import { COLOR_PALETTE } from '../data/seedData.mjs';
 import { isCashOnDelivery, paymentMethodLabel } from '../services/payments.mjs';
 import { getActiveGeminiConfig } from './geminiTryOn.mjs';
@@ -2378,7 +2379,8 @@ export function computeCodRiskForOrder(order, allOrders = []) {
 // 5. FITMATE 5.0 ECONOMIC DASHBOARD, UNIT ECONOMICS, CASHFLOW & A/B (Phần 14-16)
 // =========================================================================
 export function computeAdminAnalytics(db) {
-  const { orders, telemetry, aiBudget, credits } = db;
+  const { telemetry, aiBudget, credits } = db;
+  const orders = db.orders.map(netOrder);
   // Stock and size advice covers what the shop still sells; past orders may name products it no longer does
   const products = db.products.filter((p) => !p.discontinued);
   const rmaRequests = db.rmaRequests || [];

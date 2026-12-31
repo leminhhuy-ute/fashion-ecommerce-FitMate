@@ -49,6 +49,7 @@ import {
   CLICK_DAYS, activePartner, affiliateProgram, affiliateTodo, cleanSubId, commissionStatus, findPartner, joinProgram, orderCommission,
   partnerCommissions, partnerPayouts, partnerSummary, requestPayout, resolvePayout, setXtra, updateBank, updatePartner, updateSettings,
 } from './services/affiliate.mjs';
+import { exchangeLineIndex, isExchangeShipment, oweFullRefund, returnLine } from './services/returns.mjs';
 import { searchStreet, streetAt } from './services/geocoder.mjs';
 import { SAMPLE_LOGINS, isSampleAccount, sampleOrderIds } from './data/sampleAccounts.mjs';
 import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS, INITIAL_PROFILE } from './data/seedData.mjs';
@@ -900,13 +901,16 @@ app.post('/api/products/:id/reviews', (req, res) => {
     return res.status(409).json({ error: 'Bạn đã đánh giá sản phẩm này rồi. Cảm ơn bạn đã chia sẻ!' });
   }
 
+  // The size on a review is the size that was bought, whatever size the page happened to show
+  const boughtSizes = (db.orders || []).filter((o) => o.userId === authUser.id && o.status === 'delivered')
+    .flatMap((o) => (o.items || []).filter((item) => item.productId === req.params.id).map((item) => item.size));
   const newReview = {
     id: `rev-${Date.now().toString(36)}`,
     userId: authUser.id,
     author: cleanAuthor,
     rating: numRating,
     fit: cleanFit,
-    purchasedSize: String(purchasedSize || 'M'),
+    purchasedSize: boughtSizes.length && !boughtSizes.includes(purchasedSize) ? boughtSizes[0] : String(purchasedSize || 'M'),
     heightCm: heightCm ? Math.max(130, Math.min(210, Number(heightCm))) : undefined,
     weightKg: weightKg ? Math.max(35, Math.min(140, Number(weightKg))) : undefined,
     comment: cleanComment.slice(0, 400),
@@ -1953,6 +1957,21 @@ function grantDeliveredRewards(db, order) {
   }
 }
 
+// One line of an order came back. The last line to come back closes the whole order.
+function applyLineReturn(db, order, index) {
+  const { refund, points, whole } = returnLine(order, index);
+  if (whole) {
+    releaseOrderBenefits(db, order);
+  } else if (points && order.userId) {
+    const st = getUserState(db, order.userId);
+    st.credits.loyaltyPoints = Math.max(0, (Number(st.credits.loyaltyPoints) || 0) - points);
+    addPointsHistory(st, -points, `Thu hồi điểm do trả một món trong đơn ${order.id}`);
+  }
+  return refund;
+}
+
+const formatDong = (amount) => `${Number(amount).toLocaleString('vi-VN')}đ`;
+
 // Runs once when an order is cancelled or returned: give back points spent, free the voucher use,
 // and take back points earned from this order (and the referral reward).
 function releaseOrderBenefits(db, order) {
@@ -2359,7 +2378,7 @@ app.patch('/api/orders/:id', (req, res) => {
   const body = req.body || {};
   const isUpdatingOperationalStatus =
     (body.status !== undefined && body.status !== db.orders[idx].status) ||
-    body.paymentStatus !== undefined;
+    body.paymentStatus !== undefined || body.refundDone === true;
 
   let actor = null;
   if (isUpdatingOperationalStatus) {
@@ -2378,6 +2397,12 @@ app.patch('/api/orders/:id', (req, res) => {
     if ((current === 'cancelled' || current === 'returned') && body.status !== undefined && body.status !== current) {
       return res.status(409).json({ error: 'Đơn đã hủy hoặc đã hoàn trả không thể mở lại. Vui lòng tạo đơn mới.' });
     }
+    if (body.status === 'cancelled' && isExchangeShipment(db.orders[idx])) {
+      return res.status(409).json({ error: 'Đơn này đã giao và đang gửi size đổi nên không hủy được. Nếu khách không nhận size mới, hãy giao cho hãng rồi chọn “Giao không thành công”.' });
+    }
+    if (body.refundDone === true && !(db.orders[idx].refundDue > 0)) {
+      return res.status(409).json({ error: 'Đơn này không còn khoản nào cần hoàn.' });
+    }
   } else {
     const authUser = requireAuth(req, res, db, 'Vui lòng đăng nhập tài khoản để gửi phản hồi đơn hàng.');
     if (!authUser) return;
@@ -2388,6 +2413,35 @@ app.patch('/api/orders/:id', (req, res) => {
 
   const prevStatus = db.orders[idx].status;
   const prevPayment = db.orders[idx].paymentStatus;
+  if (body.refundDone === true) {
+    const order = db.orders[idx];
+    const amount = order.refundDue;
+    order.refundedAmount = (Number(order.refundedAmount) || 0) + amount;
+    order.refundDue = 0;
+    if (order.status === 'returned' || order.status === 'cancelled') order.paymentStatus = 'refunded';
+    logAudit(db, actor, 'Hoàn tiền cho khách', order.id, `Đã chuyển lại ${formatDong(amount)}`);
+    notifyBuyer(db, order, {
+      type: 'order', title: `Đơn ${order.id}: đã hoàn ${formatDong(amount)}`,
+      body: 'FitMate đã chuyển lại tiền cho bạn. Ngân hàng có thể cần thêm thời gian để báo có.', link: '/orders',
+    });
+    saveDb(db);
+    return res.json({ order });
+  }
+  // The buyer already gave the old size back and did not take the new one: only that line comes back to the shop
+  const refusedLine = body.status === 'returned' ? exchangeLineIndex(db.orders[idx]) : -1;
+  if (refusedLine >= 0) {
+    const order = db.orders[idx];
+    const line = order.items[refusedLine];
+    adjustOrderItemStockInDb(db, line, 1);
+    const refund = applyLineReturn(db, order, refusedLine);
+    logAudit(db, actor, 'Cập nhật đơn hàng', order.id, `Khách không nhận size đổi: ${line.name}, size ${line.size} về kho`);
+    notifyBuyer(db, order, {
+      type: 'order', title: `Đơn ${order.id}: không giao được size đổi`,
+      body: `${line.name} đã về lại kho.${refund ? ` FitMate sẽ hoàn ${formatDong(refund)} cho bạn.` : ''}`, link: '/orders',
+    });
+    saveDb(db);
+    return res.json({ order });
+  }
   db.orders[idx] = {
     ...db.orders[idx],
     ...(isUpdatingOperationalStatus ? {
@@ -2440,8 +2494,9 @@ app.patch('/api/orders/:id', (req, res) => {
   const wasRestocked = prevStatus === 'returned' || prevStatus === 'cancelled';
   const willBeRestocked = nextStatus === 'returned' || nextStatus === 'cancelled';
   if (!wasRestocked && willBeRestocked) {
-    for (const it of db.orders[idx].items || []) adjustOrderItemStockInDb(db, it, 1);
+    for (const it of db.orders[idx].items || []) if (!it.returned) adjustOrderItemStockInDb(db, it, 1);
     releaseOrderBenefits(db, db.orders[idx]);
+    if (nextStatus === 'returned') oweFullRefund(db.orders[idx]);
     closePendingExchange(db, db.orders[idx], nextStatus === 'cancelled'
       ? 'Đơn đã hủy nên yêu cầu đổi trả tự đóng.' : 'Cả đơn đã hoàn trả nên yêu cầu này tự đóng.');
   }
@@ -2542,6 +2597,13 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
 
   const prevStatus = order.status;
 
+  if (['cancel', 'update_address'].includes(body.action) && isExchangeShipment(order)) {
+    return res.status(409).json({
+      error: 'Đơn này đã giao và shop đang gửi size đổi cho bạn, nên không hủy hay đổi địa chỉ trên web được. Hãy gọi 1900 2727 37 nếu cần thay đổi.',
+      code: 'EXCHANGE_IN_PROGRESS',
+    });
+  }
+
   if (body.action === 'cancel') {
     if (order.status !== 'confirmed') {
       return res.status(400).json({
@@ -2612,12 +2674,24 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
     // The customer picks which line of the order to exchange/return (defaults to the first line)
     const itemIdx = Math.max(0, Math.min((order.items || []).length - 1, Math.floor(Number(body.itemIndex) || 0)));
     const firstItem = (order.items || [])[itemIdx];
+    if (firstItem?.returned) return res.status(400).json({ error: 'Món này đã được trả lại rồi.' });
+    if (targetSizeClean) {
+      const product = db.products.find((p) => p.id === firstItem?.productId);
+      const pool = (product && resolveProductColorOption(product, firstItem)?.variants) || [];
+      const variants = pool.length ? pool : product?.variants || [];
+      if (targetSizeClean === firstItem?.size || !variants.some((v) => v.size === targetSizeClean)) {
+        return res.status(400).json({ error: 'Sản phẩm này không có size bạn chọn. Hãy chọn một size khác với size đang có.', code: 'RMA_BAD_SIZE' });
+      }
+    }
+    const refundAccount = targetSizeClean ? '' : String(body.refundAccount || '').trim().slice(0, 120);
     const rmaId = `RMA-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     order.exchangeRequest = {
       id: rmaId,
       status: 'pending',
       reason: body.reason || 'Đổi size trong chính sách 15 ngày',
       targetSize: targetSizeClean,
+      itemIndex: itemIdx,
+      ...(refundAccount ? { refundAccount } : {}),
       createdAt: new Date().toISOString(),
     };
     db.rmaRequests = db.rmaRequests || [];
@@ -2629,6 +2703,8 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
       userId: order.userId || null,
       productId: firstItem?.productId || '',
       productName: firstItem?.name || 'Sản phẩm FITMATE',
+      itemIndex: itemIdx,
+      ...(refundAccount ? { refundAccount } : {}),
       oldSize: firstItem?.size || 'M',
       targetSize: targetSizeClean || 'Hoàn trả',
       quantity: firstItem?.quantity || 1,
@@ -2641,7 +2717,9 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
     notifyBuyer(db, order, {
       type: 'order',
       title: `Đã tiếp nhận yêu cầu đổi trả ${rmaId}`,
-      body: `Bộ phận CSKH FitMate sẽ kiểm tra kho size ${targetSizeClean || 'mới'} và xác nhận yêu cầu cho đơn ${order.id} sớm nhất.`,
+      body: targetSizeClean
+        ? `FitMate sẽ kiểm tra kho size ${targetSizeClean} và trả lời yêu cầu cho đơn ${order.id} sớm nhất.`
+        : `FitMate sẽ xem yêu cầu trả hàng của đơn ${order.id} và trả lời bạn sớm nhất.`,
       link: '/account',
     });
   } else {
@@ -3280,13 +3358,23 @@ app.post('/api/admin/rma/:id/resolve', (req, res) => {
         rma.staffNote = String(note || (isSizeExchange ? `Đã duyệt đổi từ size ${rma.oldSize} sang size ${rma.targetSize} & tự động cân bằng kho.` : 'Đã duyệt hoàn hàng & nhập lại kho.')).trim();
 
         if (order) {
-          order.status = isSizeExchange ? 'confirmed' : 'returned';
-          if (order.exchangeRequest) {
-            order.exchangeRequest.status = 'approved';
-            order.exchangeRequest.staffNote = rma.staffNote;
+          const matches = (item) => item && !item.returned && item.productId === rma.productId && item.size === rma.oldSize;
+          const lineIndex = matches(order.items?.[rma.itemIndex]) ? rma.itemIndex : (order.items || []).findIndex(matches);
+          if (isSizeExchange) {
+            order.status = 'confirmed';
+            if (lineIndex >= 0) order.items[lineIndex].size = rma.targetSize;
+          } else if (lineIndex >= 0) {
+            const refund = applyLineReturn(txDb, order, lineIndex);
+            rma.refundAmount = refund;
+            if (refund) rma.staffNote += ` Số tiền hoàn: ${formatDong(refund)}.`;
+          } else {
+            order.status = 'returned';
+            releaseOrderBenefits(txDb, order);
+            oweFullRefund(order);
           }
-          const line = (order.items || []).find((item) => item.productId === rma.productId && item.size === rma.oldSize);
-          if (isSizeExchange && line) line.size = rma.targetSize;
+          if (order.exchangeRequest) {
+            Object.assign(order.exchangeRequest, { status: 'approved', staffNote: rma.staffNote, ...(lineIndex >= 0 ? { itemIndex: lineIndex } : {}) });
+          }
         }
         notifyBuyer(txDb, rma, {
           type: 'order',
@@ -3421,7 +3509,10 @@ app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
   }
 
   const { verifiedKeys, carrier, trackingCode, note } = req.body || {};
-  const requiredKeys = (order.items || []).map((it, idx) => `${idx}:${it.productId}:${it.size}`);
+  // After a size exchange only the new size is sent; the other items are already with the buyer
+  const exchangedLine = exchangeLineIndex(order);
+  const requiredKeys = (order.items || []).map((it, idx) => `${idx}:${it.productId}:${it.size}`)
+    .filter((_, idx) => exchangedLine < 0 || idx === exchangedLine);
   const checkedSet = new Set(Array.isArray(verifiedKeys) ? verifiedKeys.map(String) : []);
   const missingChecks = requiredKeys.filter((k) => !checkedSet.has(k));
   if (missingChecks.length > 0) {

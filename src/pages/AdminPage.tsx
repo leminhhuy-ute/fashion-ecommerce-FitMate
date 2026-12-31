@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import { FitMateLogo } from '../components/FitMateLogo';
@@ -148,6 +148,7 @@ function useAdminData(active: boolean, isAdmin: boolean, notify: Notify) {
 export default function AdminPage() {
   const { user, loading, loginWithCredentials, logoutAccount, refreshProductsAndCloset, notify } = useApp();
   const [section = '', view = ''] = (useParams()['*'] || '').split('/');
+  const location = useLocation();
   const isAdmin = user?.role === 'admin';
   const allowed = isAdmin || user?.role === 'staff';
   const ready = Boolean(allowed && !user?.mustChangePassword);
@@ -174,7 +175,11 @@ export default function AdminPage() {
   if (user.mustChangePassword) return <FirstPassword user={user} onDone={refreshProductsAndCloset} onLogout={logoutAccount} notify={notify} />;
 
   const sections = (isAdmin ? ADMIN_GROUPS : STAFF_GROUPS).flatMap((group) => group.sections);
-  if (!sections.some((entry) => entry.path === section)) return <Navigate to="/admin" replace />;
+  if (!sections.some((entry) => entry.path === section)) {
+    const hidden = ADMIN_GROUPS.flatMap((group) => group.sections).find((entry) => entry.path === section);
+    return <Navigate to="/admin" replace state={hidden ? { denied: hidden.label } : undefined} />;
+  }
+  const denied = (location.state as { denied?: string } | null)?.denied;
 
   const counts: Record<string, number> = data ? {
     orders: orderCount(data.orders, 'todo'),
@@ -216,6 +221,7 @@ export default function AdminPage() {
           Đang mất kết nối, số liệu có thể đã cũ. <button type="button" onClick={reload} className="font-semibold underline cursor-pointer">Thử lại</button>
         </p>
       )}
+      {denied && <p role="status" className="mb-4 rounded-lg bg-[#FEF0C7] px-4 py-2.5 text-[14.5px] text-[#4A2F07]">Mục “{denied}” chỉ dành cho quản trị viên.</p>}
       {screen()}
     </AdminShell>
   );

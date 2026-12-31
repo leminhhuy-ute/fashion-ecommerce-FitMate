@@ -379,6 +379,7 @@ export const api = {
       reason?: string;
       targetSize?: string;
       itemIndex?: number;
+      refundAccount?: string;
       newAddress?: string;
       phone?: string;
     }

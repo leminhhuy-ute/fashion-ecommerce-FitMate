@@ -178,6 +178,7 @@ export interface RmaRequest {
   color?: string;
   colorSlug?: string;
   reason: string;
+  refundAccount?: string;
   status: 'pending' | 'approved' | 'rejected';
   staffNote?: string;
   resolvedBy?: string;
@@ -341,6 +342,7 @@ export interface ProductReview {
 
 export interface Order {
   id: string;
+  userId?: string | null;
   createdAt: string;
   customer: {
     name: string;
@@ -364,6 +366,8 @@ export interface Order {
     color: string;
     price: number;
     costPrice?: number;
+    colorSlug?: string;
+    returned?: boolean;
     quantity: number;
     image: string;
   }>;
@@ -392,8 +396,15 @@ export interface Order {
     status?: 'pending' | 'approved' | 'rejected';
     reason: string;
     targetSize?: string;
+    /** The order line it is about */
+    itemIndex?: number;
+    refundAccount?: string;
+    staffNote?: string;
     createdAt: string;
   } | null;
+  /** Money the shop still has to send back, and what it has sent back */
+  refundDue?: number;
+  refundedAmount?: number;
   fulfillment?: {
     packedBy: string;
     packedAt: string;

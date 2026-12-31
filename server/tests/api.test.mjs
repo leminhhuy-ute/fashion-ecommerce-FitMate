@@ -2092,6 +2092,66 @@ test('An exchange request cannot reopen a cancelled or returned order or add its
   assert.deepEqual(await stock(), before);
 });
 
+test('Exchanging or returning one item leaves the rest of a delivered order alone', async () => {
+  const { json: { token: staff } } = await req('/api/auth/login', {
+    method: 'POST', body: JSON.stringify({ identifier: 'staff@fitmate.vn', password: 'staff123' }),
+  });
+  const asStaff = { Authorization: `Bearer ${staff}` };
+  const post = (path, headers, body) => req(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  const patch = (id, body) => req(`/api/orders/${id}`, { method: 'PATCH', headers: asStaff, body: JSON.stringify(body) });
+  const buyer = await registerShopper('rma-lines', '0912000088');
+  const stock = async (id) => (await req(`/api/products/${id}`)).json.product.variants.map((v) => v.stock);
+  const act = (id, body) => post(`/api/orders/${id}/customer-action`, buyer.auth, body);
+  const points = () => pointsOf(buyer.auth);
+  // What was really paid for a line: the two-item discount is shared out by value
+  const paidFor = (o, i) => Math.round((o.subtotal - o.discount) * o.items[i].price / o.subtotal);
+  const order = async () => (await req('/api/orders', {
+    method: 'POST', headers: buyer.auth,
+    body: orderBody('0912000088', { items: [{ productId: 'prod-01', size: 'M', quantity: 1 }, { productId: 'prod-02', size: 'M', quantity: 1 }] }),
+  })).json.order;
+  const approve = (o) => post(`/api/admin/rma/${o.exchangeRequest.id}/resolve`, asStaff, { decision: 'approve' });
+  const before = [await stock('prod-01'), await stock('prod-02')];
+
+  // Size exchange: no cancelling an order that was delivered, and only the new size is packed
+  const swapped = await order();
+  await patch(swapped.id, { status: 'delivered' });
+  assert.equal((await act(swapped.id, { action: 'exchange', targetSize: '43', itemIndex: 1 })).status, 400, 'a shirt has no size 43');
+  assert.equal((await act(swapped.id, { action: 'exchange', targetSize: 'M', itemIndex: 1 })).status, 400, 'same size');
+  const asked = (await act(swapped.id, { action: 'exchange', targetSize: 'L', itemIndex: 1 })).json.order;
+  assert.equal((await approve(asked)).status, 200);
+  assert.equal((await act(swapped.id, { action: 'cancel' })).status, 409);
+  assert.equal((await act(swapped.id, { action: 'update_address', newAddress: '1 Lê Lợi, Phường Sài Gòn, TP.HCM' })).status, 409);
+  assert.equal((await patch(swapped.id, { status: 'cancelled' })).status, 409);
+  const shipped = await post(`/api/admin/orders/${swapped.id}/pack-ship`, asStaff, { verifiedKeys: ['1:prod-02:L'], carrier: 'GHN' });
+  assert.equal(shipped.status, 200);
+  // The buyer refuses the new size: that line comes back, the first one stays sold
+  const refused = (await patch(swapped.id, { status: 'returned' })).json.order;
+  assert.deepEqual([refused.status, refused.items.map((item) => Boolean(item.returned))], ['delivered', [false, true]]);
+  assert.deepEqual(await stock('prod-02'), before[1]);
+  assert.equal(refused.refundDue, paidFor(refused, 1));
+
+  // Return of one line, then of the other
+  const o = await order();
+  const delivered = (await patch(o.id, { status: 'delivered' })).json.order;
+  const hadPoints = await points();
+  const first = (await act(o.id, { action: 'exchange', targetSize: '', itemIndex: 0, refundAccount: 'VCB 0123456789 NGUYEN VAN A' })).json.order;
+  assert.equal((await approve(first)).status, 200);
+  let now = loadDb().orders.find((entry) => entry.id === o.id);
+  assert.equal(now.status, 'delivered');
+  assert.equal(now.refundDue, paidFor(now, 0));
+  assert.equal(hadPoints - await points(), Math.round(paidFor(o, 0) / o.total * delivered.pointsAwarded));
+  assert.equal((await act(o.id, { action: 'exchange', targetSize: '', itemIndex: 0 })).status, 400, 'already returned');
+  assert.equal((await patch(o.id, { refundDone: true })).json.order.refundedAmount, paidFor(o, 0));
+  assert.equal((await patch(o.id, { refundDone: true })).status, 409);
+  const second = (await act(o.id, { action: 'exchange', targetSize: '', itemIndex: 1 })).json.order;
+  assert.equal((await approve(second)).status, 200);
+  now = loadDb().orders.find((entry) => entry.id === o.id);
+  assert.deepEqual([now.status, now.refundDue + now.refundedAmount], ['returned', o.total]);
+  assert.equal(await points(), hadPoints - delivered.pointsAwarded);
+  assert.deepEqual(await stock('prod-02'), before[1]);
+  assert.equal((await patch(o.id, { refundDone: true })).json.order.paymentStatus, 'refunded');
+});
+
 test('The fake Google and Facebook sign-in is gone', async () => {
   assert.equal((await req('/api/auth/oauth-demo', { method: 'POST', body: JSON.stringify({ provider: 'google' }) })).status, 404);
 });
