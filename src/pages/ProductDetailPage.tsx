@@ -64,6 +64,8 @@ export function ProductDetailPage() {
   const {
     products,
     addToCart,
+    cart,
+    setCartOpen,
     loadOutfitIntoFitting,
     profile,
     user,
@@ -359,18 +361,31 @@ export function ProductDetailPage() {
     }
   };
 
-  const handleAddToCartClick = () => {
-    if (!product) return;
+  const hasSize = () => {
     if (!activeVariants.some((variant) => variant.size === selectedSize && variant.stock > 0)) {
       setSizeError(
         vi ? 'Vui lòng chọn kích cỡ trước khi thêm vào giỏ hàng.' : 'Please select a size before adding to cart.'
       );
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       sizePickerRef.current?.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
-      return;
+      return false;
     }
     setSizeError(null);
-    addToCart(product, selectedSize, quantity, 'product-detail', activeColorOpt || undefined);
+    return true;
+  };
+
+  const handleAddToCartClick = () => {
+    if (product && hasSize()) addToCart(product, selectedSize, quantity, 'product-detail', activeColorOpt || undefined);
+  };
+
+  // Straight to checkout. Coming back and pressing again must not double what is already in the cart
+  const handleBuyNowClick = () => {
+    if (!product || !hasSize()) return;
+    const inCart = cart.find((item) => item.productId === product.id && item.size === selectedSize &&
+      (activeColorOpt ? item.colorSlug === activeColorOpt.slug || item.color === activeColorOpt.label : true))?.quantity || 0;
+    if (inCart < quantity) addToCart(product, selectedSize, quantity - inCart, 'buy-now', activeColorOpt || undefined);
+    setCartOpen(false);
+    navigate('/checkout');
   };
 
   if (loading) {
@@ -1101,7 +1116,7 @@ export function ProductDetailPage() {
                   type="button"
                   disabled={outOfStock}
                   onClick={handleAddToCartClick}
-                  className="btn-primary flex h-12 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-[14px] cursor-pointer sm:px-6 sm:text-[15.5px]"
+                  className={`${outOfStock ? 'btn-primary' : 'btn-secondary'} flex h-12 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-[14px] cursor-pointer sm:px-6 sm:text-[15.5px]`}
                 >
                   <ShoppingBag className="h-5 w-5 shrink-0" />
                   <span>
@@ -1112,11 +1127,14 @@ export function ProductDetailPage() {
                       : vi
                       ? 'Thêm vào giỏ'
                       : 'Add to Cart'}
-                    {/* On phones the button has no room for the total; the price is right above and in the bottom bar */}
-                    {!outOfStock && <span className="hidden sm:inline"> · {formatVnd(product.price * quantity)}</span>}
                   </span>
                 </button>
               </div>
+              {!outOfStock && (
+                <button type="button" onClick={handleBuyNowClick} className="btn-primary flex h-12 w-full items-center justify-center text-[15.5px] cursor-pointer">
+                  {vi ? 'Mua ngay' : 'Buy now'} · {formatVnd(product.price * quantity)}
+                </button>
+              )}
 
               <div className="flex flex-wrap gap-x-4 gap-y-2">
                 <button
@@ -1408,11 +1426,12 @@ export function ProductDetailPage() {
               <button
                 type="button"
                 onClick={handleAddToCartClick}
-                className="btn-primary inline-flex h-10 items-center gap-2 px-6 text-[13.5px] cursor-pointer"
+                className="btn-secondary inline-flex h-10 items-center gap-2 px-5 text-[13.5px] cursor-pointer"
               >
                 <ShoppingBag className="h-4 w-4" />
                 <span>{vi ? 'Thêm vào giỏ' : 'Add to Bag'}</span>
               </button>
+              <button type="button" onClick={handleBuyNowClick} className="btn-primary h-10 px-6 text-[13.5px] cursor-pointer">{vi ? 'Mua ngay' : 'Buy now'}</button>
             </div>
           </div>
         </div>
@@ -1494,13 +1513,16 @@ export function ProductDetailPage() {
               {activeColorLabel} · {selectedSize ? `Size ${selectedSize}` : vi ? 'Chưa chọn size' : 'No size'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleAddToCartClick}
-            className="btn-primary px-6 text-[14px] cursor-pointer"
-          >
-            {selectedSize ? (vi ? 'Thêm vào giỏ' : 'Add to Cart') : (vi ? 'Chọn size' : 'Choose size')}
-          </button>
+          {selectedSize ? (
+            <div className="flex shrink-0 gap-2">
+              <button type="button" onClick={handleAddToCartClick} aria-label={vi ? 'Thêm vào giỏ' : 'Add to Cart'} className="btn-secondary flex items-center justify-center px-4 cursor-pointer">
+                <ShoppingBag className="h-5 w-5" />
+              </button>
+              <button type="button" onClick={handleBuyNowClick} className="btn-primary px-6 text-[14px] cursor-pointer">{vi ? 'Mua ngay' : 'Buy now'}</button>
+            </div>
+          ) : (
+            <button type="button" onClick={handleAddToCartClick} className="btn-primary px-6 text-[14px] cursor-pointer">{vi ? 'Chọn size' : 'Choose size'}</button>
+          )}
         </div>
       )}
     </div>

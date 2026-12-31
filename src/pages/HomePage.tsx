@@ -1,6 +1,5 @@
 import { catalogDate } from '../../server/services/catalogPages.mjs';
 import { useState, useMemo, useEffect } from 'react';
-import { Snowflake } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FirstOrderOffer } from '../components/home/FirstOrderOffer';
 import { HeroBannerCarousel } from '../components/home/HeroBannerCarousel';
@@ -31,7 +30,7 @@ export function HomePage() {
   const vi = lang === 'vi';
 
   const [newTab, setNewTab] = useState<'all' | 'nam' | 'nu'>('all');
-  const [bestTab, setBestTab] = useState<'bestseller' | 'flash' | 'nam' | 'nu'>('bestseller');
+  const [bestTab, setBestTab] = useState<'bestseller' | 'nam' | 'nu'>('bestseller');
   const [flashSaleConfig, setFlashSaleConfig] = useState<FlashSaleConfig | null>(null);
   const [dealSecondsLeft, setDealSecondsLeft] = useState(0);
 
@@ -84,19 +83,17 @@ export function HomePage() {
   }, [products, flashSaleConfig]);
 
   const flashActive = flashSaleConfig?.enabled === true && dealSecondsLeft > 0 && flashDeals.length > 0;
-  const featuredTab = bestTab === 'flash' && !flashActive ? 'bestseller' : bestTab;
 
   const bestSellers = useMemo(() => {
-    if (featuredTab === 'flash') return flashDeals;
     const inStock = products.filter((p) => p.inStock);
     const filtered =
-      featuredTab === 'nam'
+      bestTab === 'nam'
         ? inStock.filter((p) => p.gender === 'nam')
-        : featuredTab === 'nu'
+        : bestTab === 'nu'
         ? inStock.filter((p) => p.gender === 'nu')
         : inStock;
     return [...filtered].sort((a, b) => b.soldCount - a.soldCount).slice(0, SHELF_SIZE);
-  }, [products, featuredTab, flashDeals]);
+  }, [products, bestTab]);
 
   const recentProducts = useMemo(
     () =>
@@ -112,6 +109,26 @@ export function HomePage() {
       <HeroBannerCarousel vi={vi} products={products} />
 
       <CategoryStrip vi={vi} />
+
+      {flashActive && (
+        <ProductShelf
+          title={flashSaleConfig?.title || (vi ? 'Ưu đãi giờ vàng' : 'Flash Deals')}
+          products={flashDeals}
+          vi={vi}
+          to="/shop?promo=true"
+          linkLabel={vi ? 'Xem tất cả ưu đãi' : 'All deals'}
+          tabs={[]}
+        >
+          <span className="price-num inline-flex min-h-[40px] items-center gap-2 text-[15px] font-bold text-[#9E1D15]">
+            {vi ? 'Kết thúc sau' : 'Ends in'}
+            <span className="rounded-full bg-[#9E1D15] px-3 py-1 text-[#FFF8EE]">
+              {String(Math.floor(dealSecondsLeft / 3600)).padStart(2, '0')}:
+              {String(Math.floor((dealSecondsLeft % 3600) / 60)).padStart(2, '0')}:
+              {String(dealSecondsLeft % 60).padStart(2, '0')}
+            </span>
+          </span>
+        </ProductShelf>
+      )}
 
       <ProductShelf
         title={hasDatedArrivals ? (vi ? 'Mới về' : 'New arrivals') : vi ? 'Mẫu nổi bật' : 'Featured styles'}
@@ -131,30 +148,18 @@ export function HomePage() {
       <CollectionRail vi={vi} products={products} />
 
       <ProductShelf
-        title={featuredTab === 'flash' ? flashSaleConfig?.title || (vi ? 'Ưu đãi giờ vàng' : 'Flash Deals') : vi ? 'Bán chạy' : 'Best Sellers'}
+        title={vi ? 'Bán chạy' : 'Best Sellers'}
         products={bestSellers}
         vi={vi}
-        to={featuredTab === 'flash' ? '/shop?promo=true' : '/shop?sort=bestseller'}
+        to="/shop?sort=bestseller"
         linkLabel={vi ? 'Xem tất cả' : 'View all'}
-        ranked={featuredTab !== 'flash'}
+        ranked
         tabs={[
-          { label: vi ? 'Tất cả' : 'All', active: featuredTab === 'bestseller', onSelect: () => setBestTab('bestseller') },
-          ...(flashActive ? [{ label: vi ? 'Ưu đãi giờ vàng' : 'Flash Deals', active: featuredTab === 'flash', onSelect: () => setBestTab('flash') }] : []),
-          { label: vi ? 'Nam' : 'Men', active: featuredTab === 'nam', onSelect: () => setBestTab('nam') },
-          { label: vi ? 'Nữ' : 'Women', active: featuredTab === 'nu', onSelect: () => setBestTab('nu') },
+          { label: vi ? 'Tất cả' : 'All', active: bestTab === 'bestseller', onSelect: () => setBestTab('bestseller') },
+          { label: vi ? 'Nam' : 'Men', active: bestTab === 'nam', onSelect: () => setBestTab('nam') },
+          { label: vi ? 'Nữ' : 'Women', active: bestTab === 'nu', onSelect: () => setBestTab('nu') },
         ]}
-      >
-        {featuredTab === 'flash' && (
-          <span className="price-num inline-flex items-center gap-1.5 rounded-full bg-[#9E1D15] px-3 py-1 text-[13px] font-bold text-[#FFF8EE]">
-            <Snowflake className="h-3.5 w-3.5 text-[#FDE68A]" />
-            <span>
-              {String(Math.floor(dealSecondsLeft / 3600)).padStart(2, '0')}:
-              {String(Math.floor((dealSecondsLeft % 3600) / 60)).padStart(2, '0')}:
-              {String(dealSecondsLeft % 60).padStart(2, '0')}
-            </span>
-          </span>
-        )}
-      </ProductShelf>
+      />
 
       <StudioOutfitBoard vi={vi} products={products} />
 

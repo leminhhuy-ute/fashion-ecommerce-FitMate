@@ -8,25 +8,35 @@ export function FloatingSupportWidget() {
   const { assistantOpen, setAssistantOpen } = useApp();
   const [expanded, setExpanded] = useState(false);
   const [showTop, setShowTop] = useState(false);
+  // On phones the button sits over the page, so it steps aside while the reader moves down and returns on the way up
+  const isProductDetail = pathname.startsWith('/product/');
+  // A product page has the buy bar in the same corner, so there the button only appears on the way up
+  const [aside, setAside] = useState(isProductDetail);
 
   useEffect(() => {
-    const onScroll = () => setShowTop(window.scrollY > 520);
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = Math.max(0, window.scrollY);
+      setShowTop(y > 520);
+      if (y < 80) setAside(isProductDetail);
+      else if (Math.abs(y - last) < 12) return;
+      else setAside(y > last);
+      last = y;
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [isProductDetail]);
 
-  useEffect(() => setExpanded(false), [pathname]);
+  useEffect(() => { setExpanded(false); setAside(isProductDetail); }, [pathname, isProductDetail]);
 
   if (assistantOpen) return null;
 
-  const isProductDetail = pathname.startsWith('/product/');
-
   return (
     <div
-      className={`fixed right-4 z-30 flex flex-col items-end gap-2.5 md:bottom-6 md:right-6 ${
+      className={`fixed right-3 z-30 flex flex-col items-end gap-2.5 transition duration-200 md:bottom-6 md:right-6 ${
         isProductDetail ? 'bottom-36' : 'bottom-20'
-      }`}
+      } ${aside && !expanded ? 'max-md:invisible max-md:translate-y-4 max-md:opacity-0' : ''}`}
     >
       {expanded && (
         <div className="flex flex-col items-end gap-2 animate-in fade-in slide-in-from-bottom-2 duration-150">
@@ -66,7 +76,7 @@ export function FloatingSupportWidget() {
           aria-label="Cuộn lên đầu trang"
           title="Lên đầu trang"
           data-snow
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#141722] shadow-lg transition hover:border-[#141722] cursor-pointer"
+          className="hidden h-10 w-10 items-center md:flex justify-center rounded-full border border-[#E5E7EB] bg-white/95 text-[#141722] shadow-lg transition hover:border-[#141722] cursor-pointer"
         >
           <ArrowUp className="h-4 w-4" />
         </button>
@@ -79,7 +89,7 @@ export function FloatingSupportWidget() {
         title="Tư vấn chọn size & Hỗ trợ khách hàng"
         aria-label={expanded ? 'Đóng menu hỗ trợ' : 'Mở hỗ trợ khách hàng FitMate'}
         data-snow
-        className="group relative flex h-12 w-12 items-center justify-center rounded-full bg-[#141722] text-white shadow-xl ring-4 ring-black/10 transition hover:scale-105 cursor-pointer"
+        className="group relative flex h-11 w-11 items-center justify-center rounded-full bg-[#141722] text-white shadow-xl md:h-12 md:w-12 ring-4 ring-black/10 transition hover:scale-105 cursor-pointer"
       >
         {!expanded && (
           <span className="absolute right-0 top-0 flex h-3 w-3">
