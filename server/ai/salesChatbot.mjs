@@ -954,6 +954,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
   const sections = [];
   const ragFacts = [];
   let suggestedProducts = [];
+  let outfit = null;
   let followUpChips = [];
   let authRequiredForOrder = false;
   const topDiscount = Math.floor(Math.max(0, ...sanitizedCatalog.filter((p) => p.inStock).map((p) => (1 - p.price / p.originalPrice) * 100 || 0)));
@@ -1232,6 +1233,11 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
           `${advice ? `${advice}\n\n` : ''}Mình gợi ý bộ đồ${who}${closetNote}, tổng **${topRec.addedCost.toLocaleString('vi-VN')}đ**${budgetNote}:\n${buyList}`
         );
         suggestedProducts = safeShopItems.slice(0, 3);
+        const closetIds = (topRec.closetItems || []).map((item) => item.id);
+        if (safeShopItems.length + closetIds.length >= 2) {
+          const sizes = hasBody ? safeShopItems.map((p) => [p.id, sizeFromChart(rawCatalog.find((r) => r.id === p.id), body).size]) : [];
+          outfit = { ids: safeShopItems.map((p) => p.id), closetIds, sizes: Object.fromEntries(sizes.filter(([, size]) => size)) };
+        }
         ragFacts.push(`GỢI Ý PHỐI ĐỒ: ${JSON.stringify(safeShopItems)} | Tổng: ${topRec.addedCost}đ | Lý do từng món: ${buyList}${advice ? ` | Lời khuyên: ${advice}` : ''}`);
         followUpChips.push(request.gender === 'nam' ? 'Đổi sang nữ' : 'Đổi sang nam', 'Có bộ nào rẻ hơn không?', 'Mẫu đầu tiên còn size nào?');
       } else {
@@ -1449,6 +1455,7 @@ export async function runSmartSalesChatbot(messageText = '', db, options = {}) {
     costVnd: 0,
     suggestedProducts: suggestedProducts.slice(0, 3).map(sanitizeProductForChatbot),
     selectedSize,
+    outfit,
     pageLinks: pageLinks.slice(0, 3),
     followUpChips: cleanChips,
     contextSummary: {

@@ -23,6 +23,8 @@ import {
   getScopedDbForUser,
   checkSqliteRateLimit,
   recordStorefrontEvent,
+  AI_EVENTS,
+  getAiVisits,
   getStorefrontFunnel,
   recordAffiliateClick,
   findAffiliateClick,
@@ -698,6 +700,7 @@ function flashSalePrice(db, product) {
   const pct = Number(cfg?.discountPct) || 0;
   if (!cfg?.enabled || pct <= 0 || !Array.isArray(cfg.productIds) || !cfg.productIds.includes(product.id)) return null;
   if (cfg.endsAt && Date.parse(cfg.endsAt) <= Date.now()) return null;
+  if (cfg.startsAt && Date.parse(cfg.startsAt) > Date.now()) return null;
   return Math.max(1000, Math.round((product.price * (100 - pct)) / 100 / 1000) * 1000);
 }
 
@@ -1711,7 +1714,10 @@ app.post('/api/ai/photo-tryon', async (req, res) => {
   }
 });
 
-const browserFunnelEvents = new Set(['view_product', 'add_to_cart', 'begin_checkout']);
+const browserFunnelEvents = new Set(['view_product', 'add_to_cart', 'begin_checkout', ...AI_EVENTS]);
+
+// Where a cart line came from, and the AI tool behind it
+const AI_ITEM_SOURCES = { 'chat-advisor': 'ai_chat', 'ai-stylist': 'ai_stylist', 'virtual-fitting': 'ai_tryon' };
 
 function storefrontAttribution(input) {
   const sessionId = String(input?.sessionId || '');
@@ -2073,6 +2079,8 @@ function calculateCheckout(db, authUser, payload) {
       colorHex: colorOpt?.hex || item.colorHex || product.colorHex,
       styles: product.styles,
       occasions: product.occasions,
+      // Which AI tool put this line in the cart, for the report on what the AI sells
+      ...(AI_ITEM_SOURCES[item.source] ? { source: item.source } : {}),
     });
   }
 
@@ -2102,11 +2110,13 @@ function calculateCheckout(db, authUser, payload) {
       (matchedVoucher.minSubtotal || 0).toLocaleString('vi-VN') + 'đ để dùng mã này.';
   }
   const voucher = !voucherError ? matchedVoucher : null;
+  const comboDiscount = verifiedItems.length >= 2 ? Math.round(subtotal * 0.05) : 0;
+  const voucherDiscount = (entry) => entry.type === 'fixed' ? Number(entry.value)
+    : entry.type === 'percent' ? Math.round(subtotal * entry.value / 100) : 0;
   let discount = 0;
-  if (voucher?.type === 'fixed') discount = voucher.value;
-  else if (voucher?.type === 'percent') discount = Math.round(subtotal * voucher.value / 100);
+  if (voucher) discount = voucherDiscount(voucher);
   else if (referrer) discount = 50000;
-  else if (!voucher && verifiedItems.length >= 2) discount = Math.round(subtotal * 0.05);
+  else discount = comboDiscount;
 
   const availablePoints = authUser ? Math.max(0, Number(udb.credits?.loyaltyPoints) || 0) : 0;
   const maxRedeemablePoints = Math.min(availablePoints, Math.floor(subtotal * 0.2 / 100));
@@ -2118,9 +2128,16 @@ function calculateCheckout(db, authUser, payload) {
   const shippingFee = freeShippingReason ? 0 : checkoutPolicy.standardShippingFee;
   const giftFee = giftWrap && availablePoints < 250 ? 25000 : 0;
   const total = Math.max(0, subtotal - discount - pointsDiscount + shippingFee + giftFee);
+  // What each code takes off compared with using no code. A code replaces the combo discount, so it can come out lower.
+  const paysShipping = !freeShippingReason || freeShippingReason === 'voucher';
+  const rankedVouchers = eligibleVouchers.map((entry) => ({
+    ...entry,
+    saving: Math.min(voucherDiscount(entry), subtotal) - comboDiscount +
+      (entry.type === 'freeship' && paysShipping ? checkoutPolicy.standardShippingFee : 0),
+  })).sort((a, b) => b.saving - a.saving);
   return {
     verifiedItems, code, referrer, voucherError, voucher, delivery,
-    summary: { subtotal, discount, maxRedeemablePoints, pointsUsed, pointsDiscount, shippingFee, freeShippingReason, giftFee, total, eligibleVouchers },
+    summary: { subtotal, discount, maxRedeemablePoints, pointsUsed, pointsDiscount, shippingFee, freeShippingReason, giftFee, total, eligibleVouchers: rankedVouchers },
   };
 }
 
@@ -2243,7 +2260,10 @@ function placeOrder(req) {
   // Referral reward is granted only after the friend's order is delivered (see grantDeliveredRewards)
 
   const now = new Date();
-  const orderId = `FM-${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(db.orders.length + 1).padStart(3, '0')}`;
+  const orderDay = `FM-${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-`;
+  // Counting orders alone can repeat a code once orders have been removed
+  const lastToday = Math.max(0, ...db.orders.filter((entry) => entry.id.startsWith(orderDay)).map((entry) => Number(entry.id.slice(orderDay.length)) || 0));
+  const orderId = orderDay + String(Math.max(db.orders.length, lastToday) + 1).padStart(3, '0');
 
   const cleanVat =
     vatInvoice && vatInvoice.companyName && vatInvoice.taxId
@@ -2631,9 +2651,14 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
         error: 'Đơn hàng đã chuyển sang khâu đóng gói/giao hàng nên không thể đổi địa chỉ trực tiếp.',
       });
     }
-    const newAddress = String(body.newAddress || '').trim();
+    // With a chosen ward the server writes the address, the same way as at checkout
+    const delivery = body.delivery ? resolveDelivery(body.delivery) : null;
+    if (body.delivery && (!delivery || delivery.street.length < 3)) {
+      return res.status(400).json({ error: 'Vui lòng nhập số nhà, tên đường và chọn phường/xã giao hàng.' });
+    }
+    const newAddress = delivery ? delivery.address : String(body.newAddress || '').trim();
     if (newAddress.length >= 6 && newAddress !== order.customer.address) {
-      const innerWard = innerWardFromText(newAddress);
+      const innerWard = delivery ? (delivery.ward.innerCity ? delivery.ward : null) : innerWardFromText(newAddress);
       if (order.freeShippingReason === 'inner_city' && !innerWard) {
         return res.status(400).json({
           error: 'Đơn này được miễn phí giao trong nội thành TP.HCM. Địa chỉ mới cần ghi rõ phường nội thành và TP.HCM; nếu giao nơi khác, vui lòng hủy đơn và đặt lại.',
@@ -2641,7 +2666,8 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
       }
       order.customer.address = newAddress;
       // The old map pin no longer matches the new address
-      order.delivery = innerWard ? { provinceCode: HCM_PROVINCE_CODE, wardCode: innerWard.code, location: null } : null;
+      const ward = delivery?.ward || innerWard;
+      order.delivery = ward ? { provinceCode: ward.provinceCode || HCM_PROVINCE_CODE, wardCode: ward.code, location: null } : null;
       notifyBuyer(db, order, {
         type: 'order',
         title: `Đơn ${order.id}: đã đổi địa chỉ nhận`,
@@ -2902,17 +2928,26 @@ app.put('/api/admin/flash-sale', (req, res) => {
   const actor = requireAdmin(req, res, db);
   if (!actor) return;
   const body = req.body || {};
+  const endsAt = body.endsAt || new Date(Date.now() + 5 * 3600 * 1000).toISOString();
+  const startsAt = body.startsAt || null;
+  if (Number.isNaN(Date.parse(endsAt)) || (startsAt && Number.isNaN(Date.parse(startsAt)))) {
+    return res.status(400).json({ error: 'Giờ bắt đầu hoặc giờ kết thúc không hợp lệ.' });
+  }
+  if (startsAt && Date.parse(startsAt) >= Date.parse(endsAt)) {
+    return res.status(400).json({ error: 'Giờ bắt đầu phải trước giờ kết thúc.' });
+  }
   db.flashSaleConfig = {
     ...(db.flashSaleConfig || {}),
     enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
     title: String(body.title || 'Ưu Đãi Giờ Vàng').trim(),
     subtitle: String(body.subtitle || 'Số lượng có hạn trong ngày — Giao toàn quốc').trim(),
-    endsAt: body.endsAt || new Date(Date.now() + 5 * 3600 * 1000).toISOString(),
+    startsAt,
+    endsAt,
     productIds: Array.isArray(body.productIds) ? body.productIds.filter((id) => typeof id === 'string').slice(0, 8) : [],
     // % off applied to the real checkout price of the selected products while the sale runs (0 = label only)
     discountPct: Math.max(0, Math.min(70, Math.round(Number(body.discountPct ?? db.flashSaleConfig?.discountPct) || 0))),
   };
-  logAudit(db, actor, 'Cập nhật giảm giá theo giờ', db.flashSaleConfig.title, `Trạng thái: ${db.flashSaleConfig.enabled ? 'Đang chạy' : 'Tạm tắt'} · ${db.flashSaleConfig.productIds.length} sản phẩm`);
+  logAudit(db, actor, 'Cập nhật giảm giá theo giờ', db.flashSaleConfig.title, `Trạng thái: ${!db.flashSaleConfig.enabled ? 'Tạm tắt' : startsAt && Date.parse(startsAt) > Date.now() ? 'Đã hẹn giờ' : 'Đang chạy'} · ${db.flashSaleConfig.productIds.length} sản phẩm`);
   saveDb(db);
   res.json({ flashSale: db.flashSaleConfig });
 });
@@ -3214,6 +3249,33 @@ app.post('/api/admin/staff/:id/reset-password', (req, res) => {
 });
 
 // ADMIN & STAFF OPERATIONAL ANALYTICS
+// How shoppers who used an AI tool compare with those who did not, and what was sold straight from an AI suggestion
+function aiImpact(db) {
+  const { groups, tools } = getAiVisits();
+  const sold = Object.fromEntries(AI_EVENTS.map((event) => [event, { orders: 0, units: 0, revenue: 0 }]));
+  const total = { orders: 0, units: 0, revenue: 0 };
+  let storeRevenue = 0;
+  for (const order of db.orders || []) {
+    if (order.status === 'cancelled' || order.status === 'returned') continue;
+    const touched = new Set();
+    for (const item of order.items || []) {
+      if (item.returned) continue;
+      const amount = item.price * item.quantity;
+      storeRevenue += amount;
+      const event = AI_ITEM_SOURCES[item.source];
+      if (!event) continue;
+      touched.add(event);
+      for (const row of [sold[event], total]) { row.units += item.quantity; row.revenue += amount; }
+    }
+    for (const event of touched) sold[event].orders += 1;
+    if (touched.size) total.orders += 1;
+  }
+  return {
+    ...groups, total, storeRevenue,
+    tools: AI_EVENTS.map((event) => ({ event, visits: 0, buyers: 0, ...tools[event], ...sold[event] })),
+  };
+}
+
 const STAFF_ANALYTICS_KEYS = new Set(['inventoryAlerts', 'codRiskSummary']);
 
 app.get('/api/admin/analytics', (req, res) => {
@@ -3238,6 +3300,7 @@ app.get('/api/admin/analytics', (req, res) => {
     vouchers: actor.role === 'admin' ? db.vouchers || [] : [],
     flashSaleConfig: actor.role === 'admin' ? db.flashSaleConfig || null : null,
     restockAlerts: db.restockAlerts || [],
+    aiImpact: actor.role === 'admin' ? aiImpact(db) : null,
     affiliateTodo: actor.role === 'admin' ? affiliateTodo(db) : 0,
     auditLogs: actor.role === 'admin' ? db.auditLogs || [] : [],
   });
@@ -3494,6 +3557,35 @@ app.patch('/api/admin/orders/:id/tracking', (req, res) => {
   res.json({ ok: true, order });
 });
 
+// A cash order from a buyer who often cancels or returns, or a dear one, is confirmed by phone before it is packed
+function needsCodCall(order, orders) {
+  return isCashOnDelivery(order.paymentMethod) && ['confirmed', 'packing'].includes(order.status) && !isExchangeShipment(order) &&
+    order.codCall?.result !== 'confirmed' && computeCodRiskForOrder(order, orders).level !== 'low';
+}
+
+app.post('/api/admin/orders/:id/call', (req, res) => {
+  const db = loadDb();
+  const actor = requireStaffOrAdmin(req, res, db);
+  if (!actor) return;
+  const order = (db.orders || []).find((entry) => entry.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Không tìm thấy đơn hàng.' });
+  const { result } = req.body || {};
+  if (!['confirmed', 'no_answer'].includes(result)) return res.status(400).json({ error: 'Kết quả cuộc gọi không hợp lệ.' });
+  if (!isCashOnDelivery(order.paymentMethod) || !['confirmed', 'packing'].includes(order.status)) {
+    return res.status(409).json({ error: 'Chỉ đơn trả tiền khi nhận hàng và chưa gửi đi mới cần gọi xác nhận.' });
+  }
+  order.codCall = { result, attempts: (order.codCall?.attempts || 0) + 1, by: actor.name, at: new Date().toISOString() };
+  logAudit(db, actor, 'Gọi xác nhận đơn', order.id, result === 'confirmed' ? 'Khách đồng ý nhận hàng' : `Khách không nghe máy, lần ${order.codCall.attempts}`);
+  if (result === 'no_answer' && order.codCall.attempts === 1) {
+    notifyBuyer(db, order, {
+      type: 'order', title: `Đơn ${order.id}: shop chưa gọi được cho bạn`,
+      body: 'FitMate cần xác nhận đơn trước khi gửi hàng. Bạn để ý điện thoại hoặc gọi lại 1900 27 27 37 giúp shop nhé.', link: '/orders',
+    });
+  }
+  saveDb(db);
+  res.json({ order });
+});
+
 app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
   const db = loadDb();
   const actor = requireStaffOrAdmin(req, res, db);
@@ -3508,6 +3600,10 @@ app.post('/api/admin/orders/:id/pack-ship', (req, res) => {
   }
   if (order.paymentMethod === 'VIETQR' && order.paymentStatus === 'pending') {
     return res.status(409).json({ error: 'Đơn chuyển khoản chưa nhận được tiền. Hãy xác nhận đã nhận tiền trước khi giao hàng.' });
+  }
+
+  if (needsCodCall(order, db.orders)) {
+    return res.status(409).json({ error: 'Đơn này cần gọi khách xác nhận trước khi đóng gói.', code: 'COD_CALL_NEEDED' });
   }
 
   const { verifiedKeys, carrier, trackingCode, note } = req.body || {};
@@ -3888,11 +3984,13 @@ app.patch('/api/admin/marketing/:id', (req, res) => {
 
 app.post('/api/admin/reset', (req, res) => {
   const db = loadDb();
-  if (!requireAdmin(req, res, db)) return;
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
   // Preserve active admin session so resetting demo data doesn't kick the admin out!
   const prevSessions = db.sessions || {};
   const fresh = resetDb();
   fresh.sessions = prevSessions;
+  logAudit(fresh, actor, 'Đưa dữ liệu về ban đầu', 'Toàn bộ cửa hàng', 'Xóa đơn, tài khoản và thay đổi phát sinh, nạp lại dữ liệu mẫu');
   saveDb(fresh);
   res.json({ ok: true, productsCount: fresh.products.length });
 });

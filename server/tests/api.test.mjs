@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -760,6 +761,20 @@ test('19. True Online P&L, COD Risk Scoring & Anti-Mistake Pick-Pack-Ship Verifi
   const found = listRes.json.orders.find((o) => o.id === orderId);
   assert.ok(found?.codRisk && ['low', 'medium', 'high'].includes(found.codRisk.level));
 
+  // A risky cash order is confirmed by phone first
+  if (found.codRisk.level !== 'low') {
+    const pack = () => req(`/api/admin/orders/${orderId}/pack-ship`, { method: 'POST', headers: { Authorization: `Bearer ${staffToken}` }, body: '{}' });
+    const call = (result, token = staffToken) => req(`/api/admin/orders/${orderId}/call`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ result }),
+    });
+    assert.equal((await pack()).json.code, 'COD_CALL_NEEDED');
+    assert.equal((await call('confirmed', memberToken)).status, 403);
+    assert.equal((await call('maybe')).status, 400);
+    assert.equal((await call('no_answer')).json.order.codCall.attempts, 1);
+    assert.equal((await pack()).json.code, 'COD_CALL_NEEDED');
+    assert.equal((await call('confirmed')).json.order.codCall.attempts, 2);
+  }
+
   // Incomplete Pick-Pack checklist MUST be rejected (anti-mistake guard!)
   const failPack = await req(`/api/admin/orders/${orderId}/pack-ship`, {
     method: 'POST',
@@ -1489,6 +1504,16 @@ test('32. Flash Sale discount changes the real checkout price; new products get 
   assert.equal(shown.originalPrice >= base, true);
   const quote = await req('/api/orders/quote', { method: 'POST', body: JSON.stringify({ items: [{ productId: 'prod-01', size: 'M', quantity: 1 }] }) });
   assert.equal(quote.json.subtotal, expected);
+  const schedule = (startsAt, endsAt) => req('/api/admin/flash-sale', {
+    method: 'PUT', headers: admin,
+    body: JSON.stringify({ enabled: true, title: 'Test', productIds: ['prod-01'], discountPct: 20, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() }),
+  });
+  const now = Date.now();
+  assert.equal((await schedule(now + 7200e3, now + 3600e3)).status, 400, 'starts after it ends');
+  assert.equal((await schedule(now + 400, now + 3600e3)).status, 200);
+  assert.equal((await req('/api/products/prod-01')).json.product.price, base, 'a planned sale waits for its start');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal((await req('/api/products/prod-01')).json.product.price, expected, 'and then starts by itself');
   await req('/api/admin/flash-sale', { method: 'PUT', headers: admin, body: JSON.stringify({ enabled: false, productIds: [], discountPct: 0 }) });
   assert.equal((await req('/api/products/prod-01')).json.product.price, base);
 
@@ -1585,6 +1610,61 @@ test('35. Single-outfit QR share for friend feedback & serverless cold-start URL
   assert.equal(coldRes.json.poll.creatorName, 'Huy');
 });
 
+test('Each voucher tells what it really saves compared with using none', async () => {
+  const items = (await req('/api/products')).json.products
+    .filter((p) => p.price < 500000 && p.variants[0]?.stock > 3).slice(0, 2)
+    .map((p) => ({ productId: p.id, size: p.variants[0].size, quantity: 1 }));
+  const quote = async (promoCode) => (await req('/api/orders/quote', { method: 'POST', body: JSON.stringify({ items, promoCode }) })).json;
+  const plain = await quote();
+  assert.ok(plain.eligibleVouchers.length > 1);
+  for (const voucher of plain.eligibleVouchers) {
+    assert.equal(plain.total - (await quote(voucher.code)).total, voucher.saving, voucher.code);
+  }
+  const savings = plain.eligibleVouchers.map((voucher) => voucher.saving);
+  assert.deepEqual(savings, [...savings].sort((a, b) => b - a));
+});
+
+test('The chat hands over a whole outfit with sizes when the shopper gives their body', async () => {
+  const ask = async (message) => (await req('/api/ai/hybrid-chat', { method: 'POST', body: JSON.stringify({ message }) })).json;
+  for (const message of ['Phối bộ đồ nam đi làm dưới 1 triệu, mình cao 1m72 nặng 65kg', 'Gợi ý cho mình một bộ nam đi chơi, cao 1m72 nặng 65kg']) {
+    const answer = await ask(message);
+    assert.ok(answer.outfit?.ids.length >= 2, message);
+    assert.equal(Object.keys(answer.outfit.sizes).length, answer.outfit.ids.length);
+  }
+  assert.ok(!(await ask('Bộ sưu tập hàng mới có gì nổi bật?')).outfit);
+  assert.ok(!(await ask('Nam cao 1m72 nặng 65kg mặc áo size nào vừa?')).outfit);
+});
+
+test('The AI report counts visits, buyers and what was added from an AI suggestion', async () => {
+  const report = async () => (await req('/api/admin/analytics', { headers: { Authorization: `Bearer ${adminToken}` } })).json.aiImpact;
+  const before = await report();
+  const product = (await req('/api/products')).json.products.find((p) => p.variants.some((v) => v.stock > 5));
+  const size = product.variants.find((v) => v.stock > 5).size;
+  const visit = (event, sessionId) => req('/api/telemetry', { method: 'POST', body: JSON.stringify({ event, sessionId, productId: product.id }) });
+  const [buyer, looker, plain] = [randomUUID(), randomUUID(), randomUUID()];
+  await visit('ai_tryon', buyer);
+  await visit('ai_tryon', buyer);
+  await visit('ai_chat', looker);
+  await visit('view_product', plain);
+  const order = await req('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ productId: product.id, size, quantity: 1, source: 'virtual-fitting' }], attribution: { sessionId: buyer },
+      customer: { name: 'Khach Dung AI', phone: '0912000088', address: '12 Lê Lợi, Phường Bến Thành, TP.HCM' },
+    }),
+  });
+  assert.equal(order.status, 201);
+  const after = await report();
+  assert.equal(after.withAi.visits - before.withAi.visits, 2);
+  assert.equal(after.withAi.buyers - before.withAi.buyers, 1);
+  assert.equal(after.withoutAi.visits - before.withoutAi.visits, 1);
+  const tool = (entry) => entry.tools.find((row) => row.event === 'ai_tryon');
+  assert.equal(tool(after).units - tool(before).units, 1);
+  assert.equal(after.total.revenue - before.total.revenue, product.price);
+  const staff = await req('/api/admin/analytics', { headers: { Authorization: `Bearer ${staffToken}` } });
+  assert.ok(!staff.json.aiImpact, "staff see no sales figures");
+});
+
 test('Orders inside inner Ho Chi Minh City ship free; other areas keep the standard rule', async () => {
   const products = (await req('/api/products')).json.products;
   const product = products.find((p) => p.price < 390000 && p.variants.some((v) => v.stock > 5));
@@ -1635,6 +1715,17 @@ test('Orders inside inner Ho Chi Minh City ship free; other areas keep the stand
   assert.equal(moved.status, 200);
   assert.equal(moved.json.order.delivery.wardCode, '26968');
   assert.equal(moved.json.order.delivery.location, null);
+
+  // The account page sends the chosen ward instead of free text
+  const pick = (chosen) => req('/api/orders/' + order.id + '/customer-action', {
+    method: 'POST', body: JSON.stringify({ action: 'update_address', delivery: chosen, phone: '0912000077' }),
+  });
+  assert.equal((await pick({ wardCode: BEN_THANH, streetLine: '' })).status, 400);
+  assert.equal((await pick({ wardCode: '99999', streetLine: '9 Lê Lợi' })).status, 400);
+  assert.equal((await pick({ wardCode: BA_DINH, streetLine: '9 Phan Đình Phùng' })).status, 400);
+  const picked = await pick({ wardCode: BEN_THANH, streetLine: '9 Lê Lợi' });
+  assert.equal(picked.json.order.customer.address, '9 Lê Lợi, Phường Bến Thành, Thành phố Hồ Chí Minh');
+  assert.equal(picked.json.order.delivery.wardCode, BEN_THANH);
 });
 
 test('Address search falls back from house number to street, stays inside the ward and is cached', async () => {

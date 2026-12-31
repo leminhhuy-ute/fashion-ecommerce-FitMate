@@ -281,6 +281,8 @@ export function AiStylistPage() {
         });
         if (seq !== requestSeqRef.current) return;
         setResult(res);
+        // The first result comes with the page; only later ones were asked for
+        if (seq > 1) api.trackStorefront('ai_stylist');
         setSwapOpenKey(null);
         const si = res?.structuredIntent;
         if (overrides?.fromPrompt && si) {
@@ -556,7 +558,10 @@ export function AiStylistPage() {
       ...rec.shopItems.map((si: any) => products.find((p) => p.id === si.id) || si),
     ];
     loadOutfitIntoFitting(fullItems);
-    navigate('/fitting-room?mode=ai-photo&autoTry=1');
+    const sizes = Object.fromEntries(
+      (rec.shopItems || []).map((si: any) => [si.id, getSelectedSizeForProduct(si.id, si.recommendedSize)])
+    );
+    navigate('/fitting-room?mode=ai-photo&autoTry=1', { state: { sizes } });
   };
 
   const handleAddFullSetWithSizes = (rec: any) => {

@@ -521,6 +521,27 @@ export function recordStorefrontEvent({ event, key, sessionId, productId, utm })
     utm?.medium || null, utm?.campaign || null, new Date().toISOString());
 }
 
+export const AI_EVENTS = ['ai_chat', 'ai_stylist', 'ai_tryon'];
+
+/** Visits that used an AI tool against those that did not, and how many of each placed an order. */
+export function getAiVisits() {
+  const conn = getSqlite();
+  const inAi = AI_EVENTS.map((event) => `'${event}'`).join(', ');
+  const visits = `SELECT session_id, MAX(event IN (${inAi})) AS used_ai, MAX(event = 'order_created') AS bought
+    FROM storefront_funnel WHERE session_id IS NOT NULL GROUP BY session_id`;
+  const rows = conn.prepare(`SELECT used_ai, COUNT(*) AS visits, SUM(bought) AS buyers FROM (${visits}) GROUP BY used_ai`).all();
+  const group = (used) => {
+    const row = rows.find((entry) => Number(entry.used_ai) === used);
+    return { visits: Number(row?.visits || 0), buyers: Number(row?.buyers || 0) };
+  };
+  const perTool = conn.prepare(`SELECT f.event AS event, COUNT(*) AS visits, SUM(v.bought) AS buyers FROM storefront_funnel f
+    JOIN (${visits}) v ON v.session_id = f.session_id WHERE f.event IN (${inAi}) GROUP BY f.event`).all();
+  return {
+    groups: { withAi: group(1), withoutAi: group(0) },
+    tools: Object.fromEntries(perTool.map((row) => [row.event, { visits: Number(row.visits), buyers: Number(row.buyers) }])),
+  };
+}
+
 export function getStorefrontFunnel() {
   return getSqlite().prepare(
     'SELECT event, utm_source AS source, utm_medium AS medium, utm_campaign AS campaign, COUNT(*) AS count ' +

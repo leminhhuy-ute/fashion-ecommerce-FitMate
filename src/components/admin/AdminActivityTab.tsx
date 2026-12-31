@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, formatDateVi, formatVnd } from '../../lib/api';
-import { Button, EmptyState, PageHead, Pager, Panel, errorText, inputClass, usePaged } from './adminUi';
+import { Button, ConfirmDialog, EmptyState, PageHead, Pager, Panel, errorText, inputClass, usePaged, type ConfirmRequest } from './adminUi';
 import type { AdminData } from './adminData';
 
 interface AuditLog { id: string; actorName: string; actorRole: string; action: string; target: string; detail: string; createdAt: string }
@@ -10,6 +10,7 @@ export function AdminActivityTab({ data }: { data: AdminData }) {
   const logs = (analytics.auditLogs || []) as AuditLog[];
   const people = [...new Set(logs.map((log) => log.actorName))];
   const [person, setPerson] = useState('');
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const list = person ? logs.filter((log) => log.actorName === person) : logs;
   const { page, pages, setPage, visible } = usePaged(list, 30, person);
   const budget = analytics.aiBudgetStatus;
@@ -46,6 +47,14 @@ export function AdminActivityTab({ data }: { data: AdminData }) {
           </details>
         </Panel>
       )}
+      <Panel title="Đưa dữ liệu về ban đầu" hint="Dùng trước buổi trình bày để có lại dữ liệu mẫu sạch.">
+        <Button tone="danger" onClick={() => setConfirm({
+          title: 'Xóa hết và nạp lại dữ liệu mẫu?', danger: true, confirmLabel: 'Xóa và nạp lại',
+          body: <>Mọi đơn hàng, tài khoản khách tự đăng ký, đánh giá, mã giảm giá và số tồn kho đã sửa sẽ bị xóa. Các tài khoản mẫu trở lại như ban đầu. <strong>Bước này không quay lại được.</strong></>,
+          action: async () => { await api.resetDemoData(); await reload(); notify('Đã đưa cửa hàng về dữ liệu ban đầu.'); },
+        })}>Xóa và nạp lại dữ liệu mẫu</Button>
+      </Panel>
+      {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} notify={notify} />}
     </div>
   );
 }

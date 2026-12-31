@@ -196,13 +196,48 @@ function Suggestions({ data }: { data: AdminData }) {
   );
 }
 
+const AI_TOOLS: Record<string, string> = { ai_chat: 'Trợ lý chat', ai_stylist: 'Gợi ý phối đồ', ai_tryon: 'Phòng thử đồ AI' };
+const rate = (group: { visits: number; buyers: number }) => group.visits ? (group.buyers / group.visits) * 100 : 0;
+const percent = (value: number) => `${value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
+
+function AiReport({ analytics }: { analytics: AdminData['analytics'] }) {
+  const ai = analytics.aiImpact;
+  if (!ai) return <EmptyState title="Chưa có số liệu" />;
+  const share = ai.storeRevenue ? (ai.total.revenue / ai.storeRevenue) * 100 : 0;
+  const groups = [{ label: 'Có dùng AI', color: '#2F45C5', ...ai.withAi }, { label: 'Không dùng AI', color: '#8A92A6', ...ai.withoutAi }];
+  const top = Math.max(...groups.map(rate), 1);
+  return (
+    <div className="space-y-5">
+      <Panel title="Tỷ lệ mua hàng" hint="So sánh các lượt ghé có dùng và không dùng công cụ AI. Người đang muốn mua cũng hay dùng AI hơn, nên chênh lệch này không chứng minh AI là nguyên nhân.">
+        <ul className="max-w-[640px] space-y-4 text-[15px]">
+          {groups.map((group) => (
+            <li key={group.label}>
+              <div className="flex flex-wrap justify-between gap-x-4"><strong>{group.label}</strong><span className="price-num text-[#414757]">{group.visits ? <><strong>{percent(rate(group))}</strong> · {group.buyers} trên {group.visits} lượt ghé có mua</> : 'Chưa có lượt ghé nào'}</span></div>
+              <div className="mt-1.5 h-3 rounded-full bg-[#EEF0F4]" aria-hidden><div className="h-full rounded-full" style={{ width: `${(rate(group) / top) * 100}%`, background: group.color }} /></div>
+            </li>
+          ))}
+        </ul>
+        {Math.min(ai.withAi.visits, ai.withoutAi.visits) < 30 && <p className="mt-4 text-[14px] text-[#5C6274]">Mới có ít lượt ghé, tỷ lệ còn có thể thay đổi nhiều.</p>}
+      </Panel>
+      <Panel title="Bán được từ gợi ý của AI" hint="Món khách thêm vào giỏ ngay từ trợ lý chat, trang phối đồ hoặc phòng thử đồ. Không gồm đơn hủy và hàng đã trả.">
+        <p className="mb-3 text-[15px]"><strong className="price-num font-heading text-[24px]">{formatVnd(ai.total.revenue)}</strong> từ {ai.total.orders} đơn, {percent(share)} tiền hàng đã bán.</p>
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-[14.5px]">
+          <thead><tr className="border-b border-[#D9DDE6]"><th className="py-2 pr-3">Công cụ</th><th className="pr-3 text-right">Lượt ghé có dùng</th><th className="pr-3 text-right">Tỷ lệ mua sau đó</th><th className="pr-3 text-right">Số món bán</th><th className="text-right">Tiền hàng</th></tr></thead>
+          <tbody>{ai.tools.map((tool: { event: string; visits: number; buyers: number; units: number; revenue: number }) => (
+            <tr key={tool.event} className="price-num border-b border-[#EEF0F4]"><td className="py-2.5 pr-3 font-medium">{AI_TOOLS[tool.event]}</td><td className="pr-3 text-right">{tool.visits}</td><td className="pr-3 text-right">{tool.visits ? percent(rate(tool)) : 'Chưa có'}</td><td className="pr-3 text-right">{tool.units}</td><td className="text-right">{formatVnd(tool.revenue)}</td></tr>
+          ))}</tbody></table></div>
+      </Panel>
+    </div>
+  );
+}
+
 export function AdminReportsTab({ data }: { data: AdminData }) {
-  const [view, setView] = useState<'sales' | 'profit' | 'ideas'>('sales');
+  const [view, setView] = useState<'sales' | 'ai' | 'profit' | 'ideas'>('sales');
   return (
     <div className="space-y-5">
       <PageHead title="Báo cáo" />
-      <FilterTabs label="Loại báo cáo" value={view} onChange={setView} options={[{ key: 'sales', label: 'Doanh thu' }, { key: 'profit', label: 'Lãi ước tính' }, { key: 'ideas', label: 'Gợi ý size và giá' }]} />
-      {view === 'sales' ? <Sales analytics={data.analytics} /> : view === 'profit' ? <Profit analytics={data.analytics} /> : <Suggestions data={data} />}
+      <FilterTabs label="Loại báo cáo" value={view} onChange={setView} options={[{ key: 'sales', label: 'Doanh thu' }, { key: 'ai', label: 'Hiệu quả AI' }, { key: 'profit', label: 'Lãi ước tính' }, { key: 'ideas', label: 'Gợi ý size và giá' }]} />
+      {view === 'sales' ? <Sales analytics={data.analytics} /> : view === 'ai' ? <AiReport analytics={data.analytics} /> : view === 'profit' ? <Profit analytics={data.analytics} /> : <Suggestions data={data} />}
     </div>
   );
 }

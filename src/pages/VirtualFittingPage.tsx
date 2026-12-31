@@ -1,5 +1,5 @@
-import React, { useState, useEffect, Suspense, useMemo } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useState, useEffect, Suspense, useMemo } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ShoppingBag,
   X,
@@ -34,7 +34,8 @@ const QUICK_OUTFIT_PRESETS = [
 export function VirtualFittingPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { products, closet, user, openAuthModal, fittingSelection, setFittingSelection, loadOutfitIntoFitting, addToCart, addManyToCart, notify } = useApp();
+  const location = useLocation();
+  const { products, closet, user, profile, openAuthModal, fittingSelection, setFittingSelection, loadOutfitIntoFitting, addToCart, addManyToCart, notify } = useApp();
 
   const [autoTryOnMount, setAutoTryOnMount] = useState<boolean>(searchParams.get('autoTry') === '1');
   const [activeSlot, setActiveSlot] = useState<'top' | 'outerwear' | 'bottom' | 'footwear' | 'accessory'>('top');
@@ -42,6 +43,8 @@ export function VirtualFittingPage() {
   const [sourceFilter, setSourceFilter] = useState<'shop' | 'closet'>('shop');
   const [pickerSearch, setPickerSearch] = useState('');
   const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
+  const [advisedSizes, setAdvisedSizes] = useState<Record<string, string>>({});
+  const [triedIds, setTriedIds] = useState<string[]>([]);
   const [latestTryOnPhoto, setLatestTryOnPhoto] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareOutfitPayload | null>(null);
 
@@ -52,7 +55,15 @@ export function VirtualFittingPage() {
 
   useEffect(() => {
     if (searchParams.get('autoTry') === '1') setAutoTryOnMount(true);
-  }, [searchParams]);
+    // Sizes already chosen with the outfit in the chat or on the styling page
+    const sizes = (location.state as { sizes?: Record<string, string> } | null)?.sizes;
+    if (sizes) setItemSizes((previous) => ({ ...previous, ...sizes }));
+  }, [location.key]);
+
+  const keepTryOnResult = useCallback((photo: string | null, ids: string[]) => {
+    setLatestTryOnPhoto(photo);
+    setTriedIds(ids);
+  }, []);
 
   // Support shareable outfit links: /fitting-room?items=prod-02,prod-69
   useEffect(() => {
@@ -129,20 +140,30 @@ export function VirtualFittingPage() {
   const totalShopPrice = wornShopItems.reduce((sum, p) => sum + p.price, 0);
   const comboDiscountPreview = wornShopItems.length >= 2 ? Math.round(totalShopPrice * 0.12) : 0;
 
+  const wornIds = wornShopItems.map((p) => p.id).join(',');
+  const body = user ? profile?.measurements : null;
+  useEffect(() => {
+    if (!body || !wornIds) return;
+    let active = true;
+    Promise.all(wornIds.split(',').map((id) => api.adviseSize(id, body).then((advice) => [id, advice.recommendedSize]).catch(() => null)))
+      .then((rows) => {
+        if (active) setAdvisedSizes(Object.fromEntries(rows.filter((row): row is [string, string] => Boolean(row?.[1]))));
+      });
+    return () => { active = false; };
+  }, [wornIds, body]);
+
   const getSizeForItem = (p: Product) => {
-    if (itemSizes[p.id]) return itemSizes[p.id];
+    const wanted = itemSizes[p.id] || advisedSizes[p.id];
+    if (p.variants?.some((v) => v.size === wanted && v.stock > 0)) return wanted;
     const avail = p.variants?.find((v) => v.stock > 0);
     return avail?.size || 'M';
   };
 
-  const handleAddAllWornToCart = () => {
-    if (wornShopItems.length === 0) return;
-    if (wornShopItems.length === 1) {
-      addToCart(wornShopItems[0], getSizeForItem(wornShopItems[0]), 1, 'virtual-fitting');
-      return;
-    }
-    addManyToCart(wornShopItems, 'virtual-fitting');
+  const buyItems = (items: Product[]) => {
+    if (items.length === 1) return addToCart(items[0], getSizeForItem(items[0]), 1, 'virtual-fitting');
+    addManyToCart(items, 'virtual-fitting', undefined, Object.fromEntries(items.map((p) => [p.id, getSizeForItem(p)])));
   };
+  const triedItems = latestTryOnPhoto ? products.filter((p) => triedIds.includes(p.id) && p.inStock) : [];
 
   return (
     <div className="bg-white min-h-screen pb-20">
@@ -185,10 +206,24 @@ export function VirtualFittingPage() {
                 selection={fittingSelection}
                 autoTryOnMount={autoTryOnMount}
                 onAutoTryConsumed={() => setAutoTryOnMount(false)}
-                onTryOnResultChange={setLatestTryOnPhoto}
+                onTryOnResultChange={keepTryOnResult}
                 linkedOutfitGender={linkedOutfitGender}
               />
             </Suspense>
+            {triedItems.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D3DBF7] bg-[#F3F5FD] p-4">
+                <div className="min-w-0 text-[14px] text-[#141722]">
+                  <p className="font-heading text-[16px] font-bold">Bạn ưng bộ này chứ?</p>
+                  <p className="mt-0.5">
+                    {triedItems.map((p) => `${p.name} size ${getSizeForItem(p)}`).join(', ')}
+                    {triedItems.some((p) => advisedSizes[p.id] && getSizeForItem(p) === advisedSizes[p.id]) && '. Size chọn theo số đo của bạn.'}
+                  </p>
+                </div>
+                <button type="button" onClick={() => buyItems(triedItems)} className="btn-primary inline-flex items-center justify-center gap-2 px-5 text-[14px] cursor-pointer max-sm:w-full">
+                  <ShoppingBag className="h-4 w-4" aria-hidden /> {triedItems.length > 1 ? 'Mua cả bộ' : 'Thêm vào giỏ'} · {formatVnd(triedItems.reduce((sum, p) => sum + p.price, 0))}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* RIGHT: Visual Garment Wardrobe + Instant Checkout Summary */}
@@ -453,7 +488,7 @@ export function VirtualFittingPage() {
                 <div className="space-y-2">
                   <button
                     type="button"
-                    onClick={handleAddAllWornToCart}
+                    onClick={() => buyItems(wornShopItems)}
                     className="btn-primary flex w-full items-center justify-center gap-2 text-[14px] cursor-pointer"
                   >
                     <ShoppingBag className="h-4 w-4 shrink-0" />

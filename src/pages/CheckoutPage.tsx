@@ -58,6 +58,7 @@ export function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'VIETQR' | 'SANDBOX_VNPAY' | 'SANDBOX_MOMO'>('COD');
   const [promoCode, setPromoCode] = useState(appliedVoucher || '');
   const [draftPromo, setDraftPromo] = useState('');
+  const [priceAttempt, setPriceAttempt] = useState(0);
   const [priceState, setPriceState] = useState<{ key: string; quote?: CheckoutQuote; error?: string } | null>(null);
 
   const [redeemPoints, setRedeemPoints] = useState<boolean>(false);
@@ -141,7 +142,7 @@ export function CheckoutPage() {
       (error: Error) => { if (active) setPriceState({ key: quoteKey, error: error.message }); }
     );
     return () => { active = false; };
-  }, [cart.length, quoteKey, quotePayload]);
+  }, [cart.length, quoteKey, quotePayload, priceAttempt]);
 
   const quote = priceState?.key === quoteKey ? priceState.quote : undefined;
   const quoteError = priceState?.key === quoteKey ? priceState.error : undefined;
@@ -625,11 +626,16 @@ export function CheckoutPage() {
               <div className="space-y-3 border-t border-[#E4E7F1] pt-4">
                 {Boolean(quote?.eligibleVouchers.length) && (
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {quote?.eligibleVouchers.map((voucher) => (
+                    {quote?.eligibleVouchers.map((voucher, index) => (
                       <button key={voucher.code} type="button" aria-pressed={code === voucher.code}
                         onClick={() => setPromoCode(code === voucher.code ? '' : voucher.code)}
                         className="rounded-lg border border-[#D5DCF0] p-2 text-left text-sm aria-pressed:bg-[#EEF3FF]">
-                        <strong>{voucher.code}</strong>
+                        <span className="flex flex-wrap items-center justify-between gap-x-2">
+                          <strong>{voucher.code}</strong>
+                          {voucher.saving > 0 && <span className="price-num font-bold text-[#15803D]">Giảm {formatVnd(voucher.saving)}</span>}
+                        </span>
+                        {index === 0 && voucher.saving > 0 && quote.eligibleVouchers.length > 1 && <span className="block font-semibold text-[#15803D]">Lợi nhất cho đơn này</span>}
+                        {voucher.saving <= 0 && <span className="block font-semibold text-[#92400E]">Không giảm thêm cho đơn này</span>}
                         <span className="block text-[#596070]">{voucher.type === 'freeship' ? 'Miễn phí giao tiêu chuẩn khi đủ điều kiện' : voucher.description}</span>
                       </button>
                     ))}
@@ -722,7 +728,11 @@ export function CheckoutPage() {
                 </div>
               </div>}
               {!quote && !quoteError && <p role="status" className="text-sm">Đang tính tổng tiền…</p>}
-              {quoteError && <p role="alert" className="text-sm text-red-700">{quoteError}</p>}
+              {quoteError && (
+                <p role="alert" className="text-sm text-red-700">{quoteError}{' '}
+                  <button type="button" onClick={() => { setPriceState(null); setPriceAttempt(priceAttempt + 1); }} className="min-h-9 font-bold underline cursor-pointer">Tính lại</button>
+                </p>
+              )}
 
               {serverError && (
                 <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3.5 text-[13.5px] text-red-700">
@@ -738,7 +748,7 @@ export function CheckoutPage() {
               >
                 {submitting
                   ? 'Đang xử lý đơn hàng...'
-                  : !quote ? 'Hoàn tất đặt hàng' : paymentMethod === 'COD'
+                  : !quote ? (quoteError ? 'Hoàn tất đặt hàng' : 'Đang tính tổng tiền…') : paymentMethod === 'COD'
                   ? `Hoàn tất đặt hàng · ${formatVnd(total)}`
                   : paymentMethod === 'VIETQR'
                   ? `Đặt hàng và lấy mã QR · ${formatVnd(total)}`

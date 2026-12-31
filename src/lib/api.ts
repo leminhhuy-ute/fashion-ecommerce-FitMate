@@ -16,7 +16,8 @@ export interface CheckoutQuote {
   pointsDiscount: number;
   maxRedeemablePoints: number;
   total: number;
-  eligibleVouchers: Voucher[];
+  /** Best saving first; `saving` is what the code takes off compared with using none */
+  eligibleVouchers: (Voucher & { saving: number })[];
   voucherError: string | null;
 }
 
@@ -65,16 +66,34 @@ export function setStoredAuthToken(token: string | null) {
   } catch {}
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
+const RETRY_WAITS_MS = [400, 1200];
+
+/** Calls that can safely be sent twice are sent again after a dropped connection or a passing server error. */
+async function send(url: string, init: RequestInit, repeatable: boolean): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    const last = !repeatable || attempt >= RETRY_WAITS_MS.length;
+    try {
+      const res = await fetch(url, init);
+      if (last || res.status < 500) return res;
+    } catch (error) {
+      if (last) {
+        throw Object.assign(new Error('Mất kết nối tới cửa hàng. Bạn kiểm tra mạng rồi thử lại nhé.'), { code: 'NETWORK', cause: error });
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_WAITS_MS[attempt]));
+  }
+}
+
+async function request<T>(url: string, { repeatable, ...options }: RequestInit & { repeatable?: boolean } = {}): Promise<T> {
   const token = getStoredAuthToken();
-  const res = await fetch(url, {
+  const res = await send(url, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options?.headers || {}),
+      ...(options.headers || {}),
     },
-  });
+  }, repeatable ?? (options.method || 'GET') === 'GET');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err: any = new Error(data.error || `Lỗi máy chủ (${res.status})`);
@@ -316,7 +335,7 @@ export const api = {
     geminiModel?: string;
   }) =>
     request<any>('/api/ai/photo-tryon', { method: 'POST', body: JSON.stringify(payload) }),
-  trackStorefront: (event: 'view_product' | 'add_to_cart' | 'begin_checkout', productId?: string) =>
+  trackStorefront: (event: 'view_product' | 'add_to_cart' | 'begin_checkout' | 'ai_chat' | 'ai_stylist' | 'ai_tryon', productId?: string) =>
     request('/api/telemetry', {
       method: 'POST', body: JSON.stringify({ event, productId, ...getStorefrontAttribution() }),
     }).catch(() => {}),
@@ -329,7 +348,7 @@ export const api = {
       `/api/orders/lookup?orderId=${encodeURIComponent(orderId)}&phone=${encodeURIComponent(phone)}`
     ),
   getCheckoutQuote: (payload: CheckoutQuoteInput) =>
-    request<CheckoutQuote>('/api/orders/quote', { method: 'POST', body: JSON.stringify(payload) }),
+    request<CheckoutQuote>('/api/orders/quote', { method: 'POST', body: JSON.stringify(payload), repeatable: true }),
   searchDeliveryPlace: (street: string, wardCode: string) =>
     request<{ place: { lat: number; lng: number; exact: boolean } | null; unavailable?: boolean }>(
       `/api/geo/search?${new URLSearchParams({ street, wardCode })}`),
@@ -337,7 +356,8 @@ export const api = {
     request<{ street: string }>(`/api/geo/reverse?${new URLSearchParams({ lat: String(lat), lng: String(lng) })}`),
   createOrder: (payload: any, idempotencyKey: string) =>
     request<any>('/api/orders', {
-      method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(payload),
+      // The key makes the server return the same order when this is sent twice
+      method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(payload), repeatable: true,
     }),
   initSandboxPayment: (payload: { provider: 'VNPAY' | 'MOMO'; amount: number; orderMemo: string }) =>
     request<{
@@ -384,7 +404,7 @@ export const api = {
       targetSize?: string;
       itemIndex?: number;
       refundAccount?: string;
-      newAddress?: string;
+      delivery?: { wardCode: string; streetLine: string };
       phone?: string;
     }
   ) => request<{ order: any }>(`/api/orders/${id}/customer-action`, { method: 'POST', body: JSON.stringify(payload) }),
@@ -506,6 +526,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  recordCodCall: (orderId: string, result: 'confirmed' | 'no_answer') =>
+    request<{ order: any }>(`/api/admin/orders/${encodeURIComponent(orderId)}/call`, { method: 'POST', body: JSON.stringify({ result }) }),
   downloadAdminCsv: async (kind: 'orders' | 'inventory') => {
     const token = getStoredAuthToken();
     const res = await fetch(`/api/admin/export/${kind}.csv`, {

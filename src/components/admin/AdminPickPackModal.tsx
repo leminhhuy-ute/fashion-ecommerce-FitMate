@@ -60,7 +60,7 @@ export function AdminPickPackModal({ order, risk, onClose, onCompleted, notify }
         </>
       }>
       <form id="pack-form" onSubmit={submit} className="space-y-5">
-        {warning && warning.level !== 'low' && (
+        {warning && warning.level !== 'low' && order.codCall?.result !== 'confirmed' && (
           <p className="flex gap-2 rounded-lg bg-[#FFF8E6] px-3 py-2.5 text-[14.5px] text-[#4A2F07]">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span><strong>Nên gọi khách trước khi gửi.</strong> {warning.reason}</span>

@@ -16,9 +16,11 @@ const toLocalInput = (iso: string) => {
 function FlashSale({ data }: { data: AdminData }) {
   const { products, analytics, notify, reload } = data;
   const saved = analytics.flashSaleConfig as FlashSaleConfig | null;
-  const running = Boolean(saved?.enabled && Date.parse(saved.endsAt) > Date.now() && saved.productIds.length);
+  const live = Boolean(saved?.enabled && Date.parse(saved.endsAt) > Date.now() && saved.productIds.length);
+  const scheduled = live && Date.parse(saved!.startsAt || '') > Date.now();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
+  const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [pct, setPct] = useState('');
   const [ids, setIds] = useState<string[]>([]);
@@ -27,6 +29,7 @@ function FlashSale({ data }: { data: AdminData }) {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
 
   const open = () => {
+    setStartsAt(scheduled ? toLocalInput(saved!.startsAt!) : '');
     setTitle(saved?.title || 'Ưu đãi giờ vàng');
     setEndsAt(toLocalInput(saved && Date.parse(saved.endsAt) > Date.now() ? saved.endsAt : new Date(Date.now() + 24 * 3600_000).toISOString()));
     setPct(saved?.discountPct ? String(saved.discountPct) : '10');
@@ -37,12 +40,13 @@ function FlashSale({ data }: { data: AdminData }) {
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!(Date.parse(endsAt) > Date.now())) return notify('Giờ kết thúc phải ở sau lúc này.', 'warning');
+    if (startsAt && Date.parse(startsAt) >= Date.parse(endsAt)) return notify('Giờ bắt đầu phải trước giờ kết thúc.', 'warning');
     if (!ids.length) return notify('Hãy chọn ít nhất một sản phẩm.', 'warning');
     setBusy(true);
     try {
-      await api.updateAdminFlashSale({ enabled: true, title: title.trim(), endsAt: new Date(endsAt).toISOString(), discountPct: Number(pct), productIds: ids });
+      await api.updateAdminFlashSale({ enabled: true, title: title.trim(), startsAt: startsAt ? new Date(startsAt).toISOString() : null, endsAt: new Date(endsAt).toISOString(), discountPct: Number(pct), productIds: ids });
       await reload();
-      notify('Đợt giảm giá đang chạy trên trang chủ.');
+      notify(Date.parse(startsAt) > Date.now() ? 'Đã hẹn giờ. Đến giờ, giá tự giảm.' : 'Đợt giảm giá đang chạy trên trang chủ.');
       setEditing(false);
     } catch (error) {
       notify(errorText(error, 'Chưa lưu được đợt giảm giá.'), 'warning');
@@ -58,26 +62,27 @@ function FlashSale({ data }: { data: AdminData }) {
   return (
     <Panel title="Giảm giá theo giờ" hint="Các sản phẩm được chọn giảm giá thật khi thanh toán và nằm trong khung đếm ngược ở trang chủ."
       action={<div className="flex flex-wrap gap-2">
-        {running && <Button onClick={() => setConfirm({
-          title: 'Dừng đợt giảm giá?', body: 'Giá trở lại như cũ ngay. Đơn đã đặt vẫn giữ giá giảm.', confirmLabel: 'Dừng giảm giá', danger: true,
+        {live && <Button onClick={() => setConfirm({
+          title: scheduled ? 'Hủy đợt đã hẹn?' : 'Dừng đợt giảm giá?', body: scheduled ? 'Đợt này sẽ không chạy nữa. Giá đang bán giữ nguyên.' : 'Giá trở lại như cũ ngay. Đơn đã đặt vẫn giữ giá giảm.', confirmLabel: scheduled ? 'Hủy đợt này' : 'Dừng giảm giá', danger: true,
           action: async () => { await api.updateAdminFlashSale({ ...saved, enabled: false }); await reload(); notify('Đã dừng đợt giảm giá.'); },
-        })}>Dừng</Button>}
-        <Button tone={running ? 'secondary' : 'primary'} onClick={open}>{running ? 'Sửa' : 'Mở đợt giảm giá'}</Button>
+        })}>{scheduled ? 'Hủy hẹn' : 'Dừng'}</Button>}
+        <Button tone={live ? 'secondary' : 'primary'} onClick={open}>{live ? 'Sửa' : 'Mở đợt giảm giá'}</Button>
       </div>}>
-      {running && saved ? (
+      {live && saved ? (
         <div className="space-y-3 text-[14.5px]">
-          <p><Badge tone="green">Đang chạy</Badge> <strong className="ml-1">{saved.title}</strong>, {saved.discountPct ? `giảm ${saved.discountPct}%` : 'giữ giá đang bán'}, đến {formatDateVi(saved.endsAt)}</p>
+          <p><Badge tone={scheduled ? 'blue' : 'green'}>{scheduled ? 'Đã hẹn giờ' : 'Đang chạy'}</Badge> <strong className="ml-1">{saved.title}</strong>, {saved.discountPct ? `giảm ${saved.discountPct}%` : 'giữ giá đang bán'}{scheduled ? `, từ ${formatDateVi(saved.startsAt!)}` : ''}, đến {formatDateVi(saved.endsAt)}</p>
           <ul className="flex flex-wrap gap-2">{chosen(saved.productIds).map((product) => <li key={product.id}><img src={product.image} alt={product.name} title={product.name} className="h-18 w-14 rounded-md bg-[#F1F3F7] object-cover" /></li>)}</ul>
         </div>
       ) : <p className="text-[14.5px] text-[#5C6274]">Hiện không có đợt giảm giá nào.</p>}
 
       {editing && (
         <Modal title="Giảm giá theo giờ" wide locked onClose={() => setEditing(false)}
-          footer={<><Button onClick={() => setEditing(false)}>Quay lại</Button><Button tone="primary" type="submit" form="flash-form" busy={busy}>Chạy trên trang chủ</Button></>}>
+          footer={<><Button onClick={() => setEditing(false)}>Quay lại</Button><Button tone="primary" type="submit" form="flash-form" busy={busy}>{Date.parse(startsAt) > Date.now() ? 'Hẹn giờ chạy' : 'Chạy trên trang chủ'}</Button></>}>
           <form id="flash-form" onSubmit={save} className="space-y-4">
             <Field label="Tên đợt giảm giá">{(props) => <input {...props} required minLength={3} maxLength={60} value={title} onChange={(event) => setTitle(event.target.value)} className={inputClass} />}</Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Giảm bao nhiêu phần trăm" hint="Từ 1 đến 70, tính trên giá đang bán">{(props) => <input {...props} required type="number" min={1} max={70} value={pct} onChange={(event) => setPct(event.target.value)} className={inputClass} />}</Field>
+              <Field label="Bắt đầu lúc" hint="Để trống thì chạy ngay">{(props) => <input {...props} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className={inputClass} />}</Field>
               <Field label="Kết thúc lúc">{(props) => <input {...props} required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className={inputClass} />}</Field>
             </div>
             <Field label={`Thêm sản phẩm (${ids.length}/${FLASH_LIMIT})`}>{(props) => <input {...props} type="search" disabled={ids.length >= FLASH_LIMIT} placeholder="Gõ tên hoặc mã sản phẩm" value={search} onChange={(event) => setSearch(event.target.value)} className={inputClass} />}</Field>

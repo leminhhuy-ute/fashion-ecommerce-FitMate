@@ -169,7 +169,7 @@ export function detectBody(normText) {
 // =========================================================================
 // 3. ONE TURN, AND THE REQUEST KEPT ACROSS TURNS
 // =========================================================================
-const ASKS_OUTFIT = /(phối đồ|phối với|mặc với|mặc cùng|mix đồ|gợi ý set|lên set|lịch mặc|outfit|set đồ)/;
+const ASKS_OUTFIT = /(phối đồ|phối với|mặc với|mặc cùng|mix đồ|gợi ý set|lên set|lịch mặc|outfit|set đồ|(?:phối|gợi ý|tìm|lên)(?: [^ .,?!]+){0,3} bộ(?! sưu tập)(?![^ .,?!]))/;
 const ASKS_WHAT_TO_WEAR = /(?<!\p{L})(?:mặc|diện|bận)\s+(?:(?:đồ|áo|quần|trang phục)\s+)?(?:gì|sao|thế nào|như thế nào|như nào|ra sao)(?!\p{L})/u;
 const ASKS_SIZE = /(chọn size|tư vấn size|mặc size|size nào|size gì|size mấy|size bao nhiêu|bảng size|vừa size)/;
 export const ASKS_CHEAPER = /(rẻ hơn|thấp hơn|mềm hơn|tiết kiệm hơn)/;

@@ -64,7 +64,18 @@ export const isLowStock = (product: Product) => {
   return variants.some((variant) => variant.stock < LOW_STOCK) && variants.some((variant) => variant.stock > 0);
 };
 
-export type OrderQueue = 'todo' | 'awaiting' | 'pack' | 'shipping' | 'refund' | 'done' | 'closed' | 'all';
+/** Among the 20 best sellers, those with a size that is gone or nearly gone. Best seller first. */
+export function bestSellersRunningOut(products: Product[]) {
+  return products.filter((product) => !product.discontinued && product.soldCount > 0)
+    .sort((a, b) => b.soldCount - a.soldCount).slice(0, 20)
+    .filter((product) => allVariants(product).some((variant) => variant.stock < LOW_STOCK));
+}
+
+/** Same rule as the server: a risky cash order is confirmed by phone before it is packed. */
+const needsCall = (order: Order) => order.paymentMethod === 'COD' && !isExchangeShipment(order) &&
+  order.codCall?.result !== 'confirmed' && Boolean(order.codRisk && order.codRisk.level !== 'low');
+
+export type OrderQueue = 'todo' | 'awaiting' | 'call' | 'pack' | 'shipping' | 'refund' | 'done' | 'closed' | 'all';
 
 /** Where an order stands from the shop's side: the queue it waits in and what someone has to do next. */
 export function orderQueue(order: Order): Exclude<OrderQueue, 'todo' | 'all'> {
@@ -72,15 +83,16 @@ export function orderQueue(order: Order): Exclude<OrderQueue, 'todo' | 'all'> {
   if (order.status === 'cancelled' || order.status === 'returned') return 'closed';
   if (order.status === 'delivered') return 'done';
   if (order.status === 'shipping') return 'shipping';
-  return isAwaitingTransfer(order) ? 'awaiting' : 'pack';
+  return isAwaitingTransfer(order) ? 'awaiting' : needsCall(order) ? 'call' : 'pack';
 }
 
-export const needsAction = (order: Order) => ['awaiting', 'pack', 'refund'].includes(orderQueue(order));
+export const needsAction = (order: Order) => ['awaiting', 'call', 'pack', 'refund'].includes(orderQueue(order));
 
 export function orderStatus(order: Order): { label: string; tone: BadgeTone } {
   switch (orderQueue(order)) {
     case 'refund': return { label: order.status === 'cancelled' ? 'Đã hủy, cần hoàn tiền' : 'Khách trả hàng, cần hoàn tiền', tone: 'red' };
     case 'awaiting': return { label: 'Chờ khách chuyển khoản', tone: 'amber' };
+    case 'call': return { label: 'Cần gọi xác nhận', tone: 'amber' };
     case 'pack': return { label: isExchangeShipment(order) ? 'Cần gửi size đổi' : 'Cần đóng gói', tone: 'blue' };
     case 'shipping': return { label: isExchangeShipment(order) ? 'Đang giao size đổi' : 'Đang giao', tone: 'neutral' };
     case 'done': return { label: 'Đã giao xong', tone: 'green' };

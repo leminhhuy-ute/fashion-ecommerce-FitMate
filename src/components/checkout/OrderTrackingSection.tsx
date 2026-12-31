@@ -9,15 +9,18 @@ import {
   Printer,
   RotateCcw,
   Shirt,
+  ShoppingBag,
   Star,
   Truck,
   X,
 } from 'lucide-react';
 import { api, formatDateVi, formatVnd } from '../../lib/api';
 import { printFitMateInvoice } from '../../lib/invoicePrint';
+import { reorderLines } from '../../lib/reorder';
 import { isExchangeShipment, paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
 import { useApp } from '../../context/AppContext';
 import { BankTransferPanel, isAwaitingTransfer } from './BankTransferPanel';
+import { OrderAddressForm } from './OrderAddressForm';
 import type { Order, Product, User } from '../../types';
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
@@ -273,7 +276,13 @@ export function OrderTrackingSection({
   onClearExternalEmailPreview,
   onlyPlacedOrder = false,
 }: OrderTrackingSectionProps) {
-  const { products } = useApp();
+  const { products, cart, addConfirmedBundle } = useApp();
+  const buyAgain = (order: Order) => {
+    const { lines, missing } = reorderLines(order, products, cart);
+    if (lines.length) addConfirmedBundle(lines);
+    if (missing.length) notify(`${missing.join(', ')} đã hết đúng màu và size này.`, 'warning');
+    else if (!lines.length) notify('Các món của đơn này đã có sẵn trong giỏ.', 'info');
+  };
   const [orderLookup, setOrderLookup] = useState('');
   const [lookupPhone, setLookupPhone] = useState('');
   const [guestLookupOrders, setGuestLookupOrders] = useState<Order[]>([]);
@@ -298,7 +307,6 @@ export function OrderTrackingSection({
     mode: 'cancel' | 'exchange' | 'update_address';
   } | null>(null);
   const [actionReason, setActionReason] = useState<string>('Đặt nhầm size, muốn đặt lại');
-  const [actionNewAddr, setActionNewAddr] = useState<string>('');
   const [actionBusy, setActionBusy] = useState(false);
 
   const handleGuestLookupSubmit = async (e: React.FormEvent) => {
@@ -517,6 +525,12 @@ export function OrderTrackingSection({
                   ))}
                 </div>
 
+                {['delivered', 'cancelled', 'returned'].includes(ord.status) && user?.role !== 'admin' && user?.role !== 'staff' && (
+                  <button type="button" onClick={() => buyAgain(ord)} className="btn-secondary inline-flex items-center gap-2 px-4 text-[14px] cursor-pointer">
+                    <ShoppingBag className="h-4 w-4" aria-hidden /> Mua lại
+                  </button>
+                )}
+
                 {ord.exchangeRequest && <ExchangeNote order={ord} />}
                 {ord.customerNote && (
                   <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[13.5px] text-amber-950">
@@ -543,7 +557,6 @@ export function OrderTrackingSection({
                                     ? null
                                     : { id: ord.id, mode: 'update_address' }
                                 );
-                                setActionNewAddr(ord.customer.address);
                                 setActionReason('');
                               }}
                               className="rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-[12px] font-bold text-[#141722] hover:border-[#141722] cursor-pointer"
@@ -644,54 +657,22 @@ export function OrderTrackingSection({
                         )}
 
                         {activeActionOrder.mode === 'update_address' && (
-                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 items-end">
-                            <div className="sm:col-span-2">
-                              <label className="text-[12px] font-bold text-[#141722]">Địa chỉ nhận hàng mới</label>
-                              <input
-                                value={actionNewAddr}
-                                onChange={(e) => setActionNewAddr(e.target.value)}
-                                placeholder="Nhập số nhà, đường, quận/huyện, tỉnh/thành..."
-                                className="mt-1 h-10 w-full rounded-xl border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                              />
-                            </div>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={async () => {
-                                  setActionBusy(true);
-                                  try {
-                                    const res = await api.customerOrderAction(ord.id, {
-                                      action: 'update_address',
-                                      newAddress: actionNewAddr,
-                                      phone: ord.customer.phone,
-                                    });
-                                    if (placedOrder?.id === ord.id) setPlacedOrder(res.order);
-                                    setGuestLookupOrders((prev) =>
-                                      prev.map((x) => (x.id === ord.id ? res.order : x))
-                                    );
-                                    await refreshAll();
-                                    setActiveActionOrder(null);
-                                    notify(`Đã cập nhật địa chỉ giao hàng cho đơn ${ord.id}.`);
-                                  } catch (err: any) {
-                                    notify(err.message || 'Không thể cập nhật địa chỉ.', 'warning');
-                                  } finally {
-                                    setActionBusy(false);
-                                  }
-                                }}
-                                className="btn-primary h-10 flex-1 px-4 text-[12.5px] cursor-pointer"
-                              >
-                                {actionBusy ? 'Đang lưu...' : 'Lưu địa chỉ'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveActionOrder(null)}
-                                className="h-10 rounded-xl border border-[#D1D5DB] bg-white px-3 text-[12.5px] font-semibold text-[#596070] cursor-pointer"
-                              >
-                                Đóng
-                              </button>
-                            </div>
-                          </div>
+                          <OrderAddressForm order={ord} busy={actionBusy} onClose={() => setActiveActionOrder(null)}
+                            onSave={async (delivery) => {
+                              setActionBusy(true);
+                              try {
+                                const res = await api.customerOrderAction(ord.id, { action: 'update_address', delivery, phone: ord.customer.phone });
+                                if (placedOrder?.id === ord.id) setPlacedOrder(res.order);
+                                setGuestLookupOrders((prev) => prev.map((x) => (x.id === ord.id ? res.order : x)));
+                                await refreshAll();
+                                setActiveActionOrder(null);
+                                notify(`Đã cập nhật địa chỉ giao hàng cho đơn ${ord.id}.`);
+                              } catch (err: any) {
+                                notify(err.message || 'Không thể cập nhật địa chỉ.', 'warning');
+                              } finally {
+                                setActionBusy(false);
+                              }
+                            }} />
                         )}
 
                         {activeActionOrder.mode === 'exchange' && (

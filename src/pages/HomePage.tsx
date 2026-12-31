@@ -1,5 +1,5 @@
 import { catalogDate } from '../../server/services/catalogPages.mjs';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { FirstOrderOffer } from '../components/home/FirstOrderOffer';
 import { HeroBannerCarousel } from '../components/home/HeroBannerCarousel';
@@ -26,13 +26,13 @@ function mixKinds(products: Product[]) {
 }
 
 export function HomePage() {
-  const { products, recentlyViewedIds, lang } = useApp();
+  const { products, recentlyViewedIds, lang, refreshProductsAndCloset } = useApp();
   const vi = lang === 'vi';
 
   const [newTab, setNewTab] = useState<'all' | 'nam' | 'nu'>('all');
   const [bestTab, setBestTab] = useState<'bestseller' | 'nam' | 'nu'>('bestseller');
   const [flashSaleConfig, setFlashSaleConfig] = useState<FlashSaleConfig | null>(null);
-  const [dealSecondsLeft, setDealSecondsLeft] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let active = true;
@@ -42,10 +42,7 @@ export function HomePage() {
         const cfg = res?.flashSale;
         if (!active || !cfg) return;
         setFlashSaleConfig(cfg);
-        if (cfg.endsAt) {
-          const diff = Math.max(0, Math.floor((new Date(cfg.endsAt).getTime() - Date.now()) / 1000));
-          setDealSecondsLeft(diff);
-        }
+        setNow(Date.now());
       })
       .catch(() => {});
     return () => {
@@ -53,12 +50,25 @@ export function HomePage() {
     };
   }, []);
 
+  const saleStart = Date.parse(flashSaleConfig?.startsAt || '') || 0;
+  const saleEnd = Date.parse(flashSaleConfig?.endsAt || '') || 0;
+  const saleOn = flashSaleConfig?.enabled === true && saleEnd > now;
+  const saleComing = saleOn && saleStart > now;
   useEffect(() => {
-    const tick = window.setInterval(() => {
-      setDealSecondsLeft((seconds) => Math.max(0, seconds - 1));
-    }, 1000);
+    if (!saleOn) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(tick);
-  }, []);
+  }, [saleOn]);
+
+  // Prices change on the server at the start and at the end of the sale
+  const salePhase = saleComing ? 'coming' : saleOn ? 'on' : 'off';
+  const shownPhase = useRef(salePhase);
+  useEffect(() => {
+    const before = shownPhase.current;
+    shownPhase.current = salePhase;
+    if (before === 'coming' || (before === 'on' && salePhase === 'off')) refreshProductsAndCloset();
+  }, [salePhase, refreshProductsAndCloset]);
+  const dealSecondsLeft = Math.max(0, Math.floor(((saleComing ? saleStart : saleEnd) - now) / 1000));
 
   const newArrivals = useMemo(() => {
     const inStock = products.filter((p) => p.inStock);
@@ -79,10 +89,11 @@ export function HomePage() {
     const picked = configuredIds
       .map((id) => products.find((p) => p.id === id))
       .filter((p): p is NonNullable<typeof p> => Boolean(p && p.inStock));
-    return picked.filter((product) => product.originalPrice > product.price).slice(0, SHELF_SIZE);
-  }, [products, flashSaleConfig]);
+    return picked.filter((product) => saleComing || product.originalPrice > product.price).slice(0, SHELF_SIZE);
+  }, [products, flashSaleConfig, saleComing]);
 
-  const flashActive = flashSaleConfig?.enabled === true && dealSecondsLeft > 0 && flashDeals.length > 0;
+  // A sale planned further ahead stays quiet until its last day
+  const flashActive = saleOn && (!saleComing || dealSecondsLeft < 24 * 3600) && flashDeals.length > 0;
 
   const bestSellers = useMemo(() => {
     const inStock = products.filter((p) => p.inStock);
@@ -120,7 +131,7 @@ export function HomePage() {
           tabs={[]}
         >
           <span className="price-num inline-flex min-h-[40px] items-center gap-2 text-[15px] font-bold text-[#9E1D15]">
-            {vi ? 'Kết thúc sau' : 'Ends in'}
+            {saleComing ? (vi ? `Giảm ${flashSaleConfig?.discountPct || 0}%, bắt đầu sau` : 'Starts in') : vi ? 'Kết thúc sau' : 'Ends in'}
             <span className="rounded-full bg-[#9E1D15] px-3 py-1 text-[#FFF8EE]">
               {String(Math.floor(dealSecondsLeft / 3600)).padStart(2, '0')}:
               {String(Math.floor((dealSecondsLeft % 3600) / 60)).padStart(2, '0')}:

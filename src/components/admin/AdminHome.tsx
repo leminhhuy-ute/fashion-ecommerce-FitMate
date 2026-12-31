@@ -5,7 +5,7 @@ import { formatVnd } from '../../lib/api';
 import type { AuthUser } from '../../types';
 import { AssistantCard } from './AdminAssistantTab';
 import { Panel, PageHead } from './adminUi';
-import { isLowStock, isSoldOut, orderCount, type AdminData } from './adminData';
+import { bestSellersRunningOut, isLowStock, isSoldOut, orderCount, type AdminData } from './adminData';
 
 interface Task {
   count: number;
@@ -28,11 +28,13 @@ export function AdminHome({ data, user }: { data: AdminData; user: AuthUser }) {
   const { orders, products, reviews, analytics, isAdmin } = data;
   const selling = products.filter((product) => !product.discontinued);
   const tasks: Task[] = [
+    { count: orderCount(orders, 'call'), label: 'Đơn cần gọi khách xác nhận', hint: 'Đơn trả tiền khi nhận dễ bị hủy, gọi trước rồi mới đóng gói', to: '/admin/orders?loc=call' },
     { count: orderCount(orders, 'pack'), label: 'Đơn cần đóng gói', hint: 'Kiểm hàng, đóng gói rồi giao cho hãng vận chuyển', to: '/admin/orders?loc=pack' },
     { count: orderCount(orders, 'awaiting'), label: 'Đơn chờ chuyển khoản', hint: 'Kiểm tra tài khoản ngân hàng, có tiền rồi mới đóng gói', to: '/admin/orders?loc=awaiting' },
     { count: orderCount(orders, 'refund'), label: 'Đơn cần hoàn tiền', hint: 'Khách đã trả tiền nhưng đơn bị hủy', to: '/admin/orders?loc=refund' },
     { count: analytics.rmaRequests.filter((rma) => rma.status === 'pending').length, label: 'Yêu cầu đổi trả chờ duyệt', hint: 'Đồng ý hoặc từ chối yêu cầu của khách', to: '/admin/returns' },
     { count: restockReady(data).length, label: 'Khách chờ hàng, nay đã có hàng', hint: 'Bấm gửi để báo cho khách', to: '/admin/inventory/waiting' },
+    { count: bestSellersRunningOut(products).length, label: 'Mẫu bán chạy sắp hết size', hint: 'Nhập thêm trước khi khách không mua được', to: '/admin/inventory?loc=hot' },
     { count: reviews.filter((review) => !review.adminReply && !review.hidden).length, label: 'Đánh giá chưa trả lời', hint: 'Khách sẽ thấy câu trả lời ngay dưới đánh giá', to: '/admin/reviews' },
   ];
   const open = tasks.filter((task) => task.count > 0);

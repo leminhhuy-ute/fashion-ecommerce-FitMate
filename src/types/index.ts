@@ -315,6 +315,8 @@ export interface FlashSaleConfig {
   enabled: boolean;
   title: string;
   subtitle: string;
+  /** Empty when the sale starts at once */
+  startsAt?: string | null;
   endsAt: string;
   productIds: string[];
   discountPct?: number;
@@ -414,6 +416,8 @@ export interface Order {
     verifiedCount: number;
     note?: string;
   } | null;
+  /** The call that confirms a cash order before it is packed */
+  codCall?: { result: 'confirmed' | 'no_answer'; attempts: number; by: string; at: string };
   codRisk?: {
     level: 'low' | 'medium' | 'high';
     score: number;

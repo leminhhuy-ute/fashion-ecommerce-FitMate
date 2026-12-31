@@ -24,6 +24,8 @@ interface ChatMsg {
   followUpChips?: string[];
   /** The size this answer is about; shown on the cards that have it in stock */
   selectedSize?: string | null;
+  /** A whole outfit the shopper can try on or buy at once, with the sizes that fit them */
+  outfit?: { ids: string[]; closetIds: string[]; sizes: Record<string, string> } | null;
   /** Pages this answer talks about */
   pageLinks?: { label: string; to: string }[];
   failed?: boolean;
@@ -103,8 +105,10 @@ export function HybridAssistantDrawer() {
     assistantOpen,
     setAssistantOpen,
     products,
+    closet,
     user,
     addToCart,
+    addManyToCart,
     loadOutfitIntoFitting,
     refreshProductsAndCloset,
   } = useApp();
@@ -177,9 +181,11 @@ export function HybridAssistantDrawer() {
           suggestedProducts: res.suggestedProducts,
           followUpChips: Array.isArray(res.followUpChips) ? res.followUpChips : [],
           selectedSize: res.selectedSize || null,
+          outfit: res.outfit || null,
           pageLinks: Array.isArray(res.pageLinks) ? res.pageLinks : [],
         },
       ]);
+      api.trackStorefront('ai_chat');
       if (res.creditUsed > 0) {
         await refreshProductsAndCloset();
       }
@@ -298,6 +304,30 @@ export function HybridAssistantDrawer() {
                     ))}
                   </div>
                 )}
+
+                {m.outfit && (() => {
+                  const { ids, closetIds, sizes } = m.outfit;
+                  const owned = closet.filter((item) => closetIds.includes(item.id));
+                  const pieces = products.filter((p) => ids.includes(p.id) && p.inStock);
+                  return pieces.length > 0 && pieces.length + owned.length >= 2 && (
+                    <div className="mt-3 flex gap-2">
+                      <button type="button" onClick={() => {
+                        loadOutfitIntoFitting([...owned, ...pieces]);
+                        setAssistantOpen(false);
+                        navigate('/fitting-room?mode=ai-photo&autoTry=1', { state: { sizes } });
+                      }} className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#141722] bg-white px-2 text-[13px] font-bold text-[#141722] cursor-pointer">
+                        <Shirt className="h-4 w-4" aria-hidden /> Thử cả bộ
+                      </button>
+                      <button type="button" onClick={() => {
+                        setAssistantOpen(false);
+                        if (pieces.length > 1) addManyToCart(pieces, 'chat-advisor', undefined, sizes);
+                        else addToCart(pieces[0], sizes[pieces[0].id], 1, 'chat-advisor');
+                      }} className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2F45C5] px-2 text-[13px] font-bold text-white cursor-pointer">
+                        <ShoppingBag className="h-4 w-4" aria-hidden /> {pieces.length > 1 ? 'Mua cả bộ' : 'Mua món còn thiếu'}
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {m.suggestedProducts && m.suggestedProducts.length > 0 && (
                   <div className="mt-3 space-y-2 border-t border-[#E5E7EB] pt-2.5">

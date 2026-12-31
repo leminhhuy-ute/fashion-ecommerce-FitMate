@@ -14,6 +14,7 @@ import { inQueue, orderCount, orderQueue, orderStatus, type AdminData, type Orde
 const QUEUES: Array<{ key: OrderQueue; label: string }> = [
   { key: 'todo', label: 'Cần xử lý' },
   { key: 'awaiting', label: 'Chờ chuyển khoản' },
+  { key: 'call', label: 'Cần gọi khách' },
   { key: 'pack', label: 'Cần đóng gói' },
   { key: 'refund', label: 'Cần hoàn tiền' },
   { key: 'shipping', label: 'Đang giao' },
@@ -93,6 +94,35 @@ function TrackingModal({ order, data, onClose }: { order: Order; data: AdminData
   );
 }
 
+function CallModal({ order, data, onClose }: { order: Order; data: AdminData; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const save = async (result: 'confirmed' | 'no_answer') => {
+    setBusy(true);
+    try {
+      await api.recordCodCall(order.id, result);
+      await data.reload();
+      data.notify(result === 'confirmed' ? `Đơn ${order.id} đã chuyển sang Cần đóng gói.` : `Đã ghi lại cuộc gọi cho đơn ${order.id}.`);
+      onClose();
+    } catch (error) {
+      data.notify(errorText(error, 'Chưa lưu được cuộc gọi.'), 'warning');
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Gọi khách xác nhận" subtitle={`Đơn ${order.id} · ${order.customer.name}`} onClose={onClose}
+      footer={<><Button busy={busy} onClick={() => save('no_answer')}>Khách không nghe máy</Button><Button tone="primary" busy={busy} onClick={() => save('confirmed')}>Khách đồng ý nhận</Button></>}>
+      <div className="space-y-3 text-[15px]">
+        <a href={`tel:${order.customer.phone.replace(/\s/g, '')}`} className="inline-flex min-h-11 items-center gap-2 text-[19px] font-bold text-[#2F45C5] hover:underline">
+          <Phone className="h-5 w-5" aria-hidden /> {order.customer.phone}
+        </a>
+        <p>Bạn đọc lại cho khách: {order.items.map((item) => `${item.quantity} ${item.name}, size ${item.size}`).join('; ')}. Tổng tiền thu khi giao là <strong>{formatVnd(order.total)}</strong>.</p>
+        <p>Giao tới: {order.customer.address}</p>
+        <p className="text-[#5C6274]">Khách không muốn nhận nữa thì đóng khung này và chọn Hủy đơn ở nút Khác.</p>
+      </div>
+    </Modal>
+  );
+}
+
 export function AdminOrdersTab({ data }: { data: AdminData }) {
   const { orders, analytics, notify, reload } = data;
   const [params, setParams] = useSearchParams();
@@ -101,6 +131,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
   const search = params.get('tim') || '';
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [packing, setPacking] = useState<Order | null>(null);
+  const [calling, setCalling] = useState<Order | null>(null);
   const [tracking, setTracking] = useState<Order | null>(null);
   const [slip, setSlip] = useState<Order | null>(null);
 
@@ -123,7 +154,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
     .sort((a, b) => {
       const urgent = Number(b.shippingSpeed === 'express_2h') - Number(a.shippingSpeed === 'express_2h');
       // Work queues: the customer who has waited longest comes first
-      if (!words.length && ['todo', 'pack', 'awaiting', 'refund'].includes(queue)) return urgent || a.createdAt.localeCompare(b.createdAt);
+      if (!words.length && ['todo', 'call', 'pack', 'awaiting', 'refund'].includes(queue)) return urgent || a.createdAt.localeCompare(b.createdAt);
       return b.createdAt.localeCompare(a.createdAt);
     });
   const { page, pages, setPage, visible } = usePaged(list, 20, `${queue}|${search}`);
@@ -144,6 +175,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
         confirmLabel: 'Đã nhận được tiền',
         action: () => patchOrder(order, { paymentStatus: 'paid' }, `Đơn ${order.id} đã nhận tiền, có thể đóng gói.`),
       }) },
+      call: { label: 'Đã gọi khách', run: () => setCalling(order) },
       pack: { label: 'Kiểm và đóng gói', run: () => setPacking(order) },
       shipping: { label: 'Khách đã nhận hàng', run: () => setConfirm({
         title: 'Khách đã nhận hàng?',
@@ -173,7 +205,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
       confirmLabel: 'Hàng đã về kho', danger: true,
       action: () => patchOrder(order, { status: 'returned' }, `Đơn ${order.id} đã hoàn hàng, kho đã cộng lại.`),
     }) });
-    if (stage === 'awaiting' || (stage === 'pack' && !isExchangeShipment(order))) menu.push({ label: 'Hủy đơn', danger: true, onSelect: () => setConfirm({
+    if (stage === 'awaiting' || stage === 'call' || (stage === 'pack' && !isExchangeShipment(order))) menu.push({ label: 'Hủy đơn', danger: true, onSelect: () => setConfirm({
       title: `Hủy đơn ${order.id}?`,
       body: <>Hàng được cộng lại vào kho và khách nhận thông báo hủy. Đơn đã hủy không mở lại được.{prepaid && <> Khách đã trả <strong>{formatVnd(order.total)}</strong>, nên đơn sẽ chuyển sang “Cần hoàn tiền”.</>}</>,
       confirmLabel: 'Hủy đơn', danger: true,
@@ -211,7 +243,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
           const { primary, menu } = actionsFor(order);
           const risk = order.codRisk || analytics.codRiskSummary?.byOrder?.[order.id];
           const stage = orderQueue(order);
-          const beforeShipping = stage === 'awaiting' || stage === 'pack';
+          const beforeShipping = stage === 'awaiting' || stage === 'call' || stage === 'pack';
           return (
             <li key={order.id} className="rounded-xl border border-[#E1E4EC] bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -253,9 +285,10 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
                 </div>
               </div>
 
-              {(order.customerNote || order.giftWrap || order.exchangeRequest || (risk && risk.level !== 'low' && beforeShipping)) && (
+              {(order.customerNote || order.giftWrap || order.exchangeRequest || (risk && risk.level !== 'low' && beforeShipping) || order.codCall) && (
                 <ul className="mt-3 space-y-1 rounded-lg bg-[#FFF8E6] px-3 py-2.5 text-[14.5px] text-[#4A2F07]">
-                  {risk && risk.level !== 'low' && beforeShipping && <li className="flex gap-2"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span><strong>Nên gọi khách trước khi gửi.</strong> {risk.reason}</span></li>}
+                  {risk && risk.level !== 'low' && beforeShipping && <li className="flex gap-2"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span><strong>{order.codCall?.result === 'confirmed' ? 'Khách đã đồng ý nhận qua điện thoại.' : 'Gọi khách trước khi gửi.'}</strong> {risk.reason.split(' — ')[0]}</span></li>}
+                  {order.codCall?.result === 'no_answer' && <li><strong>Đã gọi {order.codCall.attempts} lần, khách chưa nghe máy.</strong> Lần gần nhất {formatDateVi(order.codCall.at)}, người gọi: {order.codCall.by}.{order.codCall.attempts >= 3 && ' Bạn có thể hủy đơn ở nút Khác.'}</li>}
                   {order.customerNote && <li><strong>Khách dặn:</strong> {order.customerNote}</li>}
                   {order.giftWrap && <li><strong>Gói quà.</strong> {order.giftMessage ? `Lời nhắn: “${order.giftMessage}”` : 'Không có lời nhắn.'}</li>}
                   {order.exchangeRequest && <li><strong>Khách xin {order.exchangeRequest.targetSize ? `đổi sang size ${order.exchangeRequest.targetSize}` : 'trả hàng'}:</strong> {order.exchangeRequest.reason}. {order.exchangeRequest.status === 'approved' ? 'Đã đồng ý.' : order.exchangeRequest.status === 'rejected' ? 'Đã từ chối.' : 'Duyệt ở mục Đổi trả.'}</li>}
@@ -274,6 +307,7 @@ export function AdminOrdersTab({ data }: { data: AdminData }) {
 
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} notify={notify} />}
       {packing && <AdminPickPackModal order={packing} risk={analytics.codRiskSummary?.byOrder?.[packing.id]} onClose={() => setPacking(null)} onCompleted={reload} notify={notify} />}
+      {calling && <CallModal order={calling} data={data} onClose={() => setCalling(null)} />}
       {tracking && <TrackingModal order={tracking} data={data} onClose={() => setTracking(null)} />}
       {slip && <AdminPackingSlipModal order={slip} onClose={() => setSlip(null)} />}
     </div>

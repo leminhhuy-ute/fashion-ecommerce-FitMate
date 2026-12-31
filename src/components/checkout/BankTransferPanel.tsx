@@ -16,6 +16,7 @@ interface BankTransferPanelProps {
 export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelProps) {
   const [transfer, setTransfer] = useState<TransferDetails | null>(null);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const phone = order.customer.phone;
 
@@ -32,7 +33,7 @@ export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelPr
       (err: Error) => { if (active) setError(err.message || 'Không tải được thông tin chuyển khoản.'); }
     );
     return () => { active = false; };
-  }, [order.id, order.total, phone]);
+  }, [order.id, order.total, phone, attempt]);
 
   const copy = async (label: string, value: string) => {
     try {
@@ -62,7 +63,12 @@ export function BankTransferPanel({ order, onPaid, notify }: BankTransferPanelPr
     }
   };
 
-  if (error) return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>;
+  if (error) return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+      <p>Đơn của bạn đã được lưu, nhưng chưa tải được mã QR. {error}</p>
+      <button type="button" onClick={() => setAttempt(attempt + 1)} className="btn-secondary cursor-pointer px-4 text-[14px]">Tải lại mã QR</button>
+    </div>
+  );
   if (!transfer) return <p role="status" className="rounded-xl border border-[#C5D5FF] bg-white p-4 text-sm">Đang tạo mã QR…</p>;
 
   const demo = transfer.mode === 'demo';

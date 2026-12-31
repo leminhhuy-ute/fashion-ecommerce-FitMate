@@ -4,7 +4,7 @@ import { Bell, Download } from 'lucide-react';
 import { api, formatDateVi } from '../../lib/api';
 import type { InventoryLedgerEntry } from '../../types';
 import { Badge, Button, EmptyState, FilterTabs, Loading, PageHead, Pager, SearchBox, errorText, matchesSearch, searchWords, inputClass, usePaged } from './adminUi';
-import { LOW_STOCK, isLowStock, isSoldOut, stockGroups, type AdminData } from './adminData';
+import { LOW_STOCK, bestSellersRunningOut, isLowStock, isSoldOut, stockGroups, type AdminData } from './adminData';
 import { restockReady } from './AdminHome';
 
 export type StockMode = 'count' | 'receive';
@@ -21,12 +21,12 @@ const REASONS: Record<StockMode, string[]> = {
 };
 const draftKey = (productId: string, slug: string | undefined, size: string) => [productId, slug || '', size].join('::');
 
-type StockFilter = 'all' | 'low' | 'out';
+type StockFilter = 'all' | 'hot' | 'low' | 'out';
 
 function StockList({ data, draft, setDraft }: { data: AdminData; draft: StockDraft; setDraft: (draft: StockDraft) => void }) {
   const { products, notify, reload } = data;
   const [params, setParams] = useSearchParams();
-  const filter = (['low', 'out'].includes(params.get('loc') || '') ? params.get('loc') : 'all') as StockFilter;
+  const filter = (['hot', 'low', 'out'].includes(params.get('loc') || '') ? params.get('loc') : 'all') as StockFilter;
   const search = params.get('tim') || '';
   const [reason, setReason] = useState(REASONS[draft.mode][0]);
   const [busy, setBusy] = useState(false);
@@ -38,9 +38,9 @@ function StockList({ data, draft, setDraft }: { data: AdminData; draft: StockDra
 
   const selling = products.filter((product) => !product.discontinued);
   const words = searchWords(search);
-  const matches = { all: () => true, low: isLowStock, out: isSoldOut };
-  const list = selling
-    .filter((product) => matches[filter](product))
+  const matches = { all: () => true, hot: () => true, low: isLowStock, out: isSoldOut };
+  const hot = bestSellersRunningOut(products);
+  const list = (filter === 'hot' ? hot : selling.filter(matches[filter]))
     .filter((product) => {
       return matchesSearch(`${product.name} ${product.sku} ${product.subCategory}`, words);
     });
@@ -102,6 +102,7 @@ function StockList({ data, draft, setDraft }: { data: AdminData; draft: StockDra
       <FilterTabs label="Lọc tồn kho" value={filter} onChange={(key) => setParam('loc', key === 'all' ? '' : key)}
         options={[
           { key: 'all', label: 'Tất cả', count: selling.length },
+          { key: 'hot', label: 'Bán chạy sắp hết size', count: hot.length },
           { key: 'low', label: `Có size dưới ${LOW_STOCK} cái`, count: selling.filter(isLowStock).length },
           { key: 'out', label: 'Hết hàng', count: selling.filter(isSoldOut).length },
         ]} />

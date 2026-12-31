@@ -16,7 +16,7 @@ interface AiPhotoTryOnStudioProps {
   selection: FittingSelection;
   autoTryOnMount?: boolean;
   onAutoTryConsumed?: () => void;
-  onTryOnResultChange?: (imageDataUrl: string | null) => void;
+  onTryOnResultChange?: (imageDataUrl: string | null, itemIds: string[]) => void;
   /** Main gender of an outfit opened from a shared link, used only to pick the starting model */
   linkedOutfitGender?: Product['gender'];
 }
@@ -42,6 +42,8 @@ const MODEL_PRESETS = [
 
 // The studio model the shopper picked or already tried clothes on, kept while they browse other pages
 let keptModelSrc: string | null = null;
+// The shopper's own photo, held in memory only, so the next outfit is tried on them as well
+let keptPhoto: { src: string; userId?: string } | null = null;
 
 function getOutfitGender(selection: FittingSelection): Product['gender'] | undefined {
   const primary = selection.outerwear || selection.top || selection.bottom;
@@ -102,14 +104,15 @@ export default function AiPhotoTryOnStudio({
   onTryOnResultChange,
   linkedOutfitGender,
 }: AiPhotoTryOnStudioProps) {
-  const { refreshProductsAndCloset, notify } = useApp();
+  const { refreshProductsAndCloset, notify, user } = useApp();
+  const [ownPhoto] = useState(() => (keptPhoto && keptPhoto.userId === user?.id ? keptPhoto.src : null));
 
   const [startModel] = useState(
     () => MODEL_PRESETS.find((m) => m.src === keptModelSrc) || getModelForGender(getOutfitGender(selection))
   );
-  const [personSrc, setPersonSrc] = useState<string>(startModel.src);
-  const [personLabel, setPersonLabel] = useState<string>(startModel.label);
-  const modelLockedRef = useRef(Boolean(keptModelSrc));
+  const [personSrc, setPersonSrc] = useState<string>(ownPhoto || startModel.src);
+  const [personLabel, setPersonLabel] = useState<string>(ownPhoto ? 'Ảnh của bạn' : startModel.label);
+  const modelLockedRef = useRef(Boolean(ownPhoto || keptModelSrc));
   const [generating, setGenerating] = useState(false);
   const [stageIdx, setStageIdx] = useState(0);
   const [result, setResult] = useState<TryOnResultData | null>(null);
@@ -134,8 +137,8 @@ export default function AiPhotoTryOnStudio({
 
   // Notify parent when try-on preview photo changes (used for instant QR outfit sharing)
   useEffect(() => {
-    onTryOnResultChange?.(result?.imageDataUrl || null);
-  }, [result?.imageDataUrl, onTryOnResultChange]);
+    onTryOnResultChange?.(result?.imageDataUrl || null, result?.garmentsApplied.map((garment) => garment.id) || []);
+  }, [result, onTryOnResultChange]);
 
   const effectiveProductItems: Array<Product | ClosetItem> = [
     selection.top,
@@ -208,6 +211,7 @@ export default function AiPhotoTryOnStudio({
           geminiModel: geminiModelChoice,
         });
 
+        api.trackStorefront('ai_tryon');
         const entry: TryOnResultData = {
           id: `try-${Date.now().toString(36)}`,
           personSrc,
@@ -248,6 +252,7 @@ export default function AiPhotoTryOnStudio({
 
   // Auto-run once when arriving from Phối đồ (?autoTry=1)
   useEffect(() => {
+    if (!autoTryOnMount) didAutoMountRef.current = false;
     if (totalActiveCount === 0 || generating) return;
     if (autoTryOnMount && !didAutoMountRef.current) {
       didAutoMountRef.current = true;
@@ -262,6 +267,7 @@ export default function AiPhotoTryOnStudio({
     try {
       const compressed = await compressUserImage(file);
       setPersonSrc(compressed);
+      keptPhoto = { src: compressed, userId: user?.id };
       setPersonLabel('Ảnh của bạn');
       modelLockedRef.current = true;
       setResult(null);
@@ -306,6 +312,7 @@ export default function AiPhotoTryOnStudio({
                   setPersonLabel(preset.label);
                   modelLockedRef.current = true;
                   keptModelSrc = preset.src;
+                  keptPhoto = null;
                   if (!active) setResult(null);
                   setErrorMsg(null);
                 }}
