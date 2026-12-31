@@ -1978,6 +1978,8 @@ export function loadDb() {
     const migrated = ensureSchemaMigrations(cachedDb);
     const corrected = normalizeWaffleFits(cachedDb.products);
     if (migrated || corrected) saveDb(cachedDb);
+    // Another server saved at the same moment: saveDb merged both and dropped this copy
+    cachedDb ||= readStore(conn);
     return cachedDb;
   }
 

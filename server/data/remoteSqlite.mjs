@@ -29,6 +29,19 @@ function fillIn(sql, args) {
   return `${text.trim().replace(/;$/, '')};`;
 }
 
+// Turso rewrites SQL keywords in capitals, so the column "key" comes back as "KEY". The store's own names have no
+// capitals-only column.
+function restoreNames(row) {
+  if (!row) return row;
+  delete row._metadata;
+  for (const name of Object.keys(row)) {
+    if (!/^[A-Z_]+$/.test(name)) continue;
+    row[name.toLowerCase()] = row[name];
+    delete row[name];
+  }
+  return row;
+}
+
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export class RemoteSqlite {
@@ -115,12 +128,8 @@ export class RemoteSqlite {
     const run = (method, args) => this.#call((conn) => conn.prepare(sql)[method](args));
     return {
       run: (...args) => (this.#batch ? void this.#batch.push(fillIn(sql, args)) : run('run', args)),
-      all: (...args) => run('all', args),
-      get: (...args) => {
-        const row = run('get', args);
-        if (row) delete row._metadata;
-        return row;
-      },
+      all: (...args) => run('all', args).map(restoreNames),
+      get: (...args) => restoreNames(run('get', args)),
     };
   }
 

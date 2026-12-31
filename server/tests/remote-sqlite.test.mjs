@@ -35,3 +35,8 @@ test('A failed batch leaves nothing behind after the rollback', () => {
   db.exec('ROLLBACK;');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM notes').get().n, 2);
 });
+
+test('Column names that Turso returns in capitals are restored', () => {
+  assert.deepEqual({ ...db.prepare('SELECT id AS "KEY", body AS createdAt FROM notes WHERE id = 1').get() }, { key: 1, createdAt: 'mới' });
+  assert.deepEqual(db.prepare('SELECT id AS "KEY" FROM notes ORDER BY id').all().map((row) => row.key), [1, 2]);
+});
