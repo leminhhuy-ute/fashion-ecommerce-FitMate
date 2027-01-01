@@ -53,7 +53,7 @@ export function Product3DPage() {
   const [category, setCategory] = useState('all');
   const [gender, setGender] = useState('all');
 
-  const items = useMemo(() => products.filter((p) => getProductModel(p.id)), [products]);
+  const items = useMemo(() => products.filter((p) => getProductModel(p)), [products]);
   const visible = useMemo(() => {
     const words = plain(query).split(/\s+/).filter(Boolean);
     return items.filter((p) => {
@@ -67,7 +67,7 @@ export function Product3DPage() {
   const wanted = params.get('item');
   const selected =
     items.find((p) => p.id === wanted) || items.find((p) => p.id === DEFAULT_ITEM) || items[0];
-  const model = getProductModel(selected?.id);
+  const model = getProductModel(selected);
 
   // Arriving from a product: bring its tile into view inside the list panel (desktop), without moving the page.
   useEffect(() => {

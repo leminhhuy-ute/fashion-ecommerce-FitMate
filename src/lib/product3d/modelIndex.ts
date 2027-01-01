@@ -1,6 +1,7 @@
 /**
- * Products that have a 3D model built in Blender (files in public/models/products/<id>.glb).
- * The list is written by the model pipeline; a product without an entry simply shows no 3D button.
+ * 3D models built in Blender that ship with the site (files in public/models/products/<id>.glb).
+ * The list is written by the model pipeline. Models for newer products are uploaded in the admin product form
+ * and arrive with the product itself. A product with neither simply shows no 3D button.
  */
 import type { Product } from '../../types';
 
@@ -136,9 +137,10 @@ export const PRODUCT_MODELS: Record<string, ProductModelInfo> = {
   'prod-122': { url: '/models/products/prod-122.glb', bytes: 98460 },
 };
 
-export function getProductModel(productId: string | null | undefined): ProductModelInfo | null {
-  if (!productId) return null;
-  return PRODUCT_MODELS[productId] ?? null;
+/** The uploaded model wins over the one that ships with the site. */
+export function getProductModel(product: Pick<Product, 'id' | 'model3d'> | null | undefined): ProductModelInfo | null {
+  if (!product) return null;
+  return product.model3d ?? PRODUCT_MODELS[product.id] ?? null;
 }
 
 /** Caption under a model. Each product has one model, so products sold in several colours say which colour it shows. */

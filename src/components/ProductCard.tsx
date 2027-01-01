@@ -140,7 +140,7 @@ export function ProductCard({ product }: { product: Product }) {
               {targetProduct.badge}
             </span>
           ) : null}
-          {getProductModel(targetProduct.id) && (
+          {getProductModel(targetProduct) && (
             <button
               type="button"
               onClick={(e) => {

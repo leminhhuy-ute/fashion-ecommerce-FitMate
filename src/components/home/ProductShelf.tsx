@@ -155,7 +155,7 @@ function ShelfItem({ product, vi, rank, low }: { product: Product; vi: boolean; 
 
       {!low && (
         <div className="absolute -right-1 top-0 z-10 flex flex-col items-end">
-          {getProductModel(product.id) && (
+          {getProductModel(product) && (
             <button
               type="button"
               onClick={() => openView3D(product)}

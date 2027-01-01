@@ -37,6 +37,7 @@ import {
   voteOutfitPoll,
   hashPassword,
   verifyPassword,
+  keepOnlyProductModelFile, readProductModelFile, saveProductModelFile,
 } from './data/store.mjs';
 import {
   canSendEmail, findResetUser, accountEmail, orderConfirmationEmail, orderUpdateEmail, passwordChangedEmail, passwordResetEmail, welcomeEmail, reportEmailStatus, sendInBackground,
@@ -57,6 +58,7 @@ import { SAMPLE_LOGINS, isSampleAccount, sampleOrderIds } from './data/sampleAcc
 import { COLOR_PALETTE, LOOK_FINDER_PRESETS, INITIAL_CLOSET, INITIAL_ORDERS, INITIAL_PROFILE } from './data/seedData.mjs';
 import { runPhotoVirtualTryOn } from './ai/photoTryOn.mjs';
 import { getActiveGeminiConfig, saveGeminiConfig, probeGeminiKeyLive } from './ai/geminiTryOn.mjs';
+import { MODEL_MAX_BYTES, modelFileError } from './services/modelFile.mjs';
 import { runSmartSalesChatbot } from './ai/salesChatbot.mjs';
 import { generateProductCopy } from './ai/productCopy.mjs';
 import { hasGemini } from './ai/gemini.mjs';
@@ -1137,6 +1139,64 @@ app.patch('/api/products/:id', (req, res) => {
   );
   saveDb(db);
   res.json({ product: { ...updated, totalStock: newStock, inStock: newStock > 0 } });
+});
+
+// 3D MODELS: admin picks a .glb file in the product form. An uploaded model replaces the one that ships with the site.
+app.get('/api/products/:id/model/:file', (req, res) => {
+  const product = loadDb().products.find((p) => p.id === req.params.id);
+  // The address changes with every upload, so browsers and the CDN may keep the file for good
+  const file = product?.model3d && req.params.file === `${product.model3d.version}.glb`
+    ? readProductModelFile(product.id, product.model3d.version) : null;
+  if (!file) return res.status(404).json({ error: 'Không tìm thấy model 3D.' });
+  res.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable').type('model/gltf-binary').send(file);
+});
+
+const readModelUpload = express.raw({ type: 'model/gltf-binary', limit: MODEL_MAX_BYTES });
+const adminOnly = (req, res, next) => { if (requireAdmin(req, res, loadDb())) next(); };
+
+// Async only to stay out of the automatic transaction: the file is stored first, then the product switches to it
+app.put('/api/admin/products/:id/model', adminOnly, (req, res, next) => readModelUpload(req, res, (error) => {
+  if (error?.type === 'entity.too.large') return res.status(413).json({ error: 'File model 3D quá lớn. Vui lòng chọn file dưới 4 MB.' });
+  next(error);
+}), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!loadDb().products.some((p) => p.id === id)) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+    const invalid = modelFileError(req.body);
+    if (invalid) return res.status(400).json({ error: invalid });
+    const bytes = req.body.length;
+    const version = crypto.randomUUID();
+    saveProductModelFile(id, version, req.body);
+    const product = runInTransaction(() => {
+      const db = loadDb();
+      const found = db.products.find((p) => p.id === id);
+      const actor = getAuthUser(req, db);
+      if (!found || !keepOnlyProductModelFile(id, version, bytes)) return null;
+      found.model3d = { version, bytes, url: `/api/products/${encodeURIComponent(id)}/model/${version}.glb` };
+      logAudit(db, actor, 'Tải model 3D', `${found.sku} · ${found.name}`, `Dung lượng: ${(bytes / 1024 / 1024).toFixed(2)} MB`);
+      saveDb(db);
+      return found;
+    });
+    if (!product) return res.status(409).json({ error: 'Sản phẩm này vừa được người khác thay đổi. Vui lòng tải lại model.' });
+    res.json({ product });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/admin/products/:id/model', (req, res) => {
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const product = db.products.find((p) => p.id === req.params.id);
+  if (!product) return res.status(404).json({ error: 'Không tìm thấy sản phẩm.' });
+  if (product.model3d) {
+    delete product.model3d;
+    keepOnlyProductModelFile(product.id, null);
+    logAudit(db, actor, 'Gỡ model 3D', `${product.sku} · ${product.name}`, 'Đã xóa file model đã tải lên');
+    saveDb(db);
+  }
+  res.json({ product });
 });
 
 // MY CLOSET (Strictly isolated per user! Guest sees starter sample closet; mutations require FitClub login)

@@ -228,6 +228,13 @@ function prepareSchema(conn) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
+    CREATE TABLE IF NOT EXISTS product_model_parts (
+      product_id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      part INTEGER NOT NULL,
+      data TEXT NOT NULL,
+      PRIMARY KEY (product_id, version, part)
+    );
     CREATE TABLE IF NOT EXISTS inventory_ledger (
       id TEXT PRIMARY KEY,
       product_id TEXT NOT NULL,
@@ -2095,6 +2102,35 @@ export function withDbTransaction(mutator) {
   });
 }
 
+// 3D MODELS uploaded in the admin form. The files live in the database, because a Vercel server keeps nothing on its
+// disk. They are cut into parts of base64 text, so no single write is large, and stay out of `db`, which is read whole.
+const MODEL_PART_CHARS = 400_000;
+const countModelParts = (bytes) => Math.ceil((Math.ceil(bytes / 3) * 4) / MODEL_PART_CHARS);
+
+/** Call outside a transaction: a slow upload must not hold up other saves. Nobody sees the file until the product names this version. */
+export function saveProductModelFile(productId, version, file) {
+  const text = file.toString('base64');
+  const insert = getSqlite().prepare('INSERT INTO product_model_parts (product_id, version, part, data) VALUES (?, ?, ?, ?)');
+  for (let part = 0; part * MODEL_PART_CHARS < text.length; part += 1) {
+    insert.run(productId, version, part, text.slice(part * MODEL_PART_CHARS, (part + 1) * MODEL_PART_CHARS));
+  }
+}
+
+/** Deletes every stored file of the product except `version`. False when that version is not all there. */
+export function keepOnlyProductModelFile(productId, version, bytes) {
+  const conn = getSqlite();
+  conn.prepare('DELETE FROM product_model_parts WHERE product_id = ? AND version <> ?').run(productId, version || '');
+  if (!version) return true;
+  const found = conn.prepare('SELECT COUNT(*) AS cnt FROM product_model_parts WHERE product_id = ? AND version = ?').get(productId, version);
+  return Number(found.cnt) === countModelParts(bytes);
+}
+
+export function readProductModelFile(productId, version) {
+  const parts = getSqlite()
+    .prepare('SELECT data FROM product_model_parts WHERE product_id = ? AND version = ? ORDER BY part').all(productId, version);
+  return parts.length ? Buffer.from(parts.map((row) => row.data).join(''), 'base64') : null;
+}
+
 /** The order an earlier request with this key created, or null. Call inside the transaction that creates the order. */
 export function findIdempotentOrder(key) {
   return getSqlite()
@@ -2115,7 +2151,7 @@ export function resetDb() {
     const fresh = createInitialDb();
     normalizeWaffleFits(fresh.products);
     const conn = getSqlite();
-    for (const table of ['inventory_ledger', 'email_outbox', 'rate_limits', 'storefront_funnel', 'affiliate_clicks', 'idempotency_keys',
+    for (const table of ['inventory_ledger', 'email_outbox', 'rate_limits', 'storefront_funnel', 'affiliate_clicks', 'idempotency_keys', 'product_model_parts',
       'orders', 'order_items', 'user_states', 'poll_votes', 'outfit_polls']) {
       conn.exec(`DELETE FROM ${table};`);
     }

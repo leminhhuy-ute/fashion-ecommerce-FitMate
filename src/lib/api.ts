@@ -205,6 +205,13 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   createProduct: (payload: any) => request<any>('/api/products', { method: 'POST', body: JSON.stringify(payload) }),
+  /** Sends the .glb file as it is: base64 would make it a third larger. */
+  uploadProductModel: (id: string, file: File) =>
+    request<{ product: Product }>(`/api/admin/products/${encodeURIComponent(id)}/model`, {
+      method: 'PUT', body: file, headers: { 'Content-Type': 'model/gltf-binary' },
+    }),
+  removeProductModel: (id: string) =>
+    request<{ product: Product }>(`/api/admin/products/${encodeURIComponent(id)}/model`, { method: 'DELETE' }),
   updateProduct: (id: string, payload: any) =>
     request<any>(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
 

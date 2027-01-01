@@ -148,7 +148,7 @@ export function QuickViewModal() {
                     -{discountPct}%
                   </span>
                 )}
-                {getProductModel(targetProduct.id) && (
+                {getProductModel(targetProduct) && (
                   <button
                     type="button"
                     onClick={() => openView3D(targetProduct)}

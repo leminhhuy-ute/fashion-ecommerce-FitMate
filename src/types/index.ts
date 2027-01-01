@@ -96,6 +96,8 @@ export interface Product {
   originalPrice: number;
   image: string;
   images?: string[];
+  /** A 3D model uploaded in the admin form. Products without it may still have one that ships with the site. */
+  model3d?: { url: string; bytes: number; version: string };
   reviewVideo?: {
     platform: 'tiktok' | 'youtube_shorts' | 'youtube';
     videoId: string;

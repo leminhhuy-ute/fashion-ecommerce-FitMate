@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -15,6 +16,8 @@ interface Props {
    * the wheel and vertical swipes then scroll the page, and a button opens the large view.
    */
   onExpand?: () => void;
+  /** Tells the admin form whether the picked file opens. */
+  onResult?: (opened: boolean) => void;
 }
 
 type Status = 'loading' | 'ready' | 'error';
@@ -50,12 +53,14 @@ function disposeObject(root: THREE.Object3D) {
 }
 
 /** Turntable for one product model. Changing `model` swaps the product without rebuilding the renderer. */
-export default function ProductModelStage({ model, vi = true, onExpand }: Props) {
+export default function ProductModelStage({ model, vi = true, onExpand, onResult }: Props) {
   const inline = Boolean(onExpand);
   const mountRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const showRef = useRef<((root: THREE.Object3D | null) => void) | null>(null);
   const resetRef = useRef<() => void>(() => {});
+  const onResultRef = useRef(onResult);
+  onResultRef.current = onResult;
   const [status, setStatus] = useState<Status>('loading');
   const [progress, setProgress] = useState(0);
   const [spinning, setSpinning] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -212,6 +217,9 @@ export default function ProductModelStage({ model, vi = true, onExpand }: Props)
     setProgress(0);
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
+    // Blender's own "Compression" option is Draco. The decoder is downloaded only for files that use it.
+    const draco = new DRACOLoader();
+    loader.setDRACOLoader(draco);
     loader.load(
       model.url,
       (gltf) => {
@@ -221,6 +229,7 @@ export default function ProductModelStage({ model, vi = true, onExpand }: Props)
         }
         showRef.current(gltf.scene);
         setStatus('ready');
+        onResultRef.current?.(true);
       },
       (e) => {
         const total = e.total || model.bytes;
@@ -230,10 +239,12 @@ export default function ProductModelStage({ model, vi = true, onExpand }: Props)
         if (cancelled) return;
         showRef.current?.(null);
         setStatus('error');
+        onResultRef.current?.(false);
       }
     );
     return () => {
       cancelled = true;
+      draco.dispose();
     };
   }, [model.url, model.bytes, inline]);
 

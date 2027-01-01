@@ -1527,6 +1527,64 @@ test('32. Flash Sale discount changes the real checkout price; new products get 
   }
 });
 
+test('32b. Admin uploads, replaces and removes a 3D model; bad files and other roles are refused', async () => {
+  const shipped = (name) => fs.readFileSync(new URL(`../../public/models/products/${name}.glb`, import.meta.url));
+  const auth = (token) => ({ Authorization: `Bearer ${token}` });
+  const upload = (id, body, token = adminToken) => req(`/api/admin/products/${id}/model`, {
+    method: 'PUT', headers: { ...auth(token), 'Content-Type': 'model/gltf-binary' }, body,
+  });
+  const glb = (json) => {
+    let text = JSON.stringify(json);
+    text += ' '.repeat((4 - (text.length % 4)) % 4);
+    const head = Buffer.alloc(20);
+    head.write('glTF', 'latin1');
+    head.writeUInt32LE(2, 4);
+    head.writeUInt32LE(20 + text.length, 8);
+    head.writeUInt32LE(text.length, 12);
+    head.writeUInt32LE(0x4e4f534a, 16);
+    return Buffer.concat([head, Buffer.from(text)]);
+  };
+  const created = await req('/api/products', {
+    method: 'POST', headers: auth(adminToken), body: JSON.stringify({ name: 'Áo Có Model', category: 'top', price: 250000 }),
+  });
+  const { id } = created.json.product;
+  const shown = async () => (await req('/api/products')).json.products.find((p) => p.id === id).model3d;
+  const first = shipped('prod-26');
+  assert.ok(first.length > 600_000, 'large enough to be stored in several parts');
+
+  assert.equal((await upload(id, first, memberToken)).status, 403);
+  assert.equal((await upload(id, first, staffToken)).status, 403);
+  assert.equal((await upload('prod-khong-co', first)).status, 404);
+  assert.equal((await upload(id, Buffer.from('khong phai model 3D dau nhe'))).status, 400);
+  assert.equal((await upload(id, first.subarray(0, first.length - 100))).status, 400, 'cut short');
+  assert.equal((await upload(id, glb({ meshes: [] }))).status, 400, 'nothing to show');
+  assert.equal((await upload(id, glb({ meshes: [{}], images: [{ uri: 'vai.png' }] }))).status, 400, 'picture in another file');
+  assert.equal((await upload(id, glb({ meshes: [{}], extensionsRequired: ['KHR_texture_basisu'] }))).status, 400);
+  assert.equal((await upload(id, Buffer.alloc(4 * 1024 * 1024 + 1))).status, 413);
+  assert.equal(await shown(), undefined);
+
+  assert.equal((await upload(id, first)).status, 200);
+  const model = await shown();
+  assert.equal(model.bytes, first.length);
+  const file = await fetch(baseUrl + model.url);
+  assert.equal(file.headers.get('content-type'), 'model/gltf-binary');
+  assert.match(file.headers.get('cache-control'), /immutable/);
+  assert.ok(Buffer.from(await file.arrayBuffer()).equals(first), 'the same bytes come back');
+
+  const second = shipped('prod-122');
+  assert.equal((await upload(id, second)).status, 200);
+  const replaced = await shown();
+  assert.notEqual(replaced.url, model.url);
+  assert.equal((await fetch(baseUrl + model.url)).status, 404);
+  assert.ok(Buffer.from(await (await fetch(baseUrl + replaced.url)).arrayBuffer()).equals(second));
+
+  assert.equal((await req(`/api/admin/products/${id}/model`, { method: 'DELETE', headers: auth(staffToken) })).status, 403);
+  assert.equal((await req(`/api/admin/products/${id}/model`, { method: 'DELETE', headers: auth(adminToken) })).status, 200);
+  assert.equal(await shown(), undefined);
+  const left = getRawSqliteConnection().prepare('SELECT COUNT(*) AS cnt FROM product_model_parts WHERE product_id = ?').get(id);
+  assert.equal(Number(left.cnt), 0, 'no leftover file in the database');
+});
+
 test('33. Exchange request targets the chosen order line; a member can review a product only once', async () => {
   const buyer = await registerShopper('rma', '0912000009');
   const ord = await req('/api/orders', {

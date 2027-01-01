@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ImagePlus, Sparkles } from 'lucide-react';
 import { api, formatVnd } from '../../lib/api';
 import type { Product } from '../../types';
+import { AdminModelField, type ModelChange } from './AdminModelField';
 import { Button, Field, Modal, errorText, inputClass, type Notify } from './adminUi';
 
 const CATEGORIES = {
@@ -80,6 +81,7 @@ export function AdminProductForm({ product, onClose, onSaved, notify }: {
   const [badge, setBadge] = useState(product?.badge || '');
   const [description, setDescription] = useState(product?.description || '');
   const [stock, setStock] = useState<Record<string, string>>({});
+  const [model, setModel] = useState<ModelChange>(null);
   const [photoError, setPhotoError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -117,6 +119,11 @@ export function AdminProductForm({ product, onClose, onSaved, notify }: {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('#product-form [aria-invalid="true"]')?.focus());
       return;
     }
+    const pickedModel = model && model !== 'remove' ? model : null;
+    if (pickedModel?.opened === false) {
+      notify('File model 3D không mở được. Hãy chọn file khác hoặc bỏ file này.', 'warning');
+      return;
+    }
     setBusy(true);
     const shared = {
       name: name.trim(), price: Number(price), originalPrice: Number(original) || Number(price),
@@ -124,16 +131,27 @@ export function AdminProductForm({ product, onClose, onSaved, notify }: {
       ...(cost ? { costPrice: Number(cost) } : {}),
     };
     try {
+      let savedId = product?.id;
       if (product) {
         await api.updateProduct(product.id, { ...shared, description: description.trim(), badge: badge.trim() || null, ...(photo !== product.image ? { image: photo } : {}) });
       } else {
-        await api.createProduct({
+        const created = await api.createProduct({
           ...shared, image: photo, sku: sku.trim(), category, subCategory: kind, gender, color, material: material.trim() || undefined,
           stockBySize: Object.fromEntries(sizesFor(category).map((size) => [size, Number(stock[size]) || 0])),
         });
+        savedId = created.product.id;
+      }
+      // The product is saved by now. A failed model must not keep the form open, or saving again adds the product twice.
+      let modelError = '';
+      try {
+        if (pickedModel) await api.uploadProductModel(savedId!, pickedModel.file);
+        else if (model === 'remove') await api.removeProductModel(savedId!);
+      } catch (error) {
+        modelError = errorText(error, 'Vui lòng thử lại.');
       }
       await onSaved();
-      notify(product ? `Đã lưu “${name.trim()}”.` : `Đã thêm “${name.trim()}” vào cửa hàng.`);
+      if (modelError) notify(`Đã lưu “${name.trim()}” nhưng chưa ${model === 'remove' ? 'gỡ' : 'tải'} được model 3D. ${modelError} Bấm Sửa ở sản phẩm này để làm lại.`, 'warning');
+      else notify(product ? `Đã lưu “${name.trim()}”.` : `Đã thêm “${name.trim()}” vào cửa hàng.`);
       onClose();
     } catch (error) {
       notify(errorText(error, 'Chưa lưu được sản phẩm.'), 'warning');
@@ -144,7 +162,7 @@ export function AdminProductForm({ product, onClose, onSaved, notify }: {
   const profit = Number(price) - Number(cost);
   return (
     <Modal title={product ? 'Sửa sản phẩm' : 'Thêm sản phẩm'} subtitle={product ? `Mã ${product.sku}` : undefined} wide locked onClose={onClose}
-      footer={<><Button onClick={onClose}>Quay lại</Button><Button tone="primary" type="submit" form="product-form" busy={busy} disabled={photoBusy}>{product ? 'Lưu thay đổi' : 'Thêm vào cửa hàng'}</Button></>}>
+      footer={<><Button onClick={onClose}>Quay lại</Button><Button tone="primary" type="submit" form="product-form" busy={busy} disabled={photoBusy || Boolean(model && model !== 'remove' && model.opened === null)}>{product ? 'Lưu thay đổi' : 'Thêm vào cửa hàng'}</Button></>}>
       <form id="product-form" noValidate onSubmit={submit} className="grid gap-5 sm:grid-cols-[180px_minmax(0,1fr)]">
         <div>
           <label className="block cursor-pointer has-focus-visible:rounded-xl has-focus-visible:ring-2 has-focus-visible:ring-[#2F45C5]">
@@ -205,6 +223,7 @@ export function AdminProductForm({ product, onClose, onSaved, notify }: {
             </div>
           )}
           {product && <Field label="Nhãn trên ảnh" hint="VD: Bán chạy, Mới về. Để trống nếu không cần.">{(props) => <input {...props} value={badge} maxLength={24} onChange={(event) => setBadge(event.target.value)} className={inputClass} />}</Field>}
+          <AdminModelField product={product} change={model} onChange={setModel} />
           <Field label="Mô tả">{(props) => <textarea {...props} rows={4} maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} className={`${inputClass} h-auto py-2`} />}</Field>
           {product && (
             <div>

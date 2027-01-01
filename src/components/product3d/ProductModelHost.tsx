@@ -17,7 +17,7 @@ export function ProductModelHost() {
     lastPath.current = pathname;
   }, [pathname, closeView3D]);
 
-  const model = getProductModel(view3DProduct?.id);
+  const model = getProductModel(view3DProduct);
   if (!view3DProduct || !model) return null;
   return (
     <Suspense fallback={null}>

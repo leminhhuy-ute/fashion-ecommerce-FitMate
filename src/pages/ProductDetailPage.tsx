@@ -421,7 +421,7 @@ export function ProductDetailPage() {
   const outOfStock = activeColorTotalStock <= 0;
   const maxSelectableQty = Math.max(1, activeVariant?.stock || 10);
   const wished = wishlistIds.includes(product.id);
-  const model3D = getProductModel(product.id);
+  const model3D = getProductModel(product);
   const rv = product.reviewVideo;
   const activeColorLabel = activeColorOpt?.label || product.colorLabel;
   const activeColorHex = activeColorOpt?.hex || product.colorHex;
