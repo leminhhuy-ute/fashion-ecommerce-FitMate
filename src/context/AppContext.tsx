@@ -89,6 +89,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 const CART_STORAGE_KEY = 'fitmate_cart_v5';
 const WISHLIST_STORAGE_KEY = 'fitmate_wishlist_v5';
 const RECENT_VIEWED_KEY = 'fitmate_recent_viewed_v5';
+const VOUCHER_STORAGE_KEY = 'fitmate_voucher_v1';
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
@@ -109,7 +110,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
-  const [appliedVoucher, setAppliedVoucher] = useState('');
+  // Kept for the visit, so reloading the page does not change the price the shopper was shown
+  const [appliedVoucher, setAppliedVoucher] = useState(() => {
+    try {
+      return sessionStorage.getItem(VOUCHER_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
@@ -172,6 +180,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(RECENT_VIEWED_KEY, JSON.stringify(recentlyViewedIds));
     } catch {}
   }, [recentlyViewedIds]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(VOUCHER_STORAGE_KEY, appliedVoucher);
+    } catch {}
+  }, [appliedVoucher]);
 
   const recordRecentlyViewed = useCallback((productId: string) => {
     if (!productId) return;
@@ -504,7 +518,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const clearCart = useCallback(() => setCart([]), []);
+  const clearCart = useCallback(() => {
+    setCart([]);
+    setAppliedVoucher('');
+  }, []);
 
   const updateProfile = useCallback(
     async (patch: Partial<UserProfile>) => {
@@ -557,6 +574,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setOrders([]);
     setWishlistIds([]);
+    setAppliedVoucher('');
     try {
       localStorage.removeItem(WISHLIST_STORAGE_KEY);
     } catch {}

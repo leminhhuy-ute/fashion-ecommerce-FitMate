@@ -205,7 +205,6 @@ function AiReport({ analytics }: { analytics: AdminData['analytics'] }) {
   if (!ai) return <EmptyState title="Chưa có số liệu" />;
   const share = ai.storeRevenue ? (ai.total.revenue / ai.storeRevenue) * 100 : 0;
   const groups = [{ label: 'Có dùng AI', color: '#2F45C5', ...ai.withAi }, { label: 'Không dùng AI', color: '#8A92A6', ...ai.withoutAi }];
-  const top = Math.max(...groups.map(rate), 1);
   return (
     <div className="space-y-5">
       <Panel title="Tỷ lệ mua hàng" hint="So sánh các lượt ghé có dùng và không dùng công cụ AI. Người đang muốn mua cũng hay dùng AI hơn, nên chênh lệch này không chứng minh AI là nguyên nhân.">
@@ -213,7 +212,7 @@ function AiReport({ analytics }: { analytics: AdminData['analytics'] }) {
           {groups.map((group) => (
             <li key={group.label}>
               <div className="flex flex-wrap justify-between gap-x-4"><strong>{group.label}</strong><span className="price-num text-[#414757]">{group.visits ? <><strong>{percent(rate(group))}</strong> · {group.buyers} trên {group.visits} lượt ghé có mua</> : 'Chưa có lượt ghé nào'}</span></div>
-              <div className="mt-1.5 h-3 rounded-full bg-[#EEF0F4]" aria-hidden><div className="h-full rounded-full" style={{ width: `${(rate(group) / top) * 100}%`, background: group.color }} /></div>
+              <div className="mt-1.5 h-3 rounded-full bg-[#EEF0F4]" aria-hidden><div className="h-full rounded-full" style={{ width: `${rate(group)}%`, background: group.color }} /></div>
             </li>
           ))}
         </ul>

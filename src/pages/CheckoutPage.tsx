@@ -40,8 +40,8 @@ export function CheckoutPage() {
     clearCart,
     refreshAll,
     refreshProductsAndCloset,
-    appliedVoucher,
-    setAppliedVoucher,
+    appliedVoucher: promoCode,
+    setAppliedVoucher: setPromoCode,
     notify,
   } = useApp();
 
@@ -56,7 +56,6 @@ export function CheckoutPage() {
   const [addressKey, setAddressKey] = useState(0);
   const [deliveryNote, setDeliveryNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'VIETQR' | 'SANDBOX_VNPAY' | 'SANDBOX_MOMO'>('COD');
-  const [promoCode, setPromoCode] = useState(appliedVoucher || '');
   const [draftPromo, setDraftPromo] = useState('');
   const [priceAttempt, setPriceAttempt] = useState(0);
   const [priceState, setPriceState] = useState<{ key: string; quote?: CheckoutQuote; error?: string } | null>(null);
@@ -84,12 +83,10 @@ export function CheckoutPage() {
   } | null>(null);
   const [bannerEmailLoading, setBannerEmailLoading] = useState(false);
 
+  // The order button sits far down the page, so bring the confirmation and its QR code into view
   useEffect(() => {
-    if (appliedVoucher) {
-      setPromoCode(appliedVoucher);
-      setAppliedVoucher('');
-    }
-  }, [appliedVoucher]);
+    if (placedOrder?.id) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [placedOrder?.id]);
 
   // Sandbox Payment Gateway Modal state for VNPay / MoMo Sandbox
   const [qrModalOpen, setQrModalOpen] = useState(false);
