@@ -98,7 +98,11 @@ export function saveKol(db, input = {}, id) {
   const kol = id ? findKol(program, id) : { id: newId('kol'), createdAt: new Date().toISOString() };
   const name = text(input.name, 80);
   if (name.length < 2) throw fail(400, 'Vui lòng nhập tên KOL.');
-  const partnerId = String(input.partnerId || '');
+  const reference = input.reference === true;
+  if (reference && program.campaigns.some((campaign) => campaign.members.some((member) => member.kolId === kol.id && (member.fee || member.giftCost)))) {
+    throw fail(409, 'KOL này đang có phí thuê trong một chiến dịch nên không thể chuyển thành kênh tham khảo.');
+  }
+  const partnerId = reference ? '' : String(input.partnerId || '');
   if (partnerId) {
     if (!affiliateProgram(db).partners.some((partner) => partner.id === partnerId)) throw fail(400, 'Không tìm thấy mã tiếp thị này.');
     const owner = program.kols.find((entry) => entry.partnerId === partnerId && entry.id !== kol.id);
@@ -114,6 +118,8 @@ export function saveKol(db, input = {}, id) {
     name, partnerId,
     platform: readPlatform(input.platform),
     channelUrl: readUrl(input.channelUrl, 'Link kênh'),
+    // A channel the shop only follows: nobody was hired, so it has no cost, no link and no verdict
+    reference,
     followers: readNumber(input.followers, MAX_COUNT, 'Số người theo dõi'),
     contact: text(input.contact, 120),
     note: text(input.note, 300),
@@ -167,6 +173,7 @@ export function saveMember(db, campaignId, kolId, input = {}) {
   const program = kolProgram(db);
   const campaign = findCampaign(program, campaignId);
   const kol = findKol(program, kolId);
+  if (kol.reference && (Number(input.fee) || Number(input.giftCost))) throw fail(400, `${kol.name} là kênh tham khảo nên không có phí thuê hay hàng tặng.`);
   const values = { fee: readNumber(input.fee, MAX_MONEY, 'Phí thuê'), giftCost: readNumber(input.giftCost, MAX_MONEY, 'Giá trị hàng tặng') };
   const member = campaign.members.find((entry) => entry.kolId === kolId);
   if (member) Object.assign(member, values);
@@ -216,6 +223,8 @@ export function savePost(db, input = {}, id) {
     platform: url ? platformOf(url) : readPlatform(input.platform),
     deadline: readDay(input.deadline, 'Hạn đăng', false),
   };
+  // A made-up sample post becomes a real one when it gets a real address
+  if (post.sample && url !== post.url) delete post.sample;
   Object.assign(post, values);
   if (!id) program.posts.unshift(post);
   return post;
@@ -233,19 +242,44 @@ function putStats(post, date, numbers, source) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** The totals shown under the post on one day. A second entry for the same day replaces the first. */
-export function recordStats(db, id, input = {}) {
-  const post = findPost(db, id);
+const STAT_LABELS = { views: 'Lượt xem', likes: 'Lượt thích', comments: 'Bình luận', shares: 'Chia sẻ' };
+const isBlank = (value) => value === undefined || value === null || String(value).trim() === '';
+
+/** Checks what was typed without changing the post. Only views are required: a channel may hide the others, and they stay null. */
+function readStats(post, input) {
   if (!post.url) throw fail(409, 'Hãy thêm link bài đăng trước khi nhập số liệu.');
   const date = readDay(input.date || vnDay(), 'Ngày xem số liệu');
   if (date > vnDay()) throw fail(400, 'Ngày xem số liệu không thể ở tương lai.');
   if (date < post.postedAt) throw fail(400, 'Ngày xem số liệu phải từ ngày đăng bài trở đi.');
-  const labels = { views: 'Lượt xem', likes: 'Lượt thích', comments: 'Bình luận', shares: 'Chia sẻ' };
-  const numbers = Object.fromEntries(STAT_KEYS.map((key) => [key, readNumber(input[key], MAX_COUNT, labels[key])]));
+  if (isBlank(input.views)) throw fail(400, 'Vui lòng nhập lượt xem.');
+  const numbers = Object.fromEntries(STAT_KEYS.map((key) => [key, isBlank(input[key]) ? null : readNumber(input[key], MAX_COUNT, STAT_LABELS[key])]));
   // The usual cause is a missing zero, or two boxes filled in the wrong order
   if (numbers.views > 0 && numbers.likes > numbers.views) throw fail(400, 'Lượt thích đang nhiều hơn lượt xem. Vui lòng kiểm tra lại.');
+  return { date, numbers };
+}
+
+/** The totals shown under the post on one day. A second entry for the same day replaces the first. */
+export function recordStats(db, id, input = {}) {
+  const post = findPost(db, id);
+  const { date, numbers } = readStats(post, input);
   putStats(post, date, numbers, 'manual');
   return post;
+}
+
+/** Numbers of several posts on one day. Nothing is saved when one is wrong, and an empty box keeps what that day already had. */
+export function recordManyStats(db, { date, entries } = {}) {
+  if (!Array.isArray(entries) || !entries.length || entries.length > 50) throw fail(400, 'Hãy nhập số liệu của ít nhất một bài, tối đa 50 bài mỗi lần.');
+  const ready = entries.map((entry) => {
+    const post = findPost(db, entry?.id);
+    try {
+      const read = readStats(post, { ...entry, date });
+      const saved = post.stats.find((item) => item.date === read.date);
+      for (const key of STAT_KEYS) read.numbers[key] ??= saved?.[key] ?? null;
+      return { post, ...read };
+    } catch (error) { throw fail(error.status, `${post.title}: ${error.message}`); }
+  });
+  for (const { post, date: day, numbers } of ready) putStats(post, day, numbers, 'manual');
+  return ready.length;
 }
 
 export function removeStats(db, id, date) {
@@ -275,7 +309,7 @@ export async function fetchYoutubeStats(ids, apiKey) {
 
 export const youtubePosts = (db) => kolProgram(db).posts.filter((post) => youtubeId(post.url));
 
-/** YouTube gives no share count, and a channel can hide likes or comments. Those keep the last known number. */
+/** YouTube gives no share count, and a channel can hide likes or comments. Those keep the last known number, or stay null. */
 export function applyYoutubeStats(db, found) {
   let updated = 0;
   const missing = [];
@@ -283,10 +317,10 @@ export function applyYoutubeStats(db, found) {
     const statistics = found.get(youtubeId(post.url));
     if (!statistics) { missing.push(post.title); continue; }
     const last = post.stats.at(-1);
-    const read = (value, key) => (value === undefined ? last?.[key] || 0 : Number(value) || 0);
+    const read = (value, key) => (value === undefined ? last?.[key] ?? null : Number(value) || 0);
     putStats(post, vnDay(), {
       views: read(statistics.viewCount, 'views'), likes: read(statistics.likeCount, 'likes'),
-      comments: read(statistics.commentCount, 'comments'), shares: last?.shares || 0,
+      comments: read(statistics.commentCount, 'comments'), shares: last?.shares ?? null,
     }, 'youtube');
     updated += 1;
   }
@@ -331,14 +365,16 @@ function results(posts, { fee, giftCost }) {
   };
 }
 
-const RANK = { rehire: 0, views_only: 1, weak: 2, no_data: 3 };
+const RANK = { rehire: 0, views_only: 1, weak: 2, no_data: 3, reference: 4 };
 
 /**
  * rehire: what was sold covers the goods and everything paid. views_only: at least average views, but fewer orders
  * per view than the others. weak: does not cover its cost. no_data: nothing to judge yet, for the reason given.
+ * reference: a channel the shop never hired, so it is not judged.
  */
 function judge(kol, average, now) {
   const { result } = kol;
+  if (kol.reference) return { verdict: 'reference', reason: 'Kênh tham khảo, chưa hợp tác với FitMate.' };
   if (!kol.posted) return { verdict: 'no_data', reason: 'Chưa có bài nào được đăng.' };
   if (!kol.partnerId) return { verdict: 'no_data', reason: 'Chưa gắn mã tiếp thị nên không đếm được đơn.' };
   if (!result.views) return { verdict: 'no_data', reason: 'Chưa nhập lượt xem.' };
@@ -366,12 +402,14 @@ export function kolView(db, clicks, now = Date.now()) {
     const partner = partnerOf.get(post.kolId);
     const sold = (partner && sales.get(partner.id)?.get(post.subId)) || { orders: 0, revenue: 0, commission: 0, goodsCost: 0 };
     const last = post.stats.at(-1);
-    const numbers = Object.fromEntries(STAT_KEYS.map((key) => [key, last?.[key] || 0]));
+    const numbers = Object.fromEntries(STAT_KEYS.map((key) => [key, last ? last[key] : 0]));
     return {
       ...post, overdue: isOverdue(post, today),
       result: {
         ...numbers, ...sold, clicks: (partner && clicks.get(`${partner.code} ${post.subId}`)) || 0,
-        engagementPct: ratio((numbers.likes + numbers.comments + numbers.shares) * 100, numbers.views),
+        // A page that hides all three has an unknown rate, not a rate of zero
+        engagementPct: [numbers.likes, numbers.comments, numbers.shares].every((value) => value === null) ? null
+          : ratio((numbers.likes + numbers.comments + numbers.shares) * 100, numbers.views),
       },
     };
   });
@@ -381,6 +419,8 @@ export function kolView(db, clicks, now = Date.now()) {
     const members = campaign.members.map((member) => ({ ...member, result: results(mine.filter((post) => post.kolId === member.kolId), member) }));
     return {
       ...campaign, members,
+      reference: members.length > 0 && campaign.members.every((member) => program.kols.find((kol) => kol.id === member.kolId)?.reference),
+      posted: mine.filter((post) => post.url).length,
       status: today < campaign.startDate ? 'upcoming' : today > campaign.endDate ? 'ended' : 'running',
       overdue: mine.filter((post) => post.overdue).length,
       result: results(mine, { fee: sum(campaign.members, (member) => member.fee), giftCost: sum(campaign.members, (member) => member.giftCost) }),
@@ -406,7 +446,7 @@ export function kolView(db, clicks, now = Date.now()) {
       result: results(mine, { fee: sum(started, (deal) => deal.fee), giftCost: sum(started, (deal) => deal.giftCost) }),
     };
   });
-  const measured = ranked.filter((kol) => kol.partnerId && kol.result.views > 0);
+  const measured = ranked.filter((kol) => !kol.reference && kol.partnerId && kol.result.views > 0);
   const views = sum(measured, (kol) => kol.result.views);
   const average = { views: views / (measured.length || 1), ordersPerView: sum(measured, (kol) => kol.result.orders) / (views || 1) };
   const kols = ranked.map((kol) => ({ ...kol, ...judge(kol, average, now) }))

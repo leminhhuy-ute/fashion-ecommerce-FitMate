@@ -72,12 +72,27 @@ test('only an admin can open or change KOL campaigns', async () => {
 
 test('the sample campaigns show each kind of result', async () => {
   const { kols, campaigns } = await view();
-  const verdicts = Object.fromEntries(kols.map((entry) => [entry.id, entry.verdict]));
+  const verdicts = Object.fromEntries(kols.filter((entry) => !entry.reference).map((entry) => [entry.id, entry.verdict]));
   assert.deepEqual(verdicts, { 'kol-mau-han': 'rehire', 'kol-mau-vy': 'views_only', 'kol-mau-khoa': 'no_data' });
   const first = campaigns.find((entry) => entry.id === 'cd-mau-1').result;
   assert.equal(first.views, 16900 + 11800 + 4100 + 236000);
   assert.ok(first.orders >= 5 && first.clicks > 64);
   assert.equal(kolTodo(loadDb(), Date.parse('2027-01-02T00:00:00Z')), 1);
+});
+
+test('real reference videos carry only public numbers: no cost, no order, no verdict', async () => {
+  const { kols, campaigns, posts } = await view();
+  const campaign = campaigns.find((entry) => entry.reference);
+  const mine = posts.filter((entry) => entry.campaignId === campaign.id);
+  assert.deepEqual([...new Set(mine.map((entry) => entry.platform))].sort(), ['facebook', 'tiktok', 'youtube']);
+  assert.ok(mine.every((entry) => !entry.sample && platformOf(entry.url) === entry.platform && entry.stats[0].date === '2027-01-02'));
+  assert.equal(mine.find((entry) => entry.platform === 'youtube').result.shares, null);
+  assert.deepEqual([campaign.result.cost, campaign.result.orders], [0, 0]);
+  const channels = kols.filter((entry) => entry.reference);
+  assert.ok(channels.length === mine.length && channels.every((entry) => entry.verdict === 'reference'));
+  assert.equal((await kol('PUT', `/campaigns/${campaign.id}/members/${channels[0].id}`, { fee: 100 })).status, 400);
+  // The invented posts say so, and lose the mark when a real address is added
+  assert.ok(posts.filter((entry) => entry.url && !mine.includes(entry)).every((entry) => entry.sample));
 });
 
 test('profiles and campaigns check what is typed', async () => {
@@ -94,6 +109,7 @@ test('profiles and campaigns check what is typed', async () => {
   assert.equal(body.campaigns[0].status, 'running');
   assert.equal(body.campaigns[0].result.cost, 250000);
   assert.equal((await kol('DELETE', `/profiles/${kolId}`)).status, 409);
+  assert.equal((await kol('PUT', `/profiles/${kolId}`, { ...PROFILE, reference: true })).status, 409);
 });
 
 test('a planned post has a link first, is late after its deadline, and is posted once it has an address', async () => {
@@ -116,15 +132,36 @@ test('a planned post has a link first, is late after its deadline, and is posted
 
 test('numbers are kept by day, and the newest day counts', async () => {
   const stats = (body) => kol('POST', `/posts/${post.id}/stats`, body);
-  for (const bad of [{ date: '2025-12-31', views: 1 }, { date: '2999-01-01', views: 1 }, { views: 5, likes: 6 }, { views: -1 }, { views: 'abc' }]) {
+  for (const bad of [{ date: '2025-12-31', views: 1 }, { date: '2999-01-01', views: 1 }, { views: 5, likes: 6 }, { views: -1 }, { views: 'abc' }, { likes: 3 }]) {
     assert.equal((await stats(bad)).status, 400, JSON.stringify(bad));
   }
   await stats({ views: 10000, likes: 700, comments: 200, shares: 100 });
-  await stats({ date: '2026-01-05', views: 1000, likes: 50 });
+  await stats({ date: '2026-01-05', views: 1000, likes: 50, shares: '' });
   await stats({ date: '2026-01-05', views: 2000, likes: 60 });
   const mine = (await view()).posts.find((entry) => entry.id === post.id);
   assert.deepEqual(mine.stats.map((entry) => entry.views), [2000, 10000]);
+  assert.deepEqual(mine.stats[0], { date: '2026-01-05', views: 2000, likes: 60, comments: null, shares: null, source: 'manual' });
   close(mine.result.engagementPct, 10);
+});
+
+test('numbers of several posts are saved together or not at all', async () => {
+  const other = (await kol('POST', '/posts', { campaignId, kolId, title: 'Bài thứ hai', url: 'https://www.tiktok.com/@mai/video/2', postedAt: '2026-01-03' })).body.posts[0];
+  const read = async () => (await view()).posts.filter((entry) => [post.id, other.id].includes(entry.id)).map((entry) => entry.stats.length);
+  const before = await read();
+  const good = { id: post.id, views: 3000, likes: 90 };
+  const bad = await kol('POST', '/stats', { date: '2026-01-06', entries: [good, { id: other.id, views: 5, likes: 9 }] });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /^Bài thứ hai: /);
+  assert.deepEqual(await read(), before);
+  assert.equal((await kol('POST', '/stats', { date: '2026-01-06', entries: [] })).status, 400);
+  assert.equal((await kol('POST', '/stats', { date: '2026-01-06', entries: [good, { id: other.id, views: 50, likes: 9 }] })).status, 200);
+  assert.deepEqual(await read(), before.map((count) => count + 1));
+  const again = (await kol('POST', '/stats', { date: '2026-01-06', entries: [{ id: post.id, views: 3100 }, { id: other.id, views: 60 }] })).body.posts;
+  assert.equal(again.find((entry) => entry.id === post.id).stats.find((entry) => entry.date === '2026-01-06').likes, 90);
+  const hidden = (await kol('POST', `/posts/${other.id}/stats`, { views: 70 })).body.posts.find((entry) => entry.id === other.id);
+  assert.equal(hidden.result.engagementPct, null);
+  await kol('DELETE', `/posts/${other.id}`);
+  await kol('DELETE', `/posts/${post.id}/stats/2026-01-06`);
 });
 
 test('an order through the link of a post brings its revenue, commission and profit, until it is cancelled', async () => {
@@ -167,7 +204,8 @@ test('YouTube numbers need a key, keep what YouTube does not tell, and name vide
   await kol('POST', '/posts', { campaignId, kolId, title: 'Video đã xóa', url: 'https://youtu.be/zzzzzzzzzzz', postedAt: today });
   const synced = await kol('POST', '/youtube');
   assert.equal(synced.status, 200, synced.body.error);
-  assert.deepEqual(synced.body.sync, { updated: 1, missing: ['Video đã xóa'] });
+  assert.equal(synced.body.sync.updated, 1);
+  assert.ok(synced.body.sync.missing.includes('Video đã xóa'));
   assert.ok(asked.url.includes('abcdefghijk') && !asked.url.includes('test-key'));
   const last = synced.body.posts.find((entry) => entry.id === post.id).stats.at(-1);
   assert.deepEqual(last, { date: today, views: 20000, likes: 700, comments: 210, shares: 100, source: 'youtube' });

@@ -495,6 +495,8 @@ export const api = {
   deleteKolPost: (id: string) => request<AdminKolView>(`/api/admin/kol/posts/${id}`, { method: 'DELETE' }),
   saveKolStats: (id: string, payload: Omit<KolStat, 'source'>) =>
     request<AdminKolView>(`/api/admin/kol/posts/${id}/stats`, { method: 'POST', body: JSON.stringify(payload) }),
+  saveManyKolStats: (date: string, entries: Array<Omit<KolStat, 'source' | 'date'> & { id: string }>) =>
+    request<AdminKolView>('/api/admin/kol/stats', { method: 'POST', body: JSON.stringify({ date, entries }) }),
   deleteKolStats: (id: string, date: string) => request<AdminKolView>(`/api/admin/kol/posts/${id}/stats/${date}`, { method: 'DELETE' }),
   syncKolYoutube: () => request<AdminKolView>('/api/admin/kol/youtube', { method: 'POST' }),
   getAdminAffiliate: () => request<AdminAffiliateView>('/api/admin/affiliate'),

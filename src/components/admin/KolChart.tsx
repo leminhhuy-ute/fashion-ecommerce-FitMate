@@ -16,7 +16,7 @@ function totals(posts: KolPost[]): Point[] {
   const days = [...new Set(posts.flatMap((post) => post.stats.map((entry) => entry.date)))].sort();
   return days.map((date) => posts.reduce((sum, post) => {
     const last = post.stats.filter((entry) => entry.date <= date).at(-1);
-    return last ? { date, views: sum.views + last.views, interactions: sum.interactions + last.likes + last.comments + last.shares } : sum;
+    return last ? { date, views: sum.views + last.views, interactions: sum.interactions + (last.likes || 0) + (last.comments || 0) + (last.shares || 0) } : sum;
   }, { date, views: 0, interactions: 0 }));
 }
 

@@ -538,7 +538,7 @@ export interface AdminAffiliateView {
 }
 
 export type KolPlatform = 'youtube' | 'tiktok' | 'facebook' | 'instagram' | 'other';
-export type KolVerdict = 'rehire' | 'views_only' | 'weak' | 'no_data';
+export type KolVerdict = 'rehire' | 'views_only' | 'weak' | 'no_data' | 'reference';
 
 /** Ratios are null when there is nothing to divide by. */
 export interface KolResult {
@@ -574,6 +574,8 @@ export interface KolProfileInput {
   note: string;
   /** The affiliate partner whose link this KOL uses. Empty: orders cannot be counted. */
   partnerId: string;
+  /** A channel the shop only follows: never hired, so no cost, link or verdict. */
+  reference: boolean;
 }
 
 export interface KolProfile extends KolProfileInput {
@@ -600,11 +602,16 @@ export interface KolCampaign extends KolCampaignInput {
   id: string;
   status: 'upcoming' | 'running' | 'ended';
   overdue: number;
+  /** Posts that are online. */
+  posted: number;
+  /** Every KOL in it is a reference channel. */
+  reference: boolean;
   members: Array<{ kolId: string; fee: number; giftCost: number; result: KolResult }>;
   result: KolResult;
 }
 
-export interface KolStat { date: string; views: number; likes: number; comments: number; shares: number; source: 'manual' | 'youtube' }
+/** Null: the page does not show this number. */
+export interface KolStat { date: string; views: number; likes: number | null; comments: number | null; shares: number | null; source: 'manual' | 'youtube' }
 
 export interface KolPostInput {
   title: string;
@@ -622,8 +629,10 @@ export interface KolPost extends KolPostInput {
   campaignId: string;
   kolId: string;
   overdue: boolean;
+  /** Made up for the demo, so there is no page to open. */
+  sample?: boolean;
   stats: KolStat[];
-  result: Pick<KolResult, 'views' | 'likes' | 'comments' | 'shares' | 'clicks' | 'orders' | 'revenue' | 'commission' | 'engagementPct'>;
+  result: Pick<KolResult, 'views' | 'clicks' | 'orders' | 'revenue' | 'commission' | 'engagementPct'> & Pick<KolStat, 'likes' | 'comments' | 'shares'>;
 }
 
 export interface AdminKolView {

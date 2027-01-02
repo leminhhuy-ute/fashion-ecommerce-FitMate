@@ -54,7 +54,7 @@ import {
   partnerCommissions, partnerPayouts, partnerSummary, requestPayout, resolvePayout, setXtra, updateBank, updatePartner, updateSettings,
 } from './services/affiliate.mjs';
 import {
-  applyYoutubeStats, fetchYoutubeStats, kolTodo, kolView, recordStats, removeCampaign, removeKol, removeMember, removePost, removeStats,
+  applyYoutubeStats, fetchYoutubeStats, kolTodo, kolView, recordManyStats, recordStats, removeCampaign, removeKol, removeMember, removePost, removeStats,
   saveCampaign, saveKol, saveMember, savePost, youtubeId, youtubePosts,
 } from './services/kol.mjs';
 import { exchangeLineIndex, isExchangeShipment, oweFullRefund, returnLine } from './services/returns.mjs';
@@ -4040,6 +4040,7 @@ kolRoute('delete', '/campaigns/:id/members/:kolId', (db, req) => {
 kolRoute('post', '/posts', (db, req) => ['Thêm bài đăng KOL', savePost(db, req.body).title]);
 kolRoute('put', '/posts/:id', (db, req) => ['Sửa bài đăng KOL', savePost(db, req.body, req.params.id).title]);
 kolRoute('delete', '/posts/:id', (db, req) => ['Xóa bài đăng KOL', removePost(db, req.params.id).title]);
+kolRoute('post', '/stats', (db, req) => ['Nhập số liệu nhiều bài KOL', `${recordManyStats(db, req.body)} bài`]);
 kolRoute('post', '/posts/:id/stats', (db, req) => {
   const post = recordStats(db, req.params.id, req.body);
   return ['Nhập số liệu bài KOL', post.title];
