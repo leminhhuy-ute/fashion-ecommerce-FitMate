@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runGeminiBananaTryOn, getActiveGeminiConfig } from './geminiTryOn.mjs';
+import { checkPersonPhoto } from './personCheck.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -269,6 +270,13 @@ export async function runPhotoVirtualTryOn(payload, db, reqOrigin = '') {
         disclaimer:
           'Hình ảnh mặc thử trực tuyến giúp bạn tham khảo màu sắc và phom dáng phối đồ. FitMate hỗ trợ đổi size/màu tận nơi trong 15 ngày nếu chưa vừa ý.',
       };
+    }
+
+    // The shop's own model photos always show one person, so only the shopper's photo is checked
+    if (String(personImage).trim().startsWith('data:')) {
+      const check = await checkPersonPhoto({ filePath: personResolved.filePath, hash: personResolved.hashSeed });
+      db.aiBudget.spentVnd += check.costVnd;
+      if (!check.ok) return { ok: false, status: 422, code: check.code, error: check.error };
     }
 
     // GOOGLE GEMINI NANO BANANA PHOTOREALISTIC TRY-ON ROUTE

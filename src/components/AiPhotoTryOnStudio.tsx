@@ -243,6 +243,8 @@ export default function AiPhotoTryOnStudio({
         }
       } catch (err: any) {
         setErrorMsg(err.message || 'Không thể xử lý ảnh thử đồ lúc này, vui lòng thử lại.');
+        // A photo that can't be used is not brought back on the next visit
+        if (err.code === 'NO_PERSON' || err.code === 'MANY_PEOPLE') keptPhoto = null;
       } finally {
         setGenerating(false);
       }

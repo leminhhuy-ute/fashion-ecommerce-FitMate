@@ -109,7 +109,7 @@ const TOPICS = [
     links: [['Mở phòng thử đồ', '/fitting-room?mode=ai-photo']],
     chips: ['Ảnh của mình có bị đăng lên không?', 'Xem đồ 3D thế nào?', 'Hỏi ý kiến bạn bè thế nào?'],
     answer: () =>
-      '**Thử đồ lên ảnh** giúp bạn xem bộ đồ trông thế nào khi mặc:\n1. Mở phòng thử đồ, chọn ảnh người mẫu có sẵn hoặc tải ảnh của bạn lên. Ảnh rõ, đứng thẳng, thấy cả người thì đẹp nhất.\n2. Chọn áo, áo khoác, quần, giày hoặc phụ kiện.\n3. Bấm **Ghép ảnh**, đợi một chút rồi kéo thanh trượt để so ảnh trước và sau. Bạn tải ảnh về hoặc gửi bạn bè góp ý được.\nẢnh ghép để xem phong cách và màu sắc; còn vừa hay không thì bạn dựa vào bảng size nhé. Dưới mỗi mẫu mình gợi ý cũng có nút **Ghép ảnh** để thử nhanh.',
+      '**Thử đồ lên ảnh** giúp bạn xem bộ đồ trông thế nào khi mặc:\n1. Mở phòng thử đồ, chọn ảnh người mẫu có sẵn hoặc tải ảnh của bạn lên. Ảnh chụp một mình, rõ, đứng thẳng, thấy cả người thì đẹp nhất.\n2. Chọn áo, áo khoác, quần, giày hoặc phụ kiện.\n3. Bấm **Ghép ảnh**, đợi một chút rồi kéo thanh trượt để so ảnh trước và sau. Bạn tải ảnh về hoặc gửi bạn bè góp ý được.\nẢnh ghép để xem phong cách và màu sắc; còn vừa hay không thì bạn dựa vào bảng size nhé. Dưới mỗi mẫu mình gợi ý cũng có nút **Ghép ảnh** để thử nhanh.',
   },
   {
     key: 'view3d',

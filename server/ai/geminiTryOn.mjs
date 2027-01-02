@@ -128,7 +128,7 @@ export function saveGeminiConfig({ apiKey, model }) {
   return getActiveGeminiConfig();
 }
 
-function fileToInlinePart(filePath) {
+export function fileToInlinePart(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   const mimeType =
     ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
