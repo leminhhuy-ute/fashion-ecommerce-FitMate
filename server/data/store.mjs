@@ -12,6 +12,7 @@ import {
   INITIAL_ORDERS,
 } from './seedData.mjs';
 import { addSampleAccounts, sampleAffiliateClicks } from './sampleAccounts.mjs';
+import { addSampleKols, sampleKolClicks } from './sampleKols.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -584,6 +585,12 @@ export function countAffiliateClicks() {
   return new Map(rows.map((row) => [row.code, Number(row.count)]));
 }
 
+/** Visits to every partner link that carries a Sub_id, keyed "code sub_id". */
+export function countAffiliateClicksBySubId() {
+  const rows = getSqlite().prepare("SELECT code, sub_id AS subId, COUNT(*) AS count FROM affiliate_clicks WHERE sub_id <> '' GROUP BY code, sub_id").all();
+  return new Map(rows.map((row) => [`${row.code} ${row.subId}`, Number(row.count)]));
+}
+
 export function getStorageInfo() {
   const conn = getSqlite();
   let sizeKb = 0;
@@ -1011,9 +1018,14 @@ export function getScopedDbForUser(db, authUser) {
 
 /** Sample customers for showing the shop, in demo mode only. Their link visits live in a table of their own. */
 function seedSampleAccounts(db) {
-  if (!isSeedDemoMode() || !addSampleAccounts(db, hashPassword)) return false;
+  if (!isSeedDemoMode()) return false;
+  const clicks = [];
+  if (addSampleAccounts(db, hashPassword)) clicks.push(...sampleAffiliateClicks());
+  // On its own, so a database that already has the sample customers also gets the sample campaigns, once
+  if (addSampleKols(db)) clicks.push(...sampleKolClicks());
+  if (!clicks.length) return false;
   const insert = getSqlite().prepare('INSERT OR IGNORE INTO affiliate_clicks VALUES (?, ?, ?, ?, ?, ?)');
-  for (const click of sampleAffiliateClicks()) {
+  for (const click of clicks) {
     insert.run(click.id, click.code, click.sessionId, click.productId, click.subId, click.createdAt);
   }
   return true;
@@ -1511,6 +1523,7 @@ const META_KEYS = [
   'auditLogs',
   'sandboxPayments',
   'affiliate',
+  'kol',
 ];
 
 function parseStored(text, table, id) {
@@ -1665,6 +1678,7 @@ function hydrateFromRelationalTables(conn) {
     auditLogs: metaMap.get('auditLogs') || defaults.auditLogs,
     sandboxPayments: metaMap.get('sandboxPayments') || {},
     affiliate: metaMap.get('affiliate'),
+    kol: metaMap.get('kol'),
     // Legacy convenience properties synced from demo user
     profile: demoState.profile,
     closet: demoState.closet,

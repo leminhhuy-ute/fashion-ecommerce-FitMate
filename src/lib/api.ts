@@ -1,6 +1,6 @@
 import { getStorefrontAttribution } from './attribution';
 import type {
-  AdminAffiliateView, AffiliateBank, AffiliatePartner, AffiliateSettings, AffiliateView, AssistantAnswer, AssistantTask, CartItem, Order, Product,
+  AdminAffiliateView, AdminKolView, KolCampaignInput, KolPostInput, KolProfileInput, KolStat, AffiliateBank, AffiliatePartner, AffiliateSettings, AffiliateView, AssistantAnswer, AssistantTask, CartItem, Order, Product,
   ReturnAdvice, StaffAccount, Voucher, VoucherDraft,
 } from '../types';
 
@@ -477,6 +477,26 @@ export const api = {
   updateAffiliateBank: (bank: AffiliateBank) =>
     request<AffiliateView>('/api/affiliate/bank', { method: 'PUT', body: JSON.stringify(bank) }),
   requestAffiliatePayout: () => request<AffiliateView>('/api/affiliate/payouts', { method: 'POST' }),
+  getAdminKol: () => request<AdminKolView>('/api/admin/kol'),
+  saveKolProfile: (payload: KolProfileInput, id?: string) =>
+    request<AdminKolView>(id ? `/api/admin/kol/profiles/${id}` : '/api/admin/kol/profiles', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) }),
+  deleteKolProfile: (id: string) => request<AdminKolView>(`/api/admin/kol/profiles/${id}`, { method: 'DELETE' }),
+  saveKolCampaign: (payload: KolCampaignInput, id?: string) =>
+    request<AdminKolView>(id ? `/api/admin/kol/campaigns/${id}` : '/api/admin/kol/campaigns', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) }),
+  deleteKolCampaign: (id: string) => request<AdminKolView>(`/api/admin/kol/campaigns/${id}`, { method: 'DELETE' }),
+  saveKolMember: (campaignId: string, kolId: string, payload: { fee: number; giftCost: number }) =>
+    request<AdminKolView>(`/api/admin/kol/campaigns/${campaignId}/members/${kolId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteKolMember: (campaignId: string, kolId: string) =>
+    request<AdminKolView>(`/api/admin/kol/campaigns/${campaignId}/members/${kolId}`, { method: 'DELETE' }),
+  addKolPost: (payload: KolPostInput & { campaignId: string; kolId: string }) =>
+    request<AdminKolView>('/api/admin/kol/posts', { method: 'POST', body: JSON.stringify(payload) }),
+  updateKolPost: (id: string, payload: KolPostInput) =>
+    request<AdminKolView>(`/api/admin/kol/posts/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteKolPost: (id: string) => request<AdminKolView>(`/api/admin/kol/posts/${id}`, { method: 'DELETE' }),
+  saveKolStats: (id: string, payload: Omit<KolStat, 'source'>) =>
+    request<AdminKolView>(`/api/admin/kol/posts/${id}/stats`, { method: 'POST', body: JSON.stringify(payload) }),
+  deleteKolStats: (id: string, date: string) => request<AdminKolView>(`/api/admin/kol/posts/${id}/stats/${date}`, { method: 'DELETE' }),
+  syncKolYoutube: () => request<AdminKolView>('/api/admin/kol/youtube', { method: 'POST' }),
   getAdminAffiliate: () => request<AdminAffiliateView>('/api/admin/affiliate'),
   updateAdminAffiliateSettings: (payload: Omit<AffiliateSettings, 'xtra'>) =>
     request<AdminAffiliateView>('/api/admin/affiliate/settings', { method: 'PATCH', body: JSON.stringify(payload) }),

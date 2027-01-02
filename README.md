@@ -25,7 +25,7 @@ FitMate là website bán thời trang nam nữ có trợ lý AI. Người mua đ
 ### Cửa hàng
 
 - **Nhân viên** đóng gói và giao đơn, nhập kho, duyệt đổi trả, trả lời đánh giá.
-- **Quản trị viên** có thêm quyền quản lý sản phẩm (kể cả tải model 3D `.glb` lên), khuyến mãi, khách hàng, bài đăng, tiếp thị liên kết, nhân viên, báo cáo doanh thu và nhật ký hoạt động.
+- **Quản trị viên** có thêm quyền quản lý sản phẩm (kể cả tải model 3D `.glb` lên), khuyến mãi, khách hàng, bài đăng, tiếp thị liên kết, chiến dịch KOL, nhân viên, báo cáo doanh thu và nhật ký hoạt động.
 - **Trợ lý AI** cho cả hai vai trò: gợi ý việc nên làm trước, trả lời câu hỏi về đơn, kho và đổi trả, soạn câu trả lời đánh giá. Quản trị viên hỏi được cả doanh thu, dự báo nhập hàng, soạn mã giảm giá và bài đăng. Trợ lý chỉ gợi ý, người dùng quyết định.
 - **Cộng tác viên** được AI viết bài giới thiệu kèm link tiếp thị.
 
@@ -91,6 +91,7 @@ Web chạy được ngay mà không cần cấu hình. Để bật thêm tính n
 | Biến | Dùng để |
 | --- | --- |
 | `GEMINI_API_KEY` | Bật Gemini cho tư vấn, phối đồ và ghép ảnh |
+| `YOUTUBE_API_KEY` | Lấy lượt xem, thích, bình luận của video YouTube trong mục Chiến dịch KOL (không có khóa thì nhập tay) |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Gửi email đơn hàng và đặt lại mật khẩu |
 
 Các biến dành cho máy chủ:

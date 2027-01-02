@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, ChevronDown, ClipboardList, ExternalLink, FileText, History, House, Link2, LogOut, Menu, MessageSquare, Package, RotateCcw, Shirt, Sparkles, Ticket, UserCog, Users, X,
+  BarChart3, ChevronDown, ClipboardList, ExternalLink, FileText, History, House, Link2, LogOut, Megaphone, Menu, MessageSquare, Package, RotateCcw, Shirt, Sparkles, Ticket, UserCog, Users, X,
 } from 'lucide-react';
 import { FitMateLogo } from '../FitMateLogo';
 import { useDismiss } from '../../lib/useDismiss';
@@ -41,6 +41,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
       { path: 'customers', label: 'Khách hàng', icon: Users },
       { path: 'posts', label: 'Bài đăng', icon: FileText },
       { path: 'affiliate', label: 'Tiếp thị liên kết', icon: Link2 },
+      { path: 'kol', label: 'Chiến dịch KOL', icon: Megaphone },
     ],
   },
   {

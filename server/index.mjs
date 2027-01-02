@@ -29,6 +29,7 @@ import {
   recordAffiliateClick,
   findAffiliateClick,
   countAffiliateClicks,
+  countAffiliateClicksBySubId,
   listAffiliateClicks,
   getEmailsFromOutbox,
   listOutfitPolls,
@@ -52,6 +53,10 @@ import {
   CLICK_DAYS, activePartner, affiliateProgram, affiliateTodo, cleanSubId, commissionStatus, findPartner, joinProgram, orderCommission,
   partnerCommissions, partnerPayouts, partnerSummary, requestPayout, resolvePayout, setXtra, updateBank, updatePartner, updateSettings,
 } from './services/affiliate.mjs';
+import {
+  applyYoutubeStats, fetchYoutubeStats, kolTodo, kolView, recordStats, removeCampaign, removeKol, removeMember, removePost, removeStats,
+  saveCampaign, saveKol, saveMember, savePost, youtubeId, youtubePosts,
+} from './services/kol.mjs';
 import { exchangeLineIndex, isExchangeShipment, oweFullRefund, returnLine } from './services/returns.mjs';
 import { searchStreet, streetAt } from './services/geocoder.mjs';
 import { SAMPLE_LOGINS, isSampleAccount, sampleOrderIds } from './data/sampleAccounts.mjs';
@@ -3362,6 +3367,7 @@ app.get('/api/admin/analytics', (req, res) => {
     restockAlerts: db.restockAlerts || [],
     aiImpact: actor.role === 'admin' ? aiImpact(db) : null,
     affiliateTodo: actor.role === 'admin' ? affiliateTodo(db) : 0,
+    kolTodo: actor.role === 'admin' ? kolTodo(db) : 0,
     auditLogs: actor.role === 'admin' ? db.auditLogs || [] : [],
   });
 });
@@ -3979,6 +3985,85 @@ affiliateAdminRoute('post', '/api/admin/affiliate/payouts/:id/resolve', (db, req
     title: paid ? `FitMate đã chuyển ${amount} hoa hồng` : `Yêu cầu rút ${amount} chưa được chấp nhận`,
     body: paid ? `Mã giao dịch: ${payout.note}` : payout.note,
   });
+});
+
+// =========================================================================
+// KOL CAMPAIGNS: what hired creators post, what it costs and what it sells
+// =========================================================================
+const adminKolView = (db) => ({ ...kolView(db, countAffiliateClicksBySubId()), youtubeReady: Boolean(process.env.YOUTUBE_API_KEY) });
+
+function sendKolError(res, error) {
+  if (!error.kol) throw error;
+  res.status(error.status).json({ error: error.message });
+}
+
+app.get('/api/admin/kol', (req, res) => {
+  const db = loadDb();
+  if (requireAdmin(req, res, db)) res.json(adminKolView(db));
+});
+
+function kolRoute(method, route, action) {
+  app[method](`/api/admin/kol${route}`, (req, res) => {
+    const db = loadDb();
+    const actor = requireAdmin(req, res, db);
+    if (!actor) return;
+    try {
+      const [title, target, detail = ''] = action(db, req);
+      logAudit(db, actor, title, target, detail);
+    } catch (error) { return sendKolError(res, error); }
+    saveDb(db);
+    res.json(adminKolView(db));
+  });
+}
+const vnd = (amount) => `${amount.toLocaleString('vi-VN')}đ`;
+
+kolRoute('post', '/profiles', (db, req) => ['Thêm KOL', saveKol(db, req.body).name]);
+kolRoute('put', '/profiles/:id', (db, req) => ['Sửa hồ sơ KOL', saveKol(db, req.body, req.params.id).name]);
+kolRoute('delete', '/profiles/:id', (db, req) => ['Xóa KOL', removeKol(db, req.params.id).name]);
+
+for (const [method, route, title] of [['post', '/campaigns', 'Tạo chiến dịch KOL'], ['put', '/campaigns/:id', 'Sửa chiến dịch KOL']]) {
+  kolRoute(method, route, (db, req) => {
+    const campaign = saveCampaign(db, req.body, req.params.id);
+    return [title, campaign.name, `Ngân sách ${vnd(campaign.budget)}`];
+  });
+}
+kolRoute('delete', '/campaigns/:id', (db, req) => ['Xóa chiến dịch KOL', removeCampaign(db, req.params.id).name]);
+kolRoute('put', '/campaigns/:id/members/:kolId', (db, req) => {
+  const { campaign, kol, fee, giftCost } = saveMember(db, req.params.id, req.params.kolId, req.body);
+  return ['Cập nhật chi phí KOL', campaign.name, `${kol.name} · Phí thuê ${vnd(fee)} · Hàng tặng ${vnd(giftCost)}`];
+});
+kolRoute('delete', '/campaigns/:id/members/:kolId', (db, req) => {
+  const { campaign, kol } = removeMember(db, req.params.id, req.params.kolId);
+  return ['Bỏ KOL khỏi chiến dịch', campaign.name, kol.name];
+});
+
+kolRoute('post', '/posts', (db, req) => ['Thêm bài đăng KOL', savePost(db, req.body).title]);
+kolRoute('put', '/posts/:id', (db, req) => ['Sửa bài đăng KOL', savePost(db, req.body, req.params.id).title]);
+kolRoute('delete', '/posts/:id', (db, req) => ['Xóa bài đăng KOL', removePost(db, req.params.id).title]);
+kolRoute('post', '/posts/:id/stats', (db, req) => {
+  const post = recordStats(db, req.params.id, req.body);
+  return ['Nhập số liệu bài KOL', post.title];
+});
+kolRoute('delete', '/posts/:id/stats/:date', (db, req) => ['Xóa số liệu bài KOL', removeStats(db, req.params.id, req.params.date).title, req.params.date]);
+
+app.post('/api/admin/kol/youtube', createRateLimiter({ max: 10, windowMs: 60_000, keyPrefix: 'kol-youtube' }), async (req, res) => {
+  const before = loadDb();
+  if (!requireAdmin(req, res, before)) return;
+  if (!process.env.YOUTUBE_API_KEY) return res.status(409).json({ error: 'Chưa có khóa YOUTUBE_API_KEY trên máy chủ. Bạn vẫn nhập tay được.' });
+  const ids = [...new Set(youtubePosts(before).map((post) => youtubeId(post.url)))];
+  if (!ids.length) return res.status(409).json({ error: 'Chưa có bài YouTube nào có link video.' });
+  let found;
+  try {
+    found = await fetchYoutubeStats(ids, process.env.YOUTUBE_API_KEY);
+  } catch (error) { return sendKolError(res, error); }
+  // Read again: somebody may have saved something, or signed out, while YouTube was answering
+  const db = loadDb();
+  const actor = requireAdmin(req, res, db);
+  if (!actor) return;
+  const sync = applyYoutubeStats(db, found);
+  logAudit(db, actor, 'Lấy số liệu YouTube', `${sync.updated} bài`);
+  saveDb(db);
+  res.json({ ...adminKolView(db), sync });
 });
 
 app.post('/api/admin/simulate-quota', (req, res) => {

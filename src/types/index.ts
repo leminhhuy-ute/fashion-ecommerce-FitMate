@@ -537,6 +537,105 @@ export interface AdminAffiliateView {
   orders: Array<AffiliateCommission & { partnerName: string }>;
 }
 
+export type KolPlatform = 'youtube' | 'tiktok' | 'facebook' | 'instagram' | 'other';
+export type KolVerdict = 'rehire' | 'views_only' | 'weak' | 'no_data';
+
+/** Ratios are null when there is nothing to divide by. */
+export interface KolResult {
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  interactions: number;
+  clicks: number;
+  orders: number;
+  revenue: number;
+  commission: number;
+  goodsCost: number;
+  fee: number;
+  giftCost: number;
+  /** Fee, gifts and commission. */
+  cost: number;
+  engagementPct: number | null;
+  costPer1000Views: number | null;
+  costPerInteraction: number | null;
+  costPerOrder: number | null;
+  revenuePerCost: number | null;
+  /** Revenue less the cost of the goods and the cost above. */
+  profit: number;
+}
+
+export interface KolProfileInput {
+  name: string;
+  platform: KolPlatform;
+  channelUrl: string;
+  followers: number;
+  contact: string;
+  note: string;
+  /** The affiliate partner whose link this KOL uses. Empty: orders cannot be counted. */
+  partnerId: string;
+}
+
+export interface KolProfile extends KolProfileInput {
+  id: string;
+  partnerCode: string;
+  linkActive: boolean;
+  campaigns: number;
+  posted: number;
+  result: KolResult;
+  verdict: KolVerdict;
+  reason: string;
+}
+
+export interface KolCampaignInput {
+  name: string;
+  startDate: string;
+  endDate: string;
+  budget: number;
+  productIds: string[];
+  note: string;
+}
+
+export interface KolCampaign extends KolCampaignInput {
+  id: string;
+  status: 'upcoming' | 'running' | 'ended';
+  overdue: number;
+  members: Array<{ kolId: string; fee: number; giftCost: number; result: KolResult }>;
+  result: KolResult;
+}
+
+export interface KolStat { date: string; views: number; likes: number; comments: number; shares: number; source: 'manual' | 'youtube' }
+
+export interface KolPostInput {
+  title: string;
+  platform: KolPlatform;
+  productId: string;
+  deadline: string;
+  /** Empty until the post is online. */
+  url: string;
+  postedAt: string;
+  subId: string;
+}
+
+export interface KolPost extends KolPostInput {
+  id: string;
+  campaignId: string;
+  kolId: string;
+  overdue: boolean;
+  stats: KolStat[];
+  result: Pick<KolResult, 'views' | 'likes' | 'comments' | 'shares' | 'clicks' | 'orders' | 'revenue' | 'commission' | 'engagementPct'>;
+}
+
+export interface AdminKolView {
+  today: string;
+  youtubeReady: boolean;
+  kols: KolProfile[];
+  campaigns: KolCampaign[];
+  posts: KolPost[];
+  partners: Array<{ id: string; code: string; name: string }>;
+  sync?: { updated: number; missing: string[] };
+}
+
 export interface StaffAccount {
   id: string;
   name: string;

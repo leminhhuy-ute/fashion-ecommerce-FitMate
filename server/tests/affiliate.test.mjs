@@ -244,9 +244,9 @@ test('A payout of 250.000đ or more keeps back 10% income tax', async () => {
   assert.equal(payout.net, payout.amount - payout.tax);
 });
 
-test('Resetting the sample data leaves only the sample partner and its clicks', async () => {
+test('Resetting the sample data leaves only the sample partners and their clicks', async () => {
   await call(admin, 'POST', '/api/admin/reset');
-  assert.deepEqual((await adminView()).partners.map((entry) => entry.code), ['LENGOCHAN268']);
-  const codes = getRawSqliteConnection().prepare('SELECT DISTINCT code FROM affiliate_clicks').all().map((row) => row.code);
-  assert.deepEqual(codes, ['LENGOCHAN268']);
+  assert.deepEqual((await adminView()).partners.map((entry) => entry.code), ['LENGOCHAN268', 'VYMACDEP512']);
+  const codes = getRawSqliteConnection().prepare('SELECT DISTINCT code FROM affiliate_clicks ORDER BY code').all().map((row) => row.code);
+  assert.deepEqual(codes, ['LENGOCHAN268', 'VYMACDEP512']);
 });
