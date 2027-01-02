@@ -2302,6 +2302,80 @@ test('Exchanging or returning one item leaves the rest of a delivered order alon
   assert.equal((await patch(o.id, { refundDone: true })).json.order.paymentStatus, 'refunded');
 });
 
+test('Cancelling an order already paid by VNPAY or MoMo puts it in the refund queue and tells the buyer', async () => {
+  const post = (path, headers, body) => req(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  const { json: { token } } = await post('/api/auth/login', {}, { identifier: 'staff@fitmate.vn', password: 'staff123' });
+  const asStaff = { Authorization: `Bearer ${token}` };
+  const patch = (id, body) => req(`/api/orders/${id}`, { method: 'PATCH', headers: asStaff, body: JSON.stringify(body) });
+  const buyer = await registerShopper('wallet-cancel', '0912007701');
+  const news = (id) => loadDb().notifications.filter((entry) => entry.userId === buyer.user.id && entry.title.includes(id));
+  const place = async (provider, prefix) => {
+    const body = { items: [{ productId: 'prod-01', size: 'M', quantity: 1 }] };
+    const draft = JSON.parse(orderBody('0912007701', body));
+    const { json: { quote, total } } = await post('/api/orders/quote', buyer.auth, draft);
+    const session = await post('/api/payments/sandbox/init', buyer.auth, { ...draft, provider, amount: quote?.total ?? total });
+    const paid = await post('/api/payments/sandbox/verify', buyer.auth, { sessionId: session.json.sessionId, otp: '123456' });
+    assert.ok(paid.json.transactionRef.startsWith(prefix));
+    const placed = await post('/api/orders', buyer.auth, { ...draft, paymentMethod: `SANDBOX_${provider}`, transactionRef: paid.json.transactionRef });
+    assert.equal(placed.json.order?.paymentStatus, 'paid', JSON.stringify(placed.json));
+    return placed.json.order;
+  };
+
+  const byBuyer = await place('VNPAY', 'VNP-');
+  const cancelled = (await post(`/api/orders/${byBuyer.id}/customer-action`, buyer.auth, { action: 'cancel' })).json.order;
+  assert.deepEqual([cancelled.status, cancelled.refundDue], ['cancelled', byBuyer.total]);
+  const byStaff = await place('MOMO', '');
+  assert.equal((await patch(byStaff.id, { status: 'cancelled' })).json.order.refundDue, byStaff.total);
+  for (const order of [byBuyer, byStaff]) {
+    assert.ok(news(order.id).some((entry) => entry.body.includes('FitMate sẽ hoàn')), 'the buyer hears about the refund');
+    const done = (await patch(order.id, { refundDone: true })).json.order;
+    assert.deepEqual([done.paymentStatus, done.refundDue, done.refundedAmount], ['refunded', 0, order.total]);
+    assert.equal((await patch(order.id, { refundDone: true })).status, 409, 'refunded once only');
+  }
+
+  // Cash on delivery: nothing was paid, so nothing is owed
+  const cash = (await req('/api/orders', { method: 'POST', headers: buyer.auth, body: orderBody('0912007701') })).json.order;
+  assert.ok(!(await post(`/api/orders/${cash.id}/customer-action`, buyer.auth, { action: 'cancel' })).json.order.refundDue);
+});
+
+test('A size exchange checks the stock of the colour being exchanged', async () => {
+  const post = (path, headers, body) => req(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  const { json: { token } } = await post('/api/auth/login', {}, { identifier: 'staff@fitmate.vn', password: 'staff123' });
+  const asStaff = { Authorization: `Bearer ${token}` };
+  const buyer = await registerShopper('rma-colour', '0912007702');
+  const isOwn = (product) => (option) => !option.linkedProductId || option.linkedProductId === product.id;
+  const inStock = (option, size) => option.variants?.some((v) => v.size === size && v.stock > 2);
+  const product = loadDb().products.find((p) => !p.discontinued && (p.colorOptions || []).filter(isOwn(p)).length > 1 &&
+    p.colorOptions.filter(isOwn(p)).slice(0, 2).every((option) => inStock(option, 'S') && inStock(option, 'M')));
+  const [main, other] = product.colorOptions.filter(isOwn(product));
+  const setStock = (main0, other0) => {
+    const db = loadDb();
+    const live = db.products.find((p) => p.id === product.id);
+    const put = (pool, stock) => { pool.find((v) => v.size === 'M').stock = stock; };
+    put(live.variants, main0);
+    put(live.colorOptions.find((o) => o.slug === main.slug).variants, main0);
+    put(live.colorOptions.find((o) => o.slug === other.slug).variants, other0);
+    saveDb(db);
+  };
+  const ask = async () => {
+    const placed = await req('/api/orders', { method: 'POST', headers: buyer.auth,
+      body: orderBody('0912007702', { items: [{ productId: product.id, colorSlug: other.slug, size: 'S', quantity: 1 }] }) });
+    const { order } = placed.json;
+    await req(`/api/orders/${order.id}`, { method: 'PATCH', headers: asStaff, body: JSON.stringify({ status: 'delivered' }) });
+    const asked = await post(`/api/orders/${order.id}/customer-action`, buyer.auth, { action: 'exchange', targetSize: 'M', itemIndex: 0 });
+    assert.equal(asked.status, 200, JSON.stringify(asked.json));
+    return asked.json.order.exchangeRequest.id;
+  };
+  const approve = (id) => post(`/api/admin/rma/${id}/resolve`, asStaff, { decision: 'approve' });
+
+  setStock(0, 5);
+  assert.equal((await approve(await ask())).status, 200, 'the main colour being sold out does not matter');
+  setStock(5, 5);
+  const second = await ask();
+  setStock(5, 0);
+  assert.equal((await approve(second)).status, 409, 'this colour is sold out');
+});
+
 test('The fake Google and Facebook sign-in is gone', async () => {
   assert.equal((await req('/api/auth/oauth-demo', { method: 'POST', body: JSON.stringify({ provider: 'google' }) })).status, 404);
 });

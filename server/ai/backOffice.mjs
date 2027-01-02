@@ -20,7 +20,7 @@ const STATUS = { confirmed: 'cần đóng gói', packing: 'đang đóng gói', s
 
 /** Which work an order still needs. The same rules as orderQueue in the admin pages. */
 function queueOf(order) {
-  if (order.paymentMethod === 'VIETQR' && order.paymentStatus === 'paid' && order.status === 'cancelled') return 'refund';
+  if (order.refundDue > 0 || (order.paymentStatus === 'paid' && order.status === 'cancelled')) return 'refund';
   if (isClosed(order)) return 'closed';
   if (order.status === 'delivered' || order.status === 'shipping') return order.status;
   return order.paymentMethod === 'VIETQR' && order.paymentStatus === 'pending' ? 'awaiting' : 'pack';
@@ -141,7 +141,7 @@ export function buildBriefing(db, role, now = Date.now()) {
   const byAge = (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
   const refunds = orders.filter((order) => queueOf(order) === 'refund').sort(byAge);
-  if (refunds.length) list.push({ urgent: true, title: `Hoàn tiền cho ${refunds.length} đơn đã hủy`, detail: `Khách đã trả tiền. Đơn cũ nhất là ${refunds[0].id}.`, to: '/admin/orders?loc=refund' });
+  if (refunds.length) list.push({ urgent: true, title: `Hoàn tiền cho ${refunds.length} đơn`, detail: `Khách đã trả tiền nhưng đơn bị hủy hoặc trả hàng. Đơn cũ nhất là ${refunds[0].id}.`, to: '/admin/orders?loc=refund' });
 
   const packing = orders.filter((order) => queueOf(order) === 'pack').sort(byAge);
   if (packing.length) {

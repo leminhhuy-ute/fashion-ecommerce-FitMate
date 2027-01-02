@@ -15,7 +15,7 @@ export const isAwaitingTransfer = (order: Order) =>
 
 /** A prepaid order that was cancelled still holds the shopper's money. Returned items leave the exact sum on the order. */
 export const amountToRefund = (order: Order) =>
-  order.refundDue || (order.paymentMethod === 'VIETQR' && order.paymentStatus === 'paid' && order.status === 'cancelled' ? order.total : 0);
+  order.refundDue || (order.paymentStatus === 'paid' && order.status === 'cancelled' ? order.total : 0);
 
 export const needsRefund = (order: Order) => amountToRefund(order) > 0;
 

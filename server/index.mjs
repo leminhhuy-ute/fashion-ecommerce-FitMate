@@ -1961,6 +1961,7 @@ const ORDER_STATUS_NEWS = {
   returned: 'FitMate đã ghi nhận đơn hàng được hoàn trả.',
   cancelled: 'Đơn hàng của bạn đã được hủy.',
 };
+const refundNews = (amount) => (amount ? ` FitMate sẽ hoàn ${formatDong(amount)} cho bạn.` : '');
 const PAYMENT_STATUSES = ['pending', 'paid', 'refunded', 'failed'];
 const REFERRAL_REWARD_POINTS = 500;
 
@@ -2535,6 +2536,8 @@ app.patch('/api/orders/:id', (req, res) => {
     } : { fitFeedback: body.fitFeedback }),
   };
   const nextStatus = db.orders[idx].status;
+  const newlyClosed = prevStatus !== nextStatus && ['returned', 'cancelled'].includes(nextStatus);
+  const refund = newlyClosed ? oweFullRefund(db.orders[idx]) : 0;
   // The carrier collects cash on delivery, so a delivered COD order is a paid one
   if (prevStatus !== 'delivered' && nextStatus === 'delivered' && isCashOnDelivery(db.orders[idx].paymentMethod) &&
       prevPayment === 'pending') {
@@ -2570,7 +2573,7 @@ app.patch('/api/orders/:id', (req, res) => {
       notifyBuyer(db, db.orders[idx], {
         type: 'order',
         title: `Đơn ${db.orders[idx].id}: ${stLabels[nextStatus] || nextStatus}`,
-        body: ORDER_STATUS_NEWS[nextStatus],
+        body: ORDER_STATUS_NEWS[nextStatus] + refundNews(refund),
         link: '/checkout',
       });
     }
@@ -2581,7 +2584,6 @@ app.patch('/api/orders/:id', (req, res) => {
   if (!wasRestocked && willBeRestocked) {
     for (const it of db.orders[idx].items || []) if (!it.returned) adjustOrderItemStockInDb(db, it, 1);
     releaseOrderBenefits(db, db.orders[idx]);
-    if (nextStatus === 'returned') oweFullRefund(db.orders[idx]);
     closePendingExchange(db, db.orders[idx], nextStatus === 'cancelled'
       ? 'Đơn đã hủy nên yêu cầu đổi trả tự đóng.' : 'Cả đơn đã hoàn trả nên yêu cầu này tự đóng.');
   }
@@ -2699,6 +2701,7 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
     }
     order.status = 'cancelled';
     order.customerNote = body.reason || 'Khách hàng chủ động hủy đơn trên website';
+    const refund = oweFullRefund(order);
     if (prevStatus !== 'cancelled' && prevStatus !== 'returned') {
       for (const it of order.items || []) adjustOrderItemStockInDb(db, it, 1);
       releaseOrderBenefits(db, order);
@@ -2707,7 +2710,7 @@ app.post('/api/orders/:id/customer-action', (req, res) => {
     notifyBuyer(db, order, {
       type: 'order',
       title: `Đơn ${order.id}: ${ORDER_STATUS_LABELS.cancelled}`,
-      body: 'Bạn đã hủy đơn này trên website. Điểm và mã giảm giá đã dùng cho đơn được hoàn lại.',
+      body: `Bạn đã hủy đơn này trên website. Điểm và mã giảm giá đã dùng cho đơn được hoàn lại.${refundNews(refund)}`,
       link: '/orders',
     });
   } else if (body.action === 'update_address') {
@@ -3459,7 +3462,8 @@ app.post('/api/admin/rma/:id/resolve', (req, res) => {
         if (rma.productId) {
           if (isSizeExchange) {
             const prod = txDb.products.find((p) => p.id === rma.productId);
-            const targetVar = prod?.variants?.find((v) => v.size === rma.targetSize);
+            const pool = (prod && resolveProductColorOption(prod, rma)?.variants) || prod?.variants;
+            const targetVar = pool?.find((v) => v.size === rma.targetSize);
             if (targetVar && targetVar.stock < (rma.quantity || 1)) {
               const err = new Error(`Size ${rma.targetSize} hiện chỉ còn ${targetVar.stock} sản phẩm trong kho, không đủ để duyệt đổi.`);
               err.status = 409;

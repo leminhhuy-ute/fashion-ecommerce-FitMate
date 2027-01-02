@@ -17,7 +17,7 @@ import {
 import { api, formatDateVi, formatVnd } from '../../lib/api';
 import { printFitMateInvoice } from '../../lib/invoicePrint';
 import { reorderLines } from '../../lib/reorder';
-import { isExchangeShipment, paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
+import { amountToRefund, isExchangeShipment, paymentMethodLabel, paymentStatusLabel } from '../../lib/payments';
 import { useApp } from '../../context/AppContext';
 import { BankTransferPanel, isAwaitingTransfer } from './BankTransferPanel';
 import { OrderAddressForm } from './OrderAddressForm';
@@ -157,12 +157,15 @@ function ExchangeNote({ order }: { order: Order }) {
   );
 }
 
-function OrderTrackingStepper({ status }: { status: string; deliveryMethod?: string }) {
+function OrderTrackingStepper({ order }: { order: Order }) {
+  const { status } = order;
   if (status === 'cancelled') {
     return (
       <div className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-[12.5px] font-medium text-red-800">
         <X className="h-4 w-4 shrink-0 text-red-600" />
-        <span>Đơn hàng <strong>đã được hủy</strong>. Điểm và mã giảm giá đã dùng được hoàn lại.</span>
+        <span>Đơn hàng <strong>đã được hủy</strong>. Điểm và mã giảm giá đã dùng được hoàn lại.
+          {amountToRefund(order) > 0 && <> Shop sẽ hoàn <strong>{formatVnd(amountToRefund(order))}</strong> cho bạn.</>}
+          {order.paymentStatus === 'refunded' && ` Shop đã hoàn ${formatVnd(order.refundedAmount || order.total)} cho bạn.`}</span>
       </div>
     );
   }
@@ -503,7 +506,7 @@ export function OrderTrackingSection({
                 )}
 
                 {/* Visual 4-Stage Order Tracking Timeline */}
-                <OrderTrackingStepper status={ord.status} deliveryMethod={ord.deliveryMethod} />
+                <OrderTrackingStepper order={ord} />
 
                 <div className="flex flex-wrap gap-2.5">
                   {ord.items.map((it, idx) => (
